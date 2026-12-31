@@ -19,6 +19,8 @@ export interface DatosCliente {
   /** Alta: se omite si no se cargó. Edición: `null` lo borra. */
   email?: string | null;
   extra_data: Record<string, string>;
+  /** Notas internas: `null` las borra. */
+  notas?: string | null;
 }
 
 export const LIMITE_CLIENTES = 50;

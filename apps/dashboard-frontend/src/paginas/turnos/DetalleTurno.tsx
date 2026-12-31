@@ -1,10 +1,12 @@
 import type { Turno } from "../../api/turnos";
+import { Boton } from "../../compartido/ui/Boton";
 import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "../../compartido/ui/Talon";
 import { AccionesTurno, type Accion } from "../../compartido/turnos/AccionesTurno";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "../../compartido/turnos/fechas";
 import { nombreCompleto, pedidoVencido, pideCambio } from "../../compartido/turnos/personas";
+import { NotasDeTurno } from "./NotasDeTurno";
 
 interface Props {
   turno: Turno;
@@ -15,25 +17,50 @@ interface Props {
   alCambiar: AlCambiar;
   alActuar?: () => void;
   alHacer?: (accion: Accion) => void;
+  recordatorioEnviado: boolean;
+  alRecordar: () => void;
+  alFallarNotas: (mensaje: string) => void;
 }
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
-export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer }: Props) {
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas }: Props) {
   const cambio = pideCambio(turno);
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
 
+  // Se recuerda antes de la hora, a un turno confirmado y con alguien a quien escribirle.
+  const seRecuerda = turno.status === "confirmed" && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
   const pie = conAcciones && (
-    // La clave evita que una confirmación abierta de un turno se aplique a otro.
-    <AccionesTurno
-      key={turno.id}
-      turno={turno}
-      ahora={ahora}
-      variante="talon"
-      alCambiar={alCambiar}
-      {...(alActuar ? { alActuar } : {})}
-      {...(alHacer ? { alHacer } : {})}
-    />
+    <>
+      {seRecuerda && (
+        // Ya enviado sigue pudiendo tomar el foco: al cerrar la hoja vuelve acá.
+        <Boton
+          variante="cliente"
+          className="turno-recordatorio"
+          aria-disabled={recordatorioEnviado || undefined}
+          onClick={
+            recordatorioEnviado
+              ? undefined
+              : () => {
+                  alActuar?.();
+                  alRecordar();
+                }
+          }
+        >
+          {recordatorioEnviado ? "Recordatorio enviado" : "Mandar recordatorio"}
+        </Boton>
+      )}
+      {/* La clave evita que una confirmación abierta de un turno se aplique a otro. */}
+      <AccionesTurno
+        key={turno.id}
+        turno={turno}
+        ahora={ahora}
+        variante="talon"
+        alCambiar={alCambiar}
+        {...(alActuar ? { alActuar } : {})}
+        {...(alHacer ? { alHacer } : {})}
+      />
+    </>
   );
 
   return (
@@ -79,6 +106,16 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
         <p className="turno-meta">
           {turno.status === "confirmed" ? "Confirmado" : turno.status === "completed" ? "Completado" : "Cancelado"}
         </p>
+      )}
+      {!turno.sin_cliente_identificable && (
+        <NotasDeTurno
+          key={turno.id}
+          turnoId={turno.id}
+          clienteId={turno.end_customer_id}
+          nombre={nombreCompleto(turno)}
+          alFallarAfuera={alFallarNotas}
+          {...(alActuar ? { alEditar: alActuar } : {})}
+        />
       )}
     </Talon>
   );

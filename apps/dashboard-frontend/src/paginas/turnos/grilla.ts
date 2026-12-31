@@ -39,13 +39,13 @@ export function bloquesDelDia(dia: string, turnos: readonly Turno[], cambios: re
 }
 
 /** La escala crece si hay turnos tan cortos que a 70 px por hora no se podrían tocar. */
-export function pxPorHora(bloques: readonly Bloque[]): number {
+export function pxPorHora(bloques: readonly Tramos[]): number {
   const menor = Math.min(...bloques.map((b) => b.hasta - b.desde), 60);
   return Math.min(PX_POR_HORA_MAXIMO, Math.max(PX_POR_HORA, Math.ceil((ALTO_MINIMO * 60) / Math.max(menor, 1))));
 }
 
 /** De qué hora a qué hora va la grilla: el horario de atención, estirado para que entre todo lo reservado. */
-export function limites(atencion: readonly Tramo[], bloques: readonly Bloque[]): Tramo {
+export function limites(atencion: readonly Tramo[], bloques: readonly Tramos[]): Tramo {
   const inicios = atencion.map(([a]) => a);
   const finales = atencion.map(([, b]) => b);
   const desde = Math.min(...(inicios.length ? inicios : [9 * 60]), ...bloques.map((b) => b.desde));
@@ -53,17 +53,20 @@ export function limites(atencion: readonly Tramo[], bloques: readonly Bloque[]):
   return [Math.floor(desde / 60) * 60, Math.ceil(hasta / 60) * 60];
 }
 
-export interface BloqueUbicado extends Bloque {
-  carril: number;
-  carriles: number;
+/** Lo que ocupa algo en la grilla, en minutos del día: un turno o un hueco. */
+export interface Tramos {
+  desde: number;
+  hasta: number;
 }
 
+export type Ubicado<T extends Tramos> = T & { carril: number; carriles: number };
+
 /** Los bloques que se pisan (en pantalla) van lado a lado. */
-export function repartir(bloques: readonly Bloque[], pxHora: number): BloqueUbicado[] {
+export function repartir<T extends Tramos>(bloques: readonly T[], pxHora: number): Ubicado<T>[] {
   const minimo = (ALTO_MINIMO * 60) / pxHora;
-  const fin = (b: Bloque) => Math.max(b.hasta, b.desde + minimo);
-  const salida: BloqueUbicado[] = [];
-  let grupo: BloqueUbicado[] = [];
+  const fin = (b: Tramos) => Math.max(b.hasta, b.desde + minimo);
+  const salida: Ubicado<T>[] = [];
+  let grupo: Ubicado<T>[] = [];
   let finDelGrupo = -Infinity;
   let ocupados: number[] = [];
   const cerrarGrupo = () => {

@@ -106,3 +106,21 @@
 .pedido-nombre {
   font-weight: 700;
 }
+
+.turno-motivo {
+  display: grid;
+  gap: var(--ui-e1);
+  font-weight: 700;
+}
+
+.turno-motivo textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--ui-e2) var(--ui-e3);
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+}

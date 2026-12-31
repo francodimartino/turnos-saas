@@ -296,6 +296,65 @@
   background-color: transparent;
 }
 
+/* Hueco libre: blanco con borde punteado violeta; elegido, borde de tinta. */
+.bloque-hueco {
+  border: 2px dashed var(--violeta);
+  background-color: var(--blanco);
+}
+
+.bloque-hueco[aria-current="true"] {
+  border: 3px solid var(--tinta);
+}
+
+/* Lista de espera */
+.agenda-espera {
+  justify-self: start;
+}
+
+.espera {
+  display: grid;
+  gap: var(--ui-e3);
+  overflow-wrap: anywhere;
+}
+
+.espera p {
+  margin: 0;
+}
+
+.espera-estado:empty {
+  display: none;
+}
+
+.espera-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.espera-lista li {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e1);
+  padding: var(--ui-e3) 0;
+  border-bottom: 1px solid var(--ui-linea);
+}
+
+.espera-nombre {
+  font-weight: 700;
+}
+
+.espera-pregunta,
+.espera-fallo {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e2);
+}
+
+/* Con una confirmación abierta en el talón, el recordatorio no compite con el "Sí". */
+.turno-talon .ui-talon-pie:has(.turno-confirmar) .turno-recordatorio {
+  display: none;
+}
+
 /* Semana */
 .semana-columnas {
   display: grid;

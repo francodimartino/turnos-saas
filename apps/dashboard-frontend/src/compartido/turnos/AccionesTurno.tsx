@@ -80,15 +80,17 @@ interface PropsDeConfirmacion {
   trabajando: boolean;
   alConfirmar: () => void;
   volver: ReactNode;
+  children?: ReactNode;
 }
 
-function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver }: PropsDeConfirmacion) {
+function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver, children }: PropsDeConfirmacion) {
   return (
     <div className="turno-confirmar" role="group" aria-label={pregunta}>
       <p className="turno-pregunta" tabIndex={-1} data-foco>
         {pregunta}
       </p>
       {detalle && <p className="turno-detalle">{detalle}</p>}
+      {children}
       <Boton disabled={trabajando} onClick={alConfirmar}>
         {trabajando ? "Confirmando…" : si}
       </Boton>
@@ -103,6 +105,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
   const [dia, setDia] = useState(() => diaDe(turno.start_at));
   const [hora, setHora] = useState(() => horaDe(turno.start_at));
   const [error, setError] = useState<string | null>(null);
+  const [motivo, setMotivo] = useState("");
   // Qué acción se está mandando: su botón dice que está esperando.
   const [enCurso, setEnCurso] = useState<Accion | null>(null);
   const caja = useRef<HTMLDivElement>(null);
@@ -277,9 +280,15 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
           detalle="Se le avisa al cliente."
           si="Sí, rechazar"
           trabajando={trabajando}
-          alConfirmar={() => void ejecutar("rechazar", () => rechazarTurno(turno.id))}
+          alConfirmar={() => void ejecutar("rechazar", () => rechazarTurno(turno.id, motivo))}
           volver={volver}
-        />
+        >
+          <label className="turno-motivo">
+            Motivo (opcional)
+            <textarea rows={2} maxLength={200} value={motivo} disabled={trabajando} onChange={(e) => setMotivo(e.target.value)} />
+          </label>
+          <p className="turno-detalle">Lo ve el cliente en el aviso y en la web.</p>
+        </Confirmacion>
       )}
       {modo === "rechazar_cambio" && (
         <Confirmacion

@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { leerAgenda } from "../../api/agenda";
 import { listarBloqueosEntre, listarTodasLasReglas, type Profesional } from "../../api/catalogo";
 import { ESTADOS_TURNO, LIMITE_TURNOS, listarTurnos, type EstadoTurno, type Turno } from "../../api/turnos";
+import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes/HojaDeMensajes";
 import { Boton } from "../../compartido/ui/Boton";
+import type { Hueco } from "../../api/tiposDeHoy";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { Chip } from "../../compartido/ui/Pastilla";
 import { useCarga } from "../../compartido/useCarga";
 import type { Accion } from "../../compartido/turnos/AccionesTurno";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
+import { DetalleHueco } from "./DetalleHueco";
 import { DetalleTurno } from "./DetalleTurno";
 import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
-import { diaDe, hoy, numeroDeDia, rango, sumarDias, tituloDia } from "../../compartido/turnos/fechas";
+import { diaDe, horaDe, hoy, numeroDeDia, rango, sumarDias, tituloDia } from "../../compartido/turnos/fechas";
 import { GrillaDia, type Columna } from "./GrillaDia";
 import { bloquesDelDia, limites, pxPorHora } from "./grilla";
+import { huecosDelDia, type HuecoDeAgenda } from "./huecos";
+import { ListaDeEspera } from "./ListaDeEspera";
 import { atencion, estaCerrado, ocupacion, type Horarios } from "./horarios";
 import { nombreCompleto, pideCambio } from "../../compartido/turnos/personas";
 import { guardarVistaAgenda, leerVistaAgenda, type VistaAgenda } from "./preferenciasLocales";
@@ -65,6 +71,11 @@ export function Agenda(props: Props) {
   const titulo = useRef<HTMLHeadingElement>(null);
   const cajaAviso = useRef<HTMLDivElement>(null);
   const porElegir = useRef(false);
+  // La hoja de WhatsApp abierta: recordatorio de un turno u ofrecimiento de un hueco.
+  const [envio, setEnvio] = useState<{ tarea: TareaConMensajes; hueco: Hueco | null; marca: string } | null>(null);
+  const [verEspera, setVerEspera] = useState(false);
+  // Lo enviado en esta visita: se ve antes de que vuelva la agenda (y el servidor no lista los avisos de hueco).
+  const [enviados, setEnviados] = useState<ReadonlySet<string>>(() => new Set());
 
   const { dias } = rango(dia, vista);
   const clave = [dias[0], vista, estado, profesionalId].join("|");
@@ -72,13 +83,17 @@ export function Agenda(props: Props) {
   const cargar = useCallback(
     async () => {
       const { desde, hasta } = rango(dia, vista);
-      const turnos = await listarTurnos({
-        desde,
-        hasta,
-        estados: estado ? [estado] : EN_AGENDA,
-        ...(profesionalId ? { profesionalId } : {}),
-      });
-      return { clave, turnos };
+      // Los huecos van en la vista de día y sin filtro de estado. Si fallan, los turnos se ven igual.
+      const [turnos, libres] = await Promise.all([
+        listarTurnos({
+          desde,
+          hasta,
+          estados: estado ? [estado] : EN_AGENDA,
+          ...(profesionalId ? { profesionalId } : {}),
+        }),
+        vista === "dia" && !estado ? leerAgenda(dia).catch(() => null) : undefined,
+      ]);
+      return { clave, turnos, libres };
     },
     // `version` fuerza la recarga tras un cambio hecho en otra parte de la pantalla.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,13 +137,23 @@ export function Agenda(props: Props) {
   const idsActivos = activos.map((p) => p.id);
 
   const bloques = turnos ? bloquesDelDia(dia, turnos, cambiosMarcados, ahora) : [];
+  const libres = turnos && carga.estado === "lista" ? carga.datos.libres : undefined;
+  const huecos = libres
+    ? huecosDelDia(dia, libres, ahora).filter((h) => !profesionalId || h.professional_id === profesionalId)
+    : [];
+  // Un día sin turnos muestra la grilla solo si hay un hueco que alguien espera.
+  const hayGrilla = bloques.length > 0 || huecos.some((h) => h.personas_en_espera > 0);
   const columnas: Columna[] = elegibles
-    .filter((p) => p.is_active || bloques.some((b) => b.turno.professional_id === p.id))
+    .filter(
+      (p) =>
+        p.is_active || bloques.some((b) => b.turno.professional_id === p.id) || huecos.some((h) => h.professional_id === p.id),
+    )
     .map((p) => ({
       id: p.id,
       nombre: p.name,
       color: color(p.id),
       bloques: bloques.filter((b) => b.turno.professional_id === p.id),
+      huecos: huecos.filter((h) => h.professional_id === p.id),
     }));
   const columnaActual =
     columnas.find((c) => c.id === columnaElegida) ?? columnas.find((c) => c.bloques.length > 0) ?? columnas[0];
@@ -137,20 +162,65 @@ export function Agenda(props: Props) {
   const conocidos = new Map([...pedidos.nuevos, ...pedidos.cambios, ...(turnos ?? [])].map((t) => [t.id, t]));
   const enPanel = conPanel && vista === "dia";
   // Sin turnos que mirar (cargando, error o día vacío) el panel no ocupa lugar.
-  const conTalonAlCostado = enPanel && bloques.length > 0;
-  // Al costado siempre hay un talón: el que se tocó o, si no, el próximo del día.
+  const conTalonAlCostado = enPanel && hayGrilla;
+  // Al costado siempre hay un talón: el que se tocó o, si no, el primer hueco del día o el próximo turno.
   const proximo = bloques.find((b) => b.tipo === "turno" && b.turno.status !== "completed" && b.hasta > 0 && Date.parse(b.turno.end_at) > ahora);
   const tocado = elegido === null ? undefined : conocidos.get(elegido);
-  const detalle = tocado ?? (enPanel ? proximo?.turno : undefined);
-  const enHoja = !enPanel && tocado !== undefined;
-  // Si el turno tocado dejó de estar (cancelado, movido a otro día), se olvida.
-  if (elegido !== null && turnos !== null && pedidos.carga === "lista" && !tocado) setElegido(null);
+  const huecoTocado = elegido === null ? undefined : huecos.find((h) => h.clave === elegido);
+  const huecoVisto = huecoTocado ?? (enPanel && !tocado ? huecos[0] : undefined);
+  const detalle = huecoVisto ? undefined : (tocado ?? (enPanel ? proximo?.turno : undefined));
+  const enHoja = !enPanel && (tocado !== undefined || huecoTocado !== undefined);
+  // Si lo tocado dejó de estar (turno cancelado o movido, hueco ocupado), se olvida.
+  if (elegido !== null && turnos !== null && pedidos.carga === "lista" && !tocado && !huecoTocado) setElegido(null);
 
   function elegir(turno: Turno) {
     alOlvidarAviso();
     porElegir.current = true;
     setElegido(turno.id);
     if (turno.id === elegido) panel.current?.focus();
+  }
+
+  function elegirHueco(hueco: HuecoDeAgenda) {
+    alOlvidarAviso();
+    porElegir.current = true;
+    setElegido(hueco.clave);
+    if (hueco.clave === elegido) panel.current?.focus();
+  }
+
+  /** La clave del ofrecimiento cambia si se suma gente: se puede volver a ofrecer. */
+  const marcaDeHueco = (h: HuecoDeAgenda) => `${h.clave}|${h.personas_en_espera}`;
+
+  function ofrecer(h: HuecoDeAgenda) {
+    setElegido(h.clave);
+    const { professional_id, professional_name, start_at, end_at, personas_en_espera } = h;
+    setEnvio({
+      tarea: { tipo: "hueco", cantidad: personas_en_espera, destinatarios: [] },
+      hueco: { professional_id, professional_name, start_at, end_at, personas_en_espera },
+      marca: marcaDeHueco(h),
+    });
+  }
+
+  function recordar(turno: Turno) {
+    setEnvio({
+      tarea: {
+        tipo: "confirmar",
+        cantidad: 1,
+        destinatarios: [
+          {
+            booking_id: turno.id,
+            end_customer_id: turno.end_customer_id,
+            customer_name: nombreCompleto(turno),
+            service_name: turno.service_name,
+            professional_name: turno.professional_name,
+            start_at: turno.start_at,
+            enviado: false,
+            enviado_at: null,
+          },
+        ],
+      },
+      hueco: null,
+      marca: turno.id,
+    });
   }
 
   function alHacer(accion: Accion) {
@@ -173,12 +243,14 @@ export function Agenda(props: Props) {
     setVista(nueva);
     guardarVistaAgenda(nueva);
     setElegido(null);
+    setEnviados(new Set());
   }
 
   function irA(nuevo: string) {
     alOlvidarAviso();
     setDia(nuevo);
     setElegido(null);
+    setEnviados(new Set());
   }
 
   const paso = vista === "dia" ? 1 : 7;
@@ -186,8 +258,23 @@ export function Agenda(props: Props) {
   const [primero, ultimo] = [dias[0] ?? dia, dias[dias.length - 1] ?? dia];
   const cerrado = vista === "dia" && estaCerrado(horarios, dia, idsActivos);
 
-  const talon = detalle && (
+  const talonDeHueco = huecoVisto && (
+    <DetalleHueco
+      key={huecoVisto.clave}
+      hueco={huecoVisto}
+      diaVisible={dia}
+      puedeGestionar={puedeGestionar}
+      avisada={enviados.has(marcaDeHueco(huecoVisto))}
+      alOfrecer={() => ofrecer(huecoVisto)}
+    />
+  );
+  const talon = detalle ? (
     <DetalleTurno
+      key={detalle.id}
+      recordatorioEnviado={detalle.recordatorio_enviado || enviados.has(detalle.id)}
+      alRecordar={() => recordar(detalle)}
+      alFallarNotas={(mensaje) => alCambiar(undefined, { error: mensaje })}
+
       turno={detalle}
       ahora={ahora}
       diaVisible={vista === "dia" ? dia : diaDe(detalle.start_at)}
@@ -196,6 +283,8 @@ export function Agenda(props: Props) {
       alActuar={alActuar}
       alHacer={alHacer}
     />
+  ) : (
+    talonDeHueco
   );
   // Dentro de la hoja solo va lo que habla de su turno; lo demás queda en la página.
   const avisoEnHoja = enHoja && avisoDe === detalle?.id;
@@ -237,7 +326,7 @@ export function Agenda(props: Props) {
         />
       );
     }
-    if (bloques.length === 0) {
+    if (!hayGrilla) {
       if (estado) return <EstadoVacio titulo="No hay turnos con ese estado." />;
       if (cerrado) return <EstadoVacio titulo={dia === hoy() ? "Hoy no abrís." : "Ese día no abrís."} />;
       return (
@@ -261,11 +350,12 @@ export function Agenda(props: Props) {
         <GrillaDia
           dia={dia}
           columnas={visibles}
-          limites={limites(atencion(horarios, dia, idsActivos), bloques)}
-          pxHora={pxPorHora(bloques)}
+          limites={limites(atencion(horarios, dia, idsActivos), [...bloques, ...huecos])}
+          pxHora={pxPorHora([...bloques, ...huecos])}
           ahora={ahora}
-          elegido={detalle?.id ?? null}
+          elegido={huecoVisto?.clave ?? detalle?.id ?? null}
           alElegir={elegir}
+          alElegirHueco={elegirHueco}
         />
       </>
     );
@@ -398,6 +488,18 @@ export function Agenda(props: Props) {
         </div>
       )}
 
+      <Boton variante="contorno" className="agenda-espera" onClick={() => setVerEspera(true)}>
+        Lista de espera
+      </Boton>
+
+      {libres === null && (
+        <div className="agenda-franja agenda-franja-error">
+          <p role="alert">No pudimos cargar los huecos libres.</p>
+          <Boton variante="contorno" onClick={recargar}>
+            Reintentar
+          </Boton>
+        </div>
+      )}
       {horarios.fallo && <p className="turno-meta">No pudimos cargar los horarios de atención.</p>}
       {turnos && turnos.length >= LIMITE_TURNOS && (
         <p>Se muestran los primeros {LIMITE_TURNOS} turnos: acotá el filtro para ver el resto.</p>
@@ -413,18 +515,39 @@ export function Agenda(props: Props) {
         )}
       </div>
 
-      {enHoja && detalle && (
+      {enHoja && (detalle || huecoVisto) && (
         <Hoja
-          etiqueta={`Turno de ${nombreCompleto(detalle)}${pideCambio(detalle) ? ": pide cambio de horario" : ""}`}
+          // Otro turno u otro hueco es otra hoja.
+          key={detalle?.id ?? huecoVisto?.clave}
+          etiqueta={
+            detalle
+              ? `Turno de ${nombreCompleto(detalle)}${pideCambio(detalle) ? ": pide cambio de horario" : ""}`
+              : `Hueco libre de ${horaDe(huecoVisto!.start_at)} a ${horaDe(huecoVisto!.end_at)} con ${huecoVisto!.professional_name}`
+          }
           lateral
           alCerrar={() => {
-            alOlvidarAviso(detalle.id);
+            if (detalle) alOlvidarAviso(detalle.id);
             setElegido(null);
           }}
         >
           {avisoEnHoja && aviso}
           {talon}
         </Hoja>
+      )}
+      {envio && (
+        <HojaDeMensajes
+          tarea={envio.tarea}
+          hueco={envio.hueco}
+          titulo={envio.tarea.tipo === "hueco" ? "Ofrecer este hueco" : "Mandar recordatorio"}
+          alCerrar={() => setEnvio(null)}
+          alCambiar={() => alCambiar(undefined)}
+          alEnviar={(_clave, quedan) => {
+            if (quedan === 0) setEnviados((antes) => new Set(antes).add(envio.marca));
+          }}
+        />
+      )}
+      {verEspera && (
+        <ListaDeEspera puedeGestionar={puedeGestionar} alCambiar={() => alCambiar(undefined)} alCerrar={() => setVerEspera(false)} />
       )}
     </section>
   );

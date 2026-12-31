@@ -161,7 +161,6 @@ describe("ficha", () => {
     const lista = await cifras.findByRole("list", { name: "Visitas" });
     expect(lista).toHaveTextContent("0visitas—viene cadaTodavía no hay un ritmo—última vez");
     expect(cifras.queryByRole("region", { name: "Próximo turno" })).not.toBeInTheDocument();
-    expect(cifras.queryByText(/Notas/)).not.toBeInTheDocument();
   });
 
   it("muestra las tres cifras y el próximo turno", async () => {

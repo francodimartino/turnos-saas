@@ -194,7 +194,7 @@ describe("agenda por día", () => {
     expect(within(hoja).getByRole("button", { name: "Mover" })).toBeEnabled();
     expect(within(hoja).getByRole("button", { name: "Cancelar turno" })).toBeEnabled();
     expect(within(hoja).queryByRole("button", { name: "Marcar completado" })).toBeNull();
-    expect(within(hoja).queryByText(/recordatorio|WhatsApp/i)).toBeNull();
+    expect(within(hoja).getByRole("button", { name: "Mandar recordatorio" })).toBeEnabled();
   });
 
   it("desde la hora de inicio se puede completar, con confirmación, y queda el sello HECHO sin acciones", async () => {
@@ -710,7 +710,7 @@ describe("pedidos que esperan el OK", () => {
     ]);
   });
 
-  it("rechazar un turno nuevo pide confirmación y no ofrece motivo", async () => {
+  it("rechazar un turno nuevo pide confirmación, con motivo opcional", async () => {
     const b = backend({ "POST /turnos/t-2/rechazar": () => ({ cuerpo: { ...PENDIENTE, status: "cancelled" } }) });
     const u = userEvent.setup();
     montarConSesion(<PaginaTurnos />);
@@ -718,7 +718,7 @@ describe("pedidos que esperan el OK", () => {
     const hoja = screen.getByRole("dialog");
     await u.click(within(hoja).getByRole("button", { name: "Rechazar" }));
     expect(within(hoja).getByText("¿Rechazar el turno de Diego?")).toBeInTheDocument();
-    expect(within(hoja).queryByRole("textbox")).toBeNull();
+    expect(within(hoja).getByRole("textbox", { name: "Motivo (opcional)" })).toHaveValue("");
     expect(b.cuantas("POST /turnos/t-2/rechazar")).toBe(0);
     await u.click(within(hoja).getByRole("button", { name: "Sí, rechazar" }));
     expect(b.cuantas("POST /turnos/t-2/rechazar")).toBe(1);

@@ -9,7 +9,7 @@ import { PaginaHoy } from "./PaginaHoy";
 
 // Con las hojas de estilo de verdad, todo lo que se toca en Hoy y en sus hojas mide al menos 44 px.
 
-const HOJAS = ["compartido/ui/base.css", "compartido/ui/componentes.css", "compartido/turnos/turnos.css", "paginas/hoy/hoy.css"];
+const HOJAS = ["compartido/ui/base.css", "compartido/ui/componentes.css", "compartido/turnos/turnos.css", "paginas/hoy/hoy.css", "compartido/mensajes/mensajes.css"];
 const estilo = document.createElement("style");
 beforeAll(() => {
   estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");

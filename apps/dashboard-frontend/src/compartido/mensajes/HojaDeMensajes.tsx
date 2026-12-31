@@ -2,13 +2,14 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { borradoresDeHueco, borradorDeRecordatorio, borradorDeRecuperacion, confirmarEnvio } from "../../api/hoy";
 import type { Borrador, Hueco, PedidoDeEnvio, TareaDeHoy } from "../../api/tiposDeHoy";
-import { AvisoDeCambios, HojaDePregunta } from "../../compartido/AvisoDeCambios";
-import { erroresDeApi } from "../../compartido/errores";
-import { abrirWhatsapp } from "../../compartido/navegacion";
-import { horaDe } from "../../compartido/turnos/fechas";
-import { Boton } from "../../compartido/ui/Boton";
-import { EstadoCargando } from "../../compartido/ui/Estados";
-import { Hoja } from "../../compartido/ui/Hoja";
+import { AvisoDeCambios, HojaDePregunta } from "../AvisoDeCambios";
+import { erroresDeApi } from "../errores";
+import { abrirWhatsapp } from "../navegacion";
+import { horaDe } from "../turnos/fechas";
+import { Boton } from "../ui/Boton";
+import { EstadoCargando } from "../ui/Estados";
+import { Hoja } from "../ui/Hoja"
+import "./mensajes.css";
 
 export type TareaConMensajes = Exclude<TareaDeHoy, { tipo: "aprobar" }>;
 
@@ -54,15 +55,19 @@ interface Props {
   /** El hueco del que se avisa (solo en esa tarea). */
   hueco: Hueco | null;
   alCerrar: () => void;
-  /** Se registró un envío, o lo que se mostraba quedó viejo: hay que volver a pedir Hoy. */
+  /** Se registró un envío, o lo que se mostraba quedó viejo: hay que volver a pedir los datos. */
   alCambiar: () => void;
+  /** Título de la hoja, si quien la abre lo nombra distinto. */
+  titulo?: string;
+  /** Se registró el envío a esa persona; `quedan` es a cuántas más se les puede escribir. */
+  alEnviar?: (clave: string, quedan: number) => void;
 }
 
 /**
  * La hoja de los mensajes de una tarea, uno por persona: el texto se puede editar, "Abrir WhatsApp" abre el chat y
  * solo el "Sí" a "¿Lo enviaste?" registra el envío.
  */
-export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerrar, alCambiar }: Props) {
+export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerrar, alCambiar, titulo, alEnviar }: Props) {
   // Lo que había al abrir: una recarga de Hoy no cambia la lista mientras se la recorre.
   const [tarea] = useState(actualizada);
   const [hueco] = useState(huecoActual);
@@ -121,7 +126,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
         .catch((e: unknown) => {
           const nuevo = falloDe(e);
           setFallos((f) => ({ ...f, [clave]: nuevo }));
-          // Un rechazo (se ocupó el hueco, el turno ya no está vigente) dice que Hoy quedó viejo.
+          // Un rechazo (se ocupó el hueco, el turno ya no está vigente) dice que lo que se ve quedó viejo.
           if (!nuevo.reintentable) alCambiar();
         })
         .finally(() => pedidos.current.delete(clave));
@@ -169,6 +174,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
       setEnviados((antes) => new Set(antes).add(clave));
       setRecienEnviado(persona.nombre);
       setElegida(null);
+      alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length);
       alCambiar();
     } catch (e) {
       const mensaje = incierto(e) ? SIN_CONFIRMAR : falloDe(e).mensaje;
@@ -183,31 +189,31 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
   const ocupado = enviando !== null;
 
   return (
-    <Hoja titulo={TITULOS[tarea.tipo]} alCerrar={cerrar} bloqueada={ocupado}>
+    <Hoja titulo={titulo ?? TITULOS[tarea.tipo]} alCerrar={cerrar} bloqueada={ocupado}>
       <AvisoDeCambios hayCambios={hayCambios} />
       <p className="ui-solo-lectores" role="status">
         {recienEnviado && `Enviado a ${recienEnviado}.`}
       </p>
-      <ul className="hoy-personas">
+      <ul className="mensajes-personas">
         {personas.map((p) => (
           <li key={p.clave}>
             <button
               type="button"
-              className="hoy-persona"
+              className="mensajes-persona"
               aria-current={p.clave === actual?.clave ? "true" : undefined}
               disabled={ocupado || !escribible(p.clave)}
               onClick={() => setElegida(p.clave)}
             >
-              <span className="hoy-persona-nombre">{p.nombre}</span>
-              {p.detalle && <span className="hoy-persona-detalle">{p.detalle}</span>}
-              {!escribible(p.clave) && <span className="hoy-persona-estado">{enviados.has(p.clave) ? "Enviado" : "Sin teléfono"}</span>}
+              <span className="mensajes-persona-nombre">{p.nombre}</span>
+              {p.detalle && <span className="mensajes-persona-detalle">{p.detalle}</span>}
+              {!escribible(p.clave) && <span className="mensajes-persona-estado">{enviados.has(p.clave) ? "Enviado" : "Sin teléfono"}</span>}
             </button>
           </li>
         ))}
       </ul>
       {faltaPedir && !fallo && <EstadoCargando />}
       {faltaPedir && fallo && (
-        <div className="hoy-fallo">
+        <div className="mensajes-fallo">
           <p role="alert">{fallo.mensaje}</p>
           {fallo.reintentable && claveDePedido !== undefined && (
             <Boton variante="contorno" onClick={() => {
@@ -224,7 +230,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
         <p>{personas.every((p) => enviados.has(p.clave)) && personas.length > 0 ? "Ya está todo enviado." : "No hay a quién escribirle por WhatsApp."}</p>
       )}
       {actual && borrador && (
-        <div className="hoy-mensaje" key={actual.clave}>
+        <div className="mensajes-texto" key={actual.clave}>
           <label htmlFor={idTexto}>Mensaje para {actual.nombre}</label>
           <textarea
             id={idTexto}
@@ -248,7 +254,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
             </Boton>
           )}
           {preguntada && (
-            <div className="hoy-pregunta" role="group" aria-labelledby={idPregunta}>
+            <div className="mensajes-pregunta" role="group" aria-labelledby={idPregunta}>
               <p id={idPregunta} ref={pregunta} tabIndex={-1}>
                 ¿Lo enviaste?
               </p>

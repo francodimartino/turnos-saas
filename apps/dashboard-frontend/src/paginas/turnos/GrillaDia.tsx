@@ -3,6 +3,7 @@ import type { Turno } from "../../api/turnos";
 import { clases } from "../../compartido/ui/clases";
 import { diaDe, horaDe, minutosDelDia } from "../../compartido/turnos/fechas";
 import { repartir, type Bloque } from "./grilla";
+import type { HuecoDeAgenda } from "./huecos";
 import type { Tramo } from "./horarios";
 import { nombreBreve, pideCambio } from "../../compartido/turnos/personas";
 
@@ -12,6 +13,7 @@ export interface Columna {
   /** Color del profesional: 0 lila, 1 menta, 2 durazno. */
   color: number;
   bloques: Bloque[];
+  huecos: HuecoDeAgenda[];
 }
 
 interface Props {
@@ -22,6 +24,7 @@ interface Props {
   ahora: number;
   elegido: string | null;
   alElegir: (turno: Turno) => void;
+  alElegirHueco: (hueco: HuecoDeAgenda) => void;
 }
 
 /** Segunda línea del bloque: qué pasa con ese turno. */
@@ -34,7 +37,7 @@ function detalle({ turno, tipo }: Bloque): string {
 }
 
 /** Grilla del día: una columna por profesional y las horas a la izquierda. */
-export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, ahora, elegido, alElegir }: Props) {
+export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, ahora, elegido, alElegir, alElegirHueco }: Props) {
   const px = (minutos: number) => (minutos / 60) * pxHora;
   const horas = Array.from({ length: (cierre - apertura) / 60 + 1 }, (_, i) => apertura / 60 + i);
   const minutoActual = minutosDelDia(dia, new Date(ahora).toISOString());
@@ -59,9 +62,12 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
               ))}
               {conAhora && <span className="grilla-ahora" aria-hidden="true" style={{ top: px(minutoActual - apertura) }} />}
               <ul>
-                {repartir(c.bloques, pxHora).map((b) => (
+                {repartir(
+                  [...c.bloques, ...c.huecos.map((h) => ({ tipo: "hueco" as const, desde: h.desde, hasta: h.hasta, hueco: h }))],
+                  pxHora,
+                ).map((b) => (
                   <li
-                    key={`${b.tipo}-${b.turno.id}`}
+                    key={b.tipo === "hueco" ? b.hueco.clave : `${b.tipo}-${b.turno.id}`}
                     style={{
                       top: px(b.desde - apertura) + 2,
                       height: Math.max(px(Math.min(b.hasta, cierre) - b.desde) - 4, 44),
@@ -69,6 +75,21 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
                       width: `${100 / b.carriles}%`,
                     }}
                   >
+                    {b.tipo === "hueco" ? (
+                      <button
+                        type="button"
+                        className="bloque bloque-hueco"
+                        aria-current={elegido === b.hueco.clave ? "true" : undefined}
+                        onClick={() => alElegirHueco(b.hueco)}
+                      >
+                        <strong>Hueco libre</strong>
+                        <span>Sin reservar</span>
+                        <span className="ui-solo-lectores">
+                          {" "}
+                          {horaDe(b.hueco.start_at)} a {horaDe(b.hueco.end_at)}
+                        </span>
+                      </button>
+                    ) : (
                     <button
                       type="button"
                       className={clases(
@@ -91,6 +112,7 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
                         {horaDe(b.tipo === "pedido" ? (b.turno.starts_at_propuesto ?? "") : b.turno.start_at)}
                       </span>
                     </button>
+                    )}
                   </li>
                 ))}
               </ul>

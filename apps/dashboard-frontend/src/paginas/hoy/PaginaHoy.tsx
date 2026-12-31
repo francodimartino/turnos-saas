@@ -3,7 +3,7 @@ import { ErrorApi } from "../../api/cliente";
 import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
 import { usePermiso } from "../../compartido/usePermiso";
 import { CargandoHoy, Reintentar } from "./EstadosDeHoy";
-import { HojaDeMensajes, type TareaConMensajes } from "./HojaDeMensajes";
+import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes/HojaDeMensajes";
 import { HojaRevisar } from "./HojaRevisar";
 import { Onda } from "./Onda";
 import { TalonDeTarea } from "./TalonDeTarea";
