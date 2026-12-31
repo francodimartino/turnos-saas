@@ -684,7 +684,7 @@ describe("reservar: errores del pedido de reserva", () => {
   it("'Ver todos los horarios' desde la hoja abre la lista completa en la frase", async () => {
     await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ver todos los horarios" }));
-    const hoja = await screen.findByRole("dialog", { name: "Todos los horarios" });
+    const hoja = await screen.findByRole("dialog", { name: "Ver todos los horarios" });
     expect(await within(hoja).findByRole("radio", { name: "11:00" })).toBeInTheDocument();
   });
 
@@ -1606,7 +1606,7 @@ describe("el foco y las hojas de la reserva", () => {
     await abrir();
     await screen.findByRole("dialog");
     await enLaHoja("Ver todos los horarios");
-    await screen.findByRole("dialog", { name: "Todos los horarios" });
+    await screen.findByRole("dialog", { name: "Ver todos los horarios" });
   };
 
   const HOJAS: [string, () => Promise<void>][] = [

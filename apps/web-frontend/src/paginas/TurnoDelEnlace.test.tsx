@@ -224,11 +224,28 @@ describe("/<slug>/turno: ver", () => {
     expect(boton("Cancelar")).toBeEnabled();
   });
 
+  it("el contacto va bajo 'Contacto del local', después de las acciones, como texto y nunca como enlace", async () => {
+    backend({ [VER]: [ve({ contacto: "Instagram @barberia o al fijo 341 555-0100" })] });
+    abrir();
+    const texto = await screen.findByText("Instagram @barberia o al fijo 341 555-0100");
+    expect(texto.closest("a, button")).toBeNull();
+    expect(screen.getByText("Contacto del local")).toBeInTheDocument();
+    expect(boton("Cancelar").compareDocumentPosition(texto) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([null, "", "   "])("sin contacto (%j) no muestra nada", async (contacto) => {
+    backend({ [VER]: [ve({ en_plazo: false, contacto })] });
+    abrir();
+    await titulo("Ya no se puede cambiar online.");
+    expect(screen.queryByText("Contacto del local")).not.toBeInTheDocument();
+  });
+
   it("fuera de plazo muestra el contacto como texto y deja solo confirmar", async () => {
     backend({ [VER]: [ve({ en_plazo: false, contacto: "11 5555-0000" })] });
     abrir();
     await titulo("Ya no se puede cambiar online.");
     expect(screen.getByText("Para cambios, escribile al local.")).toBeInTheDocument();
+    expect(screen.getByText("Contacto del local")).toBeInTheDocument();
     expect(screen.getByText("11 5555-0000").closest("a")).toBeNull();
     expect(boton("Confirmo")).toBeEnabled();
     expect(screen.queryByRole("button", { name: /Cambiar|Cancelar/ })).not.toBeInTheDocument();
@@ -393,13 +410,16 @@ describe("/<slug>/turno: cambiar de horario", () => {
     const b = backend({ [VER]: [ve(), ve({ inicio: NUEVO, fin: NUEVO })], [HORARIOS]: [huecos], [MOVER]: pedido.manejar });
     abrir();
     await abrirHoja("Cambiar");
+    // La hoja se llama como el botón que la abrió y tiene un solo botón de cierre.
+    expect(screen.getByRole("dialog", { name: "Cambiar" })).toBeInTheDocument();
+    expect(hoja().queryByRole("button", { name: "Volver" })).not.toBeInTheDocument();
     expect(hoja().getByRole("button", { name: "Guardar cambio" })).toBeDisabled();
-    await userEvent.click(hoja().getByRole("button", { name: "Volver" }));
+    await userEvent.click(hoja().getByRole("button", { name: "Cerrar" }));
     await elegirHorario();
     await userEvent.click(hoja().getByRole("button", { name: "Guardar cambio" }));
     await pedido.llego;
     expect(hoja().getByRole("button", { name: "Guardando…" })).toBeDisabled();
-    expect(hoja().getByRole("button", { name: "Volver" })).toBeDisabled();
+    expect(hoja().getByRole("button", { name: "Cerrar" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(document.querySelector(".ui-velo")!);
     await userEvent.click(hoja().getByRole("button", { name: "Guardando…" }));

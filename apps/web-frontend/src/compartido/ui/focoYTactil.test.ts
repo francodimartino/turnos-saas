@@ -11,7 +11,7 @@ const hojas = archivos.filter((a) => a.endsWith(".css"));
 const componentes = archivos.filter((a) => a.endsWith(".tsx") && !a.endsWith(".test.tsx") && !a.startsWith("test/") && !a.startsWith("compartido/ui/"));
 
 /** Contenedores que reciben el foco por código (no son controles): no dibujan contorno. */
-const SIN_CONTORNO = ["main:focus", ".marco-contenido:focus", ".flujo-reserva:focus-within h2:focus"];
+const SIN_CONTORNO = ["main:focus", ".marco-contenido:focus", ".flujo-reserva:focus-within h2:focus", 'h3[tabindex="-1"]:focus'];
 
 describe("foco", () => {
   it("ningún contorno de foco pisa el de la base", () => {
@@ -30,7 +30,7 @@ describe("foco", () => {
 /** Clases que le dan alto táctil a un enlace suelto. */
 const DE_ENLACE = ["ui-enlace-suelto", "ui-boton", "boton", "saltar", "marca", "marco-marca", "marco-enlace", "ui-pestana"];
 /** Enlaces dentro de una frase: miden lo que la línea de texto. */
-const EN_UNA_FRASE = ["paginas/Privacidad.tsx: mailto:", "paginas/negocio/reserva/FormularioDeDatos.tsx: /privacidad"];
+const EN_UNA_FRASE = ["paginas/Privacidad.tsx: mailto:", "paginas/negocio/reserva/FormularioDeDatos.tsx: /privacidad", "paginas/misDatos/DatosPropios.tsx: /privacidad"];
 /** Etiquetas que envuelven una casilla o un radio y son el área que se toca. */
 const DE_CASILLA = ["ui-casilla", "casilla", "opcion", "dia", "hora"];
 

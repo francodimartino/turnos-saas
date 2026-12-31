@@ -133,14 +133,6 @@
   border: 1.5px solid var(--linea);
 }
 
-.turno-talon .ui-talon-cuerpo {
-  padding: 20px;
-}
-
-.turno-talon .ui-talon-pie {
-  padding: 14px 20px;
-}
-
 .turno-talon-rotulo {
   font-size: 13px;
   font-weight: 700;

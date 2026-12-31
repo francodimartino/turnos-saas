@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { Talon as TalonBase } from "../../../../compartido/ui/Talon";
 import { Hoja } from "./Hoja";
 import { Sello } from "./Sello";
 import { Talon } from "./Talon";
@@ -140,6 +141,19 @@ describe("talón y sello del cliente: medidas", () => {
     expect(regla(css("../../../../compartido/negocio/negocio.css"), ".logo", 359)).toMatch(/width: 32px;\s+height: 32px;/);
     const { container } = render(<Talon hora="10:00" detalle="Corte" />);
     expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("el talón y el sello de los componentes base usan las mismas medidas, en píxeles", () => {
+    const hoja = css("../../../../compartido/ui/componentes.css");
+    expect(regla(hoja, ".ui-talon-cuerpo")).toMatch(/padding: 20px;/);
+    expect(regla(hoja, ".ui-talon-pie")).toMatch(/padding: 14px 20px;/);
+    expect(regla(hoja, ".ui-talon-pie")).toMatch(/border-top: 2px dashed var\(--tinta\);/);
+    expect(regla(hoja, ".ui-talon-tarea .ui-talon-pie")).toMatch(/--ui-muesca: 22px;/);
+    expect(regla(hoja, ".ui-sello-agendado")).toMatch(/top: 20px;\s+right: 16px;\s+border-width: 5px;\s+border-radius: 12px;\s+font-size: 28px;/);
+    expect(regla(hoja, ".ui-sello-hecho")).toMatch(/font-size: 22px;/);
+    expect(regla(hoja, ".ui-sello")).toMatch(/border: 4px solid.*[\s\S]*border-radius: 10px;/);
+    render(<TalonBase>10:00</TalonBase>);
+    expect(screen.getByRole("article")).toHaveClass("ui-talon-tarea");
   });
 
   it("con sello el talón baja la hora; sin sello, no", () => {

@@ -104,6 +104,11 @@ h1 {
   outline-offset: 2px;
 }
 
+/* Un subtítulo que recibe el foco por código no es un control: sin recuadro. Los botones conservan el suyo. */
+h3[tabindex="-1"]:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

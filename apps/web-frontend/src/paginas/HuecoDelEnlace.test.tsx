@@ -134,7 +134,7 @@ describe("/<slug>/hueco: el token", () => {
     abrir();
     await primera.llego;
     await userEvent.click(screen.getByRole("link", { name: "otro enlace" }));
-    await titulo("¿Lo confirmamos?");
+    await titulo("¿Lo querés?");
     await primera.soltar({ cuerpo: { ...HUECO, profesional: "Vieja" } });
     await asentar();
     const talon = screen.getByRole("article", { name: "El horario que se liberó" });
@@ -152,7 +152,7 @@ describe("/<slug>/hueco: ver", () => {
     expect(estado).toHaveAttribute("role", "status");
     expect(estado).toHaveAttribute("aria-busy", "true");
     await carga.soltar({ cuerpo: HUECO });
-    await titulo("¿Lo confirmamos?");
+    await titulo("¿Lo querés?");
     const talon = screen.getByRole("article", { name: "El horario que se liberó" });
     for (const texto of ["Hueco libre", "15:00", "jueves", "Corte de pelo con Ana · 30 min"]) expect(talon).toHaveTextContent(texto);
     expect(talon).not.toHaveTextContent("AGENDADO");
@@ -183,7 +183,7 @@ describe("/<slug>/hueco: ver", () => {
     abrir();
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
     await tocar("Reintentar");
-    await titulo("¿Lo confirmamos?");
+    await titulo("¿Lo querés?");
   });
 
   it("si no se puede revisar la sesión, se reintenta", async () => {
@@ -199,7 +199,7 @@ describe("/<slug>/hueco: tomar", () => {
   it("sin sesión pide el código por email y con el código lo toma", async () => {
     const b = sinSesion();
     abrir();
-    await titulo("¿Lo confirmamos?");
+    await titulo("¿Lo querés?");
     expect(screen.getByText("Ingresá con el mismo email con el que te anotaste en la lista de espera.")).toBeInTheDocument();
     expect(b.cuantas(TOMAR)).toBe(0);
     await ingresar();
@@ -241,8 +241,12 @@ describe("/<slug>/hueco: tomar", () => {
     backend({ [TOMAR]: [error(409, "horario_ocupado")] });
     abrir();
     await tocar("Confirmar turno");
-    await titulo("Uy, ese horario se acaba de ocupar.");
-    expect(screen.getByRole("alert")).toHaveTextContent("Ese horario ya no está libre. Si ya lo habías confirmado, está en Mis turnos.");
+    await titulo("Ese horario ya no está libre.");
+    expect(screen.getByText("Si ya lo habías confirmado, lo ves en Mis turnos.")).toBeInTheDocument();
+    // Sin recuadro de error: el enlace puede abrirse días después.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+    expect(enlaceA("Ver mis turnos")).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
     expect(enlaceA("Elegir otro horario")).toHaveAttribute("href", `/${SLUG}`);
     sinConfirmar();
   });
@@ -415,10 +419,10 @@ describe("/<slug>/hueco: nada de la persona anterior", () => {
   it("al vencer la sesión la pantalla se monta de cero, con el mismo horario y el foco en el título", async () => {
     const b = backend({ [TOMAR]: [error(401, "sesion_invalida")] });
     abrir();
-    const antes = await titulo("¿Lo confirmamos?");
+    const antes = await titulo("¿Lo querés?");
     await tocar("Confirmar turno");
     expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció.");
-    const despues = await titulo("¿Lo confirmamos?");
+    const despues = await titulo("¿Lo querés?");
     expect(despues).not.toBe(antes);
     await waitFor(() => expect(despues).toHaveFocus());
     expect(screen.getByLabelText("Email")).toHaveValue("");
