@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CampoEmail, ID_CAMPO_EMAIL } from "./CampoEmail";
 import { normalizarEmail } from "./codigo";
 import { PasoCodigo } from "./PasoCodigo";
@@ -13,16 +13,19 @@ interface Props {
   aviso: string | null;
   /** El código se canjeó bien. */
   onSesion: () => void;
+  /** Avisa si hay un pedido en vuelo (para quien no puede cerrarse mientras tanto). Debe ser estable entre renders. */
+  onEnviando?: (enviando: boolean) => void;
   /** Cómo se canjea el código; por defecto abre la sesión (ver `useAccesoPorCodigo`). */
   canjear?: (slug: string, email: string, codigo: string, senal: AbortSignal) => Promise<unknown>;
 }
 
 /** Ingreso por código de las pantallas con sesión (mis turnos, mis datos): email, verificación anti-bots y código, los mismos pasos que al reservar. */
-export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear }: Props) {
+export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, onEnviando, canjear }: Props) {
   const [email, setEmail] = useState("");
   const [errorEmail, setErrorEmail] = useState<string | undefined>(undefined);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(), canjear });
+  useEffect(() => onEnviando?.(acceso.enviando), [acceso.enviando, onEnviando]);
 
   if (acceso.fase.tipo === "codigo") {
     return (
