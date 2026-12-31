@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaLocal } from "./PaginaLocal";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -24,6 +24,16 @@ function base(extra: Parameters<typeof instalarBackend>[0] = {}) {
   });
 }
 
+/**
+ * El formulario se pinta con los datos del local, que pueden llegar antes que la sesión: hasta saber el permiso está
+ * deshabilitado y lo que se toque se pierde. En el panel no pasa (`RutaProtegida` espera la sesión).
+ */
+async function habilitado(buscado: Promise<HTMLElement>): Promise<HTMLElement> {
+  const elemento = await buscado;
+  await waitFor(() => expect(elemento).toBeEnabled());
+  return elemento;
+}
+
 describe("PaginaLocal", () => {
   it("muestra los datos actuales del local", async () => {
     base();
@@ -39,7 +49,7 @@ describe("PaginaLocal", () => {
     const backend = base({ "PATCH /local/settings": () => ({ cuerpo: { settings: SETTINGS } }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const direccion = await screen.findByLabelText("Dirección");
+    const direccion = await habilitado(screen.findByLabelText("Dirección"));
     await u.clear(direccion);
     await u.type(direccion, "Calle 2");
     await u.type(screen.getByLabelText("Contacto"), "11 5555 0000");
@@ -57,7 +67,7 @@ describe("PaginaLocal", () => {
     const backend = base({ "PATCH /local/settings": () => ({ cuerpo: { settings: SETTINGS } }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    await u.clear(await screen.findByLabelText("Horarios de atención"));
+    await u.clear(await habilitado(screen.findByLabelText("Horarios de atención")));
     await u.click(screen.getByRole("button", { name: "Agregar dato adicional" }));
     await u.type(screen.getByLabelText("Identificador del dato 2"), "alergias");
     await u.type(screen.getByLabelText("Nombre del dato 2"), "Alergias");
@@ -78,7 +88,7 @@ describe("PaginaLocal", () => {
     const backend = base({ "PATCH /local/settings": () => ({ cuerpo: { settings: SETTINGS } }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
+    const horas = await habilitado(screen.findByLabelText("Horas para aprobar un turno"));
     await u.clear(horas);
     await u.type(horas, valor);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -90,7 +100,7 @@ describe("PaginaLocal", () => {
     const backend = base({ "PATCH /local/settings": () => ({ cuerpo: { settings: SETTINGS } }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
+    const horas = await habilitado(screen.findByLabelText("Horas para aprobar un turno"));
     await u.clear(horas);
     await u.type(horas, valor);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -109,7 +119,7 @@ describe("PaginaLocal", () => {
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
+    const horas = await habilitado(screen.findByLabelText("Horas para aprobar un turno"));
     await u.clear(horas);
     await u.type(horas, "500");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -125,7 +135,7 @@ describe("PaginaLocal", () => {
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
+    const horas = await habilitado(screen.findByLabelText("Horas para aprobar un turno"));
     await u.clear(horas);
     await u.type(horas, "100");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -136,7 +146,7 @@ describe("PaginaLocal", () => {
     const backend = base();
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
+    const horas = await habilitado(screen.findByLabelText("Horas para aprobar un turno"));
     await u.clear(horas);
     await u.type(horas, "dos");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -160,7 +170,7 @@ describe("PaginaLocal", () => {
 
   it("sin manage_schedule el formulario es de solo lectura y no tiene botón de guardar", async () => {
     base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings"] })] });
-    montarPantalla(<PaginaLocal />);
+    montarConSesion(<PaginaLocal />);
     expect(await screen.findByLabelText("Dirección")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
   });
@@ -172,7 +182,7 @@ describe("PaginaLocal", () => {
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    await u.type(await screen.findByLabelText("Contacto"), "x");
+    await u.type(await habilitado(screen.findByLabelText("Contacto")), "x");
     await u.click(await screen.findByRole("button", { name: "Guardar" }));
     expect(await screen.findByText(/No tenés permiso/)).toBeInTheDocument();
   });
@@ -191,7 +201,7 @@ describe("PaginaLocal", () => {
       const backend = base({ [PATCH]: () => ({ cuerpo: { settings: SETTINGS } }) });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
-      const campo = await screen.findByLabelText(ETIQUETA);
+      const campo = await habilitado(screen.findByLabelText(ETIQUETA));
       await u.clear(campo);
       await u.type(campo, valor);
       await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -203,7 +213,7 @@ describe("PaginaLocal", () => {
       const backend = base({ [PATCH]: () => ({ cuerpo: { settings: SETTINGS } }) });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
-      const campo = await screen.findByLabelText(ETIQUETA);
+      const campo = await habilitado(screen.findByLabelText(ETIQUETA));
       await u.clear(campo);
       if (valor !== "") await u.type(campo, valor);
       await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -220,7 +230,7 @@ describe("PaginaLocal", () => {
       });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
-      const campo = await screen.findByLabelText(ETIQUETA);
+      const campo = await habilitado(screen.findByLabelText(ETIQUETA));
       await u.clear(campo);
       await u.type(campo, "30");
       await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -251,7 +261,7 @@ describe("PaginaLocal", () => {
       base({ [PATCH]: () => ({ status: 503, cuerpo: { detail: { codigo: "servicio_no_disponible", mensaje: "Servicio no disponible, probá de nuevo" } } }) });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
-      const campo = await screen.findByLabelText(ETIQUETA);
+      const campo = await habilitado(screen.findByLabelText(ETIQUETA));
       await u.clear(campo);
       await u.type(campo, "120");
       await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -267,7 +277,7 @@ describe("PaginaLocal", () => {
       });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
-      const campo = await screen.findByLabelText(ETIQUETA);
+      const campo = await habilitado(screen.findByLabelText(ETIQUETA));
       await u.clear(campo);
       await u.type(campo, "120");
       await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -289,7 +299,7 @@ describe("PaginaLocal", () => {
       });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
-      const campo = await screen.findByLabelText(ETIQUETA);
+      const campo = await habilitado(screen.findByLabelText(ETIQUETA));
       await u.clear(campo);
       await u.type(campo, "30");
       const boton = screen.getByRole("button", { name: "Guardar" });
@@ -307,7 +317,7 @@ describe("PaginaLocal", () => {
 
     it("el staff que no es owner no ve ni edita el campo", async () => {
       base({ "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] })] });
-      montarPantalla(<PaginaLocal />);
+      montarConSesion(<PaginaLocal />);
       await screen.findByLabelText("Dirección");
       expect(screen.queryByLabelText(ETIQUETA)).not.toBeInTheDocument();
     });
@@ -320,7 +330,7 @@ describe("modelo formulario", () => {
   async function escribir() {
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const direccion = await screen.findByLabelText("Dirección");
+    const direccion = await habilitado(screen.findByLabelText("Dirección"));
     await u.clear(direccion);
     await u.type(direccion, "Calle 2");
     return { u, direccion };
@@ -338,7 +348,8 @@ describe("modelo formulario", () => {
     expect(pestanaPregunta()).toBe(true);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
-    expect(pestanaPregunta()).toBe(false);
+    // El aviso de salida se quita en un efecto, después de pintar "Guardado".
+    await waitFor(() => expect(pestanaPregunta()).toBe(false));
     await u.type(direccion, "0");
     expect(screen.queryByText("Guardado")).not.toBeInTheDocument();
   });
@@ -372,7 +383,7 @@ describe("modelo formulario", () => {
     base();
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const horas = await screen.findByLabelText("Horas para aprobar un turno");
+    const horas = await habilitado(screen.findByLabelText("Horas para aprobar un turno"));
     await u.clear(horas);
     await u.type(horas, "999");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -425,14 +436,16 @@ describe("números, datos adicionales y foco", () => {
     base({ "GET /local/settings": [{ cuerpo: { settings } }], "PATCH /local/settings": () => ({ cuerpo: { settings: guardado } }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    const campo = await screen.findByLabelText(etiqueta);
+    const campo = await habilitado(screen.findByLabelText(etiqueta));
     await u.clear(campo);
     await u.type(campo, valor);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Guardado")).toHaveFocus();
-    const evento = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(evento);
-    expect(evento.defaultPrevented).toBe(false);
+    await waitFor(() => {
+      const evento = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(evento);
+      expect(evento.defaultPrevented).toBe(false);
+    });
   });
 
   it.each([
@@ -442,7 +455,7 @@ describe("números, datos adicionales y foco", () => {
     base();
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    await u.click(await screen.findByRole("button", { name: "Agregar dato adicional" }));
+    await u.click(await habilitado(screen.findByRole("button", { name: "Agregar dato adicional" })));
     const campo = screen.getByLabelText("Identificador del dato 2");
     if (escrito !== "") await u.type(campo, escrito);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
@@ -456,7 +469,7 @@ describe("números, datos adicionales y foco", () => {
     base({ "PATCH /local/settings": () => ({ status: 500 }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
-    await u.click(await screen.findByRole("button", { name: "Quitar dato 1" }));
+    await u.click(await habilitado(screen.findByRole("button", { name: "Quitar dato 1" })));
     expect(screen.getByRole("button", { name: "Agregar dato adicional" })).toHaveFocus();
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByRole("alert")).toHaveFocus();

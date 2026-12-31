@@ -1,0 +1,175 @@
+/* Pantallas para entrar al panel (ingreso, segundo factor, recuperar, elegir negocio, invitación). */
+
+.entrada {
+  box-sizing: border-box;
+  max-width: calc(440px + 2 * var(--ui-e4));
+  margin: 0 auto;
+  padding: var(--ui-e7) var(--ui-e4);
+}
+
+.entrada-tarjeta {
+  margin-top: var(--ui-e4);
+  padding: var(--ui-e6);
+  background: var(--ui-superficie);
+  border-radius: var(--ui-radio-grande);
+  overflow-wrap: break-word;
+}
+
+.entrada h1 {
+  margin: 0 0 var(--ui-e3);
+  font-size: 2.125rem;
+}
+
+.entrada p {
+  margin: 0 0 var(--ui-e3);
+}
+
+.entrada form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e3);
+  margin-bottom: var(--ui-e2);
+}
+
+.entrada .ui-etiqueta {
+  font-size: 0.875rem;
+}
+
+.entrada .ui-control {
+  min-height: var(--ui-alto-boton);
+}
+
+.entrada .ui-control[aria-invalid="true"] {
+  border: 3px solid var(--ui-tinta);
+  background: var(--ui-superficie);
+}
+
+.entrada [role="alert"] {
+  margin: 0 0 var(--ui-e2);
+  padding: var(--ui-e2) var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--ui-tinta);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.entrada .ui-boton {
+  width: 100%;
+  margin-bottom: var(--ui-e1);
+}
+
+.entrada .ui-boton[aria-disabled="true"] {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+  cursor: not-allowed;
+}
+
+.entrada a.ui-enlace-suelto,
+.entrada .entrada-enlace {
+  color: var(--ui-tinta);
+  text-decoration: underline;
+}
+
+.entrada .entrada-enlace {
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radio);
+  background: transparent;
+  font-weight: 400;
+}
+
+.entrada .entrada-enlace:disabled {
+  color: var(--ui-tinta-2);
+}
+
+.entrada .entrada-pie {
+  margin: 0;
+}
+
+.entrada img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto var(--ui-e3);
+}
+
+.entrada code {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+/* Elegir negocio: filas que se tocan enteras. */
+.entrada .lista-negocios {
+  gap: 0;
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  overflow: hidden;
+}
+
+.entrada .lista-negocios li + li {
+  border-top: 1px solid var(--ui-linea);
+}
+
+.entrada .lista-negocios button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--ui-e3);
+  min-height: 4rem;
+  padding: 0.625rem 1.125rem;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+
+.entrada .lista-negocios button:focus-visible {
+  outline-offset: -3px;
+}
+
+.lista-negocios-nombre {
+  font-weight: 700;
+}
+
+.lista-negocios-rol {
+  grid-column: 1;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.lista-negocios-flecha {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.entrada-esqueleto span {
+  display: block;
+  height: var(--ui-alto-boton);
+  margin-top: var(--ui-e3);
+  border-radius: var(--ui-radio);
+  background: var(--ui-linea);
+  animation: entrada-aparecer 0s linear 300ms both;
+}
+
+.entrada-esqueleto span:first-child {
+  width: 70%;
+  margin-top: 0;
+}
+
+.entrada-esqueleto.entrada-qr span {
+  width: 12.5rem;
+  height: 12.5rem;
+  margin: 0 auto var(--ui-e3);
+}
+
+@keyframes entrada-aparecer {
+  from {
+    visibility: hidden;
+  }
+
+  to {
+    visibility: visible;
+  }
+}

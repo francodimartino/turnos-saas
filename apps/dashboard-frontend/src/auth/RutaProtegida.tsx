@@ -1,9 +1,13 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { CargandoEntrada } from "../compartido/Entrada";
+import { DemasiadosPedidos } from "./DemasiadosPedidos";
+import { SinConexion } from "./SinConexion";
 import { useSesion } from "./SesionContext";
 import { SinAcceso } from "./SinAcceso";
 
 /**
  * Guarda de rutas privadas.
+ *  - 429 al cargar la sesión: se avisa y se deja reintentar, sin salir de la ruta.
  *  - Sin sesión: a /login (o al paso de MFA pendiente, si el login ya dijo cuál es).
  *  - Varios negocios y ninguno elegido: a /elegir-negocio. Ninguno: sin acceso.
  *  - Owner con `aal1`: nunca ve el panel; se lo manda al enrollment/verificación de MFA (§3.6).
@@ -13,7 +17,9 @@ export function RutaProtegida() {
   const { estado, pasoMfa } = useSesion();
   const ubicacion = useLocation();
 
-  if (estado.estado === "cargando") return <p role="status">Cargando…</p>;
+  if (estado.estado === "cargando") return <CargandoEntrada />;
+  if (estado.estado === "limitada") return <DemasiadosPedidos limite={estado} />;
+  if (estado.estado === "sin_conexion") return <SinConexion />;
 
   const destinoMfa = pasoMfa ? (pasoMfa.paso === "enrolar" ? "/mfa/enrolar" : "/mfa/verificar") : null;
 

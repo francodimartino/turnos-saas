@@ -46,7 +46,9 @@ def test_la_documentacion_no_dice_que_el_plazo_de_cancelacion_por_defecto_es_24(
     raiz = Path(__file__).resolve().parents[1]
     documentos = [raiz / "ARCHITECTURE.md"]
     for carpeta in ("apps", "platform", "docs", "scripts", "supabase", "tests"):
-        documentos += [d for d in (raiz / carpeta).rglob("README.md") if "node_modules" not in d.parts]
+        documentos += [
+            d for d in (raiz / carpeta).rglob("README.md") if "node_modules" not in d.relative_to(raiz).parts
+        ]
     documentos += [raiz / "README.md"] if (raiz / "README.md").exists() else []
     errores = []
     for documento in documentos:

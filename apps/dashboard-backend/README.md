@@ -96,7 +96,7 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 | `LOGIN_LIMITE_EMAIL` | 5 | Intentos fallidos por email en la ventana (entero >= 1). |
 | `LOGIN_LIMITE_REFRESCO` | 60 | Intentos por IP en la ventana en `/auth/refrescar`, con contador propio (entero >= 1). |
 | `PANEL_LIMITE_PEDIDOS_SESION` | 300 | Pedidos por minuto de una sesión a la API autenticada (`tope_pedidos.py`): 429 `demasiados_pedidos` con `Retry-After` (entero >= 1). |
-| `PANEL_LIMITE_PEDIDOS_NEGOCIO` | 300 | Lo mismo por negocio, sumando sus sesiones; se cuenta con la pertenencia ya validada (entero >= 1). En memoria: cada instancia cuenta por separado. |
+| `PANEL_LIMITE_PEDIDOS_NEGOCIO` | 300 | Lo mismo por negocio, sumando sus sesiones; se cuenta con la pertenencia ya validada (entero >= 1). En memoria: cada instancia cuenta por separado. El aviso `tope_de_pedidos` dice el `tenant_id` cuando se conoce; en el de sesión es el último negocio validado en ella (en memoria, hasta 10.000 sesiones) y falta si no hay ninguno o el pedido declara otro. |
 | `LOGIN_VENTANA_SEG` | 900 | Ventana de ambos límites, en segundos (entero >= 1). |
 | `REAUTENTICACION_TOTP_SEG` | 300 | Antigüedad máxima del último código TOTP para cambiar la propia contraseña o el email (de 30 a 43200; fuera de rango el servicio no arranca). |
 | `RESEND_API_KEY`, `EMAIL_REMITENTE` | (obligatorias en producción) | Emails de la cuenta: el enlace del cambio de email y el aviso al viejo. En desarrollo pueden faltar las dos juntas (el cambio responde 503); una sola es un error. |

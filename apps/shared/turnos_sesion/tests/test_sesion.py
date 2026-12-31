@@ -247,7 +247,7 @@ async def test_los_metodos_de_lectura_no_chequean_el_origen(metodo):
 
 def test_el_paquete_no_importa_codigo_de_las_apps():
     for archivo in PAQUETE.rglob("*.py"):
-        if "tests" in archivo.parts:
+        if "tests" in archivo.relative_to(PAQUETE).parts:
             continue
         for nodo in ast.walk(ast.parse(archivo.read_text(encoding="utf-8"))):
             if isinstance(nodo, ast.Import):

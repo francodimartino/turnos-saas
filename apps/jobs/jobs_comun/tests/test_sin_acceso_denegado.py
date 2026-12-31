@@ -11,7 +11,8 @@ RAIZ_JOBS = Path(__file__).resolve().parents[2]
 
 def _modulos_de_produccion():
     for ruta in sorted(RAIZ_JOBS.rglob("*.py")):
-        if "tests" not in ruta.parts and "__pycache__" not in ruta.parts:
+        partes = ruta.relative_to(RAIZ_JOBS).parts
+        if "tests" not in partes and "__pycache__" not in partes:
             yield ruta
 
 
