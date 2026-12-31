@@ -596,14 +596,13 @@ async def test_el_resultado_se_quita_con_otro_pedido_y_se_deja_de_ver_a_los_siet
     ana = await _sesion(servicio, escenario)
     turno = await _pedir_cambio(servicio, escenario, db_superuser, ana)
     await _resolver(db_superuser, escenario["a"], turno, SQL_DESCARTAR_CAMBIO)
-    await db_superuser.execute("alter table public.bookings disable trigger bookings_resultado_cambio")
-    try:
+    # nadie puede fechar un resultado a mano: para envejecerlo hay que apagar los disparadores en esta transacción
+    async with db_superuser.transaction():
+        await db_superuser.execute("set local session_replication_role = replica")
         await db_superuser.execute(
             "update public.bookings set cambio_resuelto_at = now() - interval '7 days 1 minute' where id = $1::uuid",
             turno,
         )
-    finally:
-        await db_superuser.execute("alter table public.bookings enable trigger bookings_resultado_cambio")
     [propio] = await _mis(servicio, escenario, ana)
     assert propio["resultado_cambio"] is None
 
