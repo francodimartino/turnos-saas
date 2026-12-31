@@ -20,6 +20,7 @@ import { Hoja } from "../talon/Hoja";
 import { normalizarTelefono } from "../telefono";
 import { sesionConLoEscrito, useSesionDelNegocio } from "../useSesionDelNegocio";
 import { useUnoALaVez } from "../useUnoALaVez";
+import { Cargando } from "./Cargando";
 import { falloAlAnotar, mensajeAlDarDeBaja, type FalloAlAnotar } from "./mensajes";
 import { FRANJAS, PedidosDeEspera } from "./PedidosDeEspera";
 import { usePedidosEnEspera } from "./usePedidosEnEspera";
@@ -72,16 +73,10 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   const [bajas, setBajas] = useState(0);
 
   const conSesion = sesion !== null && sesion !== "error" && sesion.autenticada ? sesion : null;
-  /** La sesión venció al ver o dar de baja los pedidos: se vuelve a los datos. */
-  const alVencerLaSesion = () => {
-    setFicha(null);
-    setHecho(null);
-    setMensaje("Tu sesión venció. Pedí un código nuevo.");
-    setSesion({ autenticada: false });
-  };
-  const pedidos = usePedidosEnEspera(slug, conSesion !== null, alVencerLaSesion);
   const anotarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => anotarAlTenerSesion.current(senal) });
+  // Cambia cada vez que se deja de ser quien se era: lo que responda un pedido de antes se descarta.
+  const persona = useRef(0);
   const trabajando = enviando || acceso.enviando || ingresoEnVuelo;
 
   const errorDelDia = (): string | null => {
@@ -112,8 +107,28 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
     setBaja(null);
   };
 
+  /**
+   * Se dejó de ser quien se era (la sesión venció o la persona dijo que no es ella): no queda nada suyo en la pantalla, ni
+   * lo escrito. Los pedidos los descarta `usePedidosEnEspera` al cambiar la sesión.
+   */
+  const olvidarPersona = () => {
+    persona.current += 1;
+    limpiar();
+    onDatos(DATOS_VACIOS);
+    acceso.pedirOtro();
+    setFicha(null);
+    setHecho(null);
+    setSesion({ autenticada: false });
+  };
+  const alVencerLaSesion = (texto: string) => {
+    olvidarPersona();
+    setMensaje(texto);
+  };
+  const pedidos = usePedidosEnEspera(slug, conSesion, () => alVencerLaSesion("Tu sesión venció. Pedí un código nuevo."));
+
   const anotar = async (senal: AbortSignal) => {
     limpiar();
+    const deQuien = persona.current;
     // Con el código recién canjeado ya hay sesión: si algo falla, la pantalla pasa a la de confirmar.
     const quedarConfirmando = () => setSesion((s) => sesionConLoEscrito(s, datos));
     try {
@@ -131,22 +146,16 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
         },
         senal,
       );
-      if (senal.aborted) return;
+      if (senal.aborted || persona.current !== deQuien) return;
       quedarConfirmando();
       acceso.pedirOtro();
       setFicha(null);
       setHecho(pedido);
       pedidos.agregar(pedido);
     } catch (e) {
-      if (senal.aborted) return;
+      if (senal.aborted || persona.current !== deQuien) return;
       const fallo = falloAlAnotar(e);
-      if (fallo.tipo === "sesion") {
-        acceso.pedirOtro();
-        setFicha(null);
-        setSesion({ autenticada: false });
-        setMensaje(fallo.mensaje);
-        return;
-      }
+      if (fallo.tipo === "sesion") return alVencerLaSesion(fallo.mensaje);
       quedarConfirmando();
       acceso.pedirOtro();
       if (fallo.tipo === "datos") {
@@ -178,6 +187,8 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
       setBaja(null);
       setFalla(null);
       setBorrando(pedido.id);
+      const deQuien = persona.current;
+      const yaNoEs = () => senal.aborted || persona.current !== deQuien;
       const alCerrarPedido = (resultado: { tipo: "hecho" | "error"; mensaje: string }) => {
         setBaja(resultado);
         setHecho((h) => (h?.id === pedido.id ? null : h));
@@ -186,11 +197,11 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
       };
       try {
         await borrarPedidoEnEspera(slug, pedido.id, senal);
-        if (!senal.aborted) alCerrarPedido({ tipo: "hecho", mensaje: "Listo, lo diste de baja." });
+        if (!yaNoEs()) alCerrarPedido({ tipo: "hecho", mensaje: "Listo, lo diste de baja." });
       } catch (e) {
-        if (senal.aborted) return;
+        if (yaNoEs()) return;
         if (e instanceof ErrorApi && e.estado === 401) {
-          alVencerLaSesion();
+          alVencerLaSesion("Tu sesión venció. Pedí un código nuevo.");
         } else if (e instanceof ErrorApi && e.codigo === "no_encontrado") {
           alCerrarPedido({ tipo: "hecho", mensaje: mensajeAlDarDeBaja(e) });
         } else {
@@ -210,14 +221,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
         if (!senal.aborted) setMensaje(mensajeAlCerrarSesion(e));
         return;
       }
-      if (senal.aborted) return;
-      limpiar();
-      onDatos(DATOS_VACIOS);
-      acceso.pedirOtro();
-      pedidos.olvidar();
-      setFicha(null);
-      setHecho(null);
-      setSesion({ autenticada: false });
+      if (!senal.aborted) olvidarPersona();
     });
 
   const alPedirCodigo = async (token: string | null): Promise<ResultadoDeEnvio> => {
@@ -376,11 +380,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
       );
     }
     if (pantalla === "comprobando") {
-      return (
-        <p role="status" className="reserva-texto">
-          Revisando si ya ingresaste…
-        </p>
-      );
+      return <Cargando texto="Revisando si ya ingresaste…" bloques={["franjas", "campo", "campo", "boton"]} />;
     }
     if (pantalla === "error") {
       return (

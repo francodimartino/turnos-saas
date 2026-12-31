@@ -40,3 +40,21 @@ describe("medidas de la lista de espera", () => {
     ["paginas/negocio/reserva/talon/hoja.css", ".cliente-hoja-cerrar", "min-height"],
   ])("en %s, %s %s llega a 44 px", (hoja, selector, propiedad) => expect(px(hoja, selector, propiedad)).toBeGreaterThanOrEqual(44));
 });
+
+describe("carga de la lista de espera", () => {
+  it("los bloques se ven recién a los 300 ms", () => {
+    const css = leer(ESPERA);
+    expect(css).toMatch(/\.espera-cargando\s*\{[^}]*animation:\s*espera-aparecer 0s linear 0\.3s backwards/);
+    expect(css).toMatch(/@keyframes espera-aparecer\s*\{\s*from\s*\{\s*opacity:\s*0/);
+  });
+
+  it("tienen la forma de lo que llega", () => {
+    expect(px(ESPERA, ".espera-bloque-franjas", "height")).toBe(44);
+    expect(px(ESPERA, ".espera-bloque-campo", "height")).toBe(48);
+    expect(px(ESPERA, ".espera-bloque-fila", "height")).toBe(64);
+  });
+
+  it("son de color línea", () => {
+    expect(leer(ESPERA)).toMatch(/\.espera-cargando \.esqueleto\s*\{[^}]*background:\s*var\(--ui-linea\)/);
+  });
+});

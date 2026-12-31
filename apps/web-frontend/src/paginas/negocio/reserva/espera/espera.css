@@ -167,3 +167,39 @@
   display: grid;
   min-width: 0;
 }
+
+/* La forma final aparece recién si la espera pasa de 300 ms. */
+.espera-cargando {
+  display: grid;
+  gap: 14px;
+  animation: espera-aparecer 0s linear 0.3s backwards;
+}
+
+@keyframes espera-aparecer {
+  from {
+    opacity: 0;
+  }
+}
+
+.espera-cargando .esqueleto {
+  display: block;
+  background: var(--ui-linea);
+}
+
+.espera-bloque-franjas {
+  height: 44px;
+  border-radius: var(--ui-radio-pastilla);
+}
+
+.espera-bloque-campo,
+.espera-bloque-boton {
+  height: 48px;
+}
+
+.espera-bloque-boton {
+  border-radius: var(--ui-radio-pastilla);
+}
+
+.espera-bloque-fila {
+  height: 64px;
+}

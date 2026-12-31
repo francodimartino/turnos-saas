@@ -51,6 +51,8 @@ export function CodigoDeReserva({
   const [ahora, setAhora] = useState(enviadoEn);
   const [reenviado, setReenviado] = useState(false);
   const [verificando, setVerificando] = useState(false);
+  // Reenviar no es confirmar: mientras sale otro código el botón no dice que está confirmando.
+  const [reenviando, setReenviando] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
 
   const restan = Math.max(0, Math.ceil(ESPERA_DE_REENVIO_SEG - (ahora - enviadoEn) / 1000));
@@ -97,7 +99,9 @@ export function CodigoDeReserva({
 
   const reenviar = async (token: string | null) => {
     setVerificando(false);
+    setReenviando(true);
     const fallo = await onReenviar(token);
+    setReenviando(false);
     if (fallo !== null) {
       setAviso({ tipo: "otro", texto: textoDelPedido(fallo) });
       return;
@@ -165,7 +169,7 @@ export function CodigoDeReserva({
         />
       </div>
       <button type="submit" className="reserva-principal" disabled={enviando || (!gastado && codigo.length !== 6)}>
-        {enviando ? textoConfirmando : gastado ? "Mandame otro código" : textoConfirmar}
+        {enviando && !reenviando ? textoConfirmando : gastado ? "Mandame otro código" : textoConfirmar}
       </button>
       {verificando && <VerificacionDeReenvio onToken={(token) => void reenviar(token)} />}
       {reenviado && (

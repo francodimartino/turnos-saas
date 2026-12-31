@@ -116,6 +116,14 @@ async function sigueAbierta() {
   expect(hoja()).toContainElement(document.activeElement as HTMLElement);
 }
 
+/** El estado de carga: avisa que está ocupado y dibuja los bloques, ocultos para el lector de pantalla. */
+function expectCargando(texto: string, bloques: number) {
+  const estado = screen.getByText(texto).parentElement!;
+  expect(estado).toHaveAttribute("role", "status");
+  expect(estado).toHaveAttribute("aria-busy", "true");
+  expect(estado.querySelectorAll('.esqueleto[aria-hidden="true"]')).toHaveLength(bloques);
+}
+
 const cuerpos = (b: ReturnType<typeof instalarBackend>, clave: string) => b.llamadas.filter((l) => l.clave === clave).map((l) => l.cuerpo);
 
 beforeEach(() => {
@@ -197,7 +205,7 @@ describe("abrir la lista de espera", () => {
     let intentos = 0;
     backend({ [SESION]: () => (intentos++ === 0 ? sesion.manejar() : SIN_SESION) });
     await abrirHoja();
-    expect(screen.getByText("Revisando si ya ingresaste…")).toHaveAttribute("role", "status");
+    expectCargando("Revisando si ya ingresaste…", 4);
     await sesion.soltar(errorDePrueba(500, "error_interno"));
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos revisar tu sesión.");
     await tocar("Reintentar");
@@ -512,7 +520,8 @@ describe("pedidos activos y su baja", () => {
     const primera = retenida();
     conSesion({ [LISTA]: primera.manejar });
     await abrirHoja();
-    expect(await screen.findByText("Cargando tus pedidos…")).toHaveAttribute("role", "status");
+    await screen.findByText("Cargando tus pedidos…");
+    expectCargando("Cargando tus pedidos…", 2);
     await primera.soltar(lista());
     expect(await screen.findByText("No tenés pedidos en la lista de espera.")).toBeInTheDocument();
   });
@@ -659,5 +668,191 @@ describe("pedidos activos y su baja", () => {
     await tocar("Ver o dar de baja mis pedidos");
     await tocar("Volver");
     expect(screen.getByRole("button", { name: BOTON })).toBeInTheDocument();
+  });
+});
+
+describe("vence la sesión y entra otra persona", () => {
+  const DE_ANA = "miércoles 23 de diciembre · Tarde";
+  const NOMBRE_BAJA = `Dar de baja el pedido del ${DE_ANA}, Color`;
+  const DE_BETO = pedido({ id: "e2f3a4b5-6c7d-4e8f-9012-b2c3d4e5f6a7", dia: "2027-01-08", franja: "manana" });
+  const FICHA_DE_BETO: RespuestaFalsa = {
+    cuerpo: { nombre: "Beto Gómez", telefono: "+5491155500202", email: "beto@ejemplo.com", canales: [], politica: null, lista_espera: [] },
+  };
+
+  /** Nada de Ana: ni sus pedidos, ni sus datos, ni su resultado. */
+  function sinRastrosDeAna() {
+    expect(screen.queryByText(DE_ANA)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: NOMBRE_BAJA })).not.toBeInTheDocument();
+    expect(hoja().textContent).not.toMatch(/Ana Pérez|ana@ejemplo|Ana@Ejemplo|5500101|No soy Ana|Listo/);
+    for (const campo of hoja().querySelectorAll<HTMLInputElement>('input[type="text"], input[type="tel"], input[type="email"]')) {
+      expect(campo.value).not.toMatch(/Ana|5550-0101/i);
+    }
+  }
+
+  it.each(["el alta", "la baja"])("por el 401 de %s: con la lista nueva retenida y fallando no aparece nada de antes", async (origen) => {
+    const nueva = retenida();
+    let listas = 0;
+    backend({
+      [SESION]: [CON_SESION],
+      [MIS_DATOS]: [FICHA, FICHA_DE_BETO],
+      [ANOTAR]: origen === "el alta" ? [SIN_SESION, { status: 201, cuerpo: DE_BETO }] : [{ status: 201, cuerpo: DE_BETO }],
+      [BORRAR]: [SIN_SESION],
+      [LISTA]: () => (listas++ === 0 ? lista(pedido()) : listas === 2 ? nueva.manejar() : { status: 500, cuerpo: {} }),
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    await abrirHoja();
+    await screen.findByRole("button", { name: NOMBRE_BAJA });
+    await tocar(origen === "el alta" ? BOTON : NOMBRE_BAJA);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció.");
+    sinRastrosDeAna();
+    expect(screen.getByLabelText("Email")).toHaveValue("");
+
+    await tocar("Ver o dar de baja mis pedidos");
+    await userEvent.type(screen.getByLabelText("Email"), "beto@ejemplo.com");
+    await tocar("Enviarme el código");
+    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await tocar("Confirmar");
+    await screen.findByText("Beto Gómez");
+    await nueva.llego;
+    expectCargando("Cargando tus pedidos…", 2);
+    sinRastrosDeAna();
+
+    await nueva.soltar({ status: 500, cuerpo: {} });
+    expect(await screen.findByText("No pudimos cargar tus pedidos.")).toBeInTheDocument();
+    sinRastrosDeAna();
+
+    // Anotarse no suma su pedido a una lista ajena.
+    await tocar(BOTON);
+    await screen.findByText("Listo. Quedaste en la lista de espera.");
+    await asentar();
+    expect(screen.queryByText(DE_ANA)).not.toBeInTheDocument();
+  });
+
+  it("entrando desde el formulario con otro email, con la lista nueva fallando no se ve la anterior", async () => {
+    let listas = 0;
+    let altas = 0;
+    backend({
+      [SESION]: [CON_SESION],
+      [MIS_DATOS]: [FICHA],
+      [ANOTAR]: () => (altas++ === 0 ? SIN_SESION : { status: 201, cuerpo: DE_BETO }),
+      [LISTA]: () => (listas++ === 0 ? lista(pedido()) : { status: 500, cuerpo: {} }),
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+    });
+    await abrirHoja();
+    await screen.findByRole("button", { name: NOMBRE_BAJA });
+    await tocar(BOTON);
+    await screen.findByLabelText("Email");
+    await userEvent.type(screen.getByLabelText("Nombre"), "Beto Gómez");
+    await userEvent.type(screen.getByLabelText("WhatsApp"), "11 5550-0202");
+    await userEvent.type(screen.getByLabelText("Email"), "beto@ejemplo.com");
+    await userEvent.click(screen.getByRole("checkbox", { name: /política de privacidad/ }));
+    await tocar(BOTON);
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
+    await screen.findByText("Listo. Quedaste en la lista de espera.");
+    expect(await screen.findByText("No pudimos cargar tus pedidos.")).toBeInTheDocument();
+    expect(screen.queryByText(DE_ANA)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["el alta", BOTON],
+    ["la baja", NOMBRE_BAJA],
+  ])("la respuesta de %s que llega después de vencida la sesión no la revive", async (origen, boton) => {
+    const lenta = retenida();
+    const vence = retenida();
+    conSesion({
+      [LISTA]: origen === "el alta" ? vence.manejar : [lista(pedido())],
+      [ANOTAR]: lenta.manejar,
+      [BORRAR]: lenta.manejar,
+    });
+    await abrirHoja();
+    if (origen === "el alta") {
+      await tocar(boton);
+      await lenta.llego;
+      await vence.soltar(SIN_SESION);
+    } else {
+      await tocar(boton);
+      await lenta.llego;
+      // Con la baja en vuelo, la sesión vence en otra consulta: el alta está deshabilitada y solo queda la respuesta.
+      await lenta.soltar(SIN_SESION);
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció.");
+    if (origen === "el alta") await lenta.soltar(ANOTADO);
+    await asentar();
+    sinRastrosDeAna();
+    expect(screen.getByLabelText("Email")).toHaveValue("");
+    expect(screen.getByRole("button", { name: BOTON })).toBeEnabled();
+  });
+
+  it("«No soy» tampoco deja datos ni resultado", async () => {
+    conSesion({ [ANOTAR]: [ANOTADO], [LISTA]: [lista(pedido())], [CERRAR]: [{ cuerpo: { estado: "sesion_cerrada" } }] });
+    await abrirHoja();
+    await tocar("No soy Ana");
+    await screen.findByLabelText("Email");
+    sinRastrosDeAna();
+  });
+});
+
+describe("reenvío del código y confirmación del ingreso", () => {
+  it("«Reenviar en {s} s», el reenvío retenido con la hoja bloqueada y «Listo, va otro.»", async () => {
+    const segundo = retenida();
+    let n = 0;
+    const b = backend({ [CODIGOS]: () => (n++ === 0 ? CODIGO_ENVIADO : segundo.manejar()) });
+    await abrirHoja();
+    await escribirDatos();
+    await tocar(BOTON);
+    await screen.findByLabelText("Código de 6 números");
+    expect(screen.getByText("Reenviar en 30 s")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reenviar código" })).not.toBeInTheDocument();
+    vi.setSystemTime(new Date(AHORA.getTime() + 31_000));
+    const reenviar = await screen.findByRole("button", { name: "Reenviar código" });
+    fireEvent.click(reenviar);
+    fireEvent.click(reenviar);
+    await segundo.llego;
+    expect(reenviar).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Anotando…" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cambiar email" })).toBeDisabled();
+    await sigueAbierta();
+    expect(b.cuantas(CODIGOS)).toBe(2);
+    await segundo.soltar(CODIGO_ENVIADO);
+    expect(await screen.findByText("Listo, va otro.")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Reenviar en 30 s")).toBeInTheDocument();
+    expect(screen.getByLabelText("Código de 6 números")).toHaveFocus();
+  });
+
+  it("si el reenvío falla lo dice y la hoja se puede cerrar", async () => {
+    backend({ [CODIGOS]: [CODIGO_ENVIADO, errorDePrueba(500, "error_interno")] });
+    await abrirHoja();
+    await escribirDatos();
+    await tocar(BOTON);
+    await screen.findByLabelText("Código de 6 números");
+    vi.setSystemTime(new Date(AHORA.getTime() + 31_000));
+    await tocar("Reenviar código");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos mandar el código.");
+    expect(within(hoja()).getByRole("button", { name: "Cerrar" })).toBeEnabled();
+  });
+
+  it("«Confirmando…» del ingreso, retenido: botones deshabilitados, hoja bloqueada y sin reenviar", async () => {
+    const canje = retenida();
+    const b = backend({ [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: canje.manejar });
+    await abrirHoja();
+    await tocar("Ver o dar de baja mis pedidos");
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
+    await tocar("Enviarme el código");
+    await userEvent.type(await screen.findByLabelText("Código"), "123456");
+    await tocar("Confirmar");
+    await canje.llego;
+    const confirmando = screen.getByRole("button", { name: "Confirmando…" });
+    expect(confirmando).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pedir un código nuevo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Volver" })).toBeDisabled();
+    fireEvent.submit(confirmando.closest("form")!);
+    await sigueAbierta();
+    expect(b.cuantas(INICIAR)).toBe(1);
+    await canje.soltar(errorDePrueba(401, "codigo_invalido"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // La hoja se entera del fin del envío un render después que el formulario.
+    await waitFor(() => expect(within(hoja()).getByRole("button", { name: "Cerrar" })).toBeEnabled());
   });
 });

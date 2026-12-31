@@ -2,59 +2,59 @@ import { useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../../../api/cliente";
 import { verPedidosEnEspera, type PedidoDeEspera } from "../../../../api/espera";
 
+interface Guardado {
+  /** La sesión que pidió esta lista: con otra, no existe. */
+  de: object;
+  pedidos: readonly PedidoDeEspera[] | null;
+  fallo: boolean;
+}
+
 /**
- * Los pedidos activos propios, mientras haya sesión (`activo`). Cada consulta nueva cancela la anterior, así una respuesta
- * vieja no pisa lo recién anotado o dado de baja.
+ * Los pedidos activos propios de `sesion` (`null` sin sesión). La lista queda atada a la sesión que la pidió: al vencer,
+ * cerrarse o entrar otra persona se descarta antes de dibujar nada, sin que quien llama tenga que acordarse. Cada consulta
+ * nueva cancela la anterior, así una respuesta vieja no pisa lo recién anotado o dado de baja.
  */
-export function usePedidosEnEspera(slug: string, activo: boolean, onSesionVencida: () => void) {
-  const [pedidos, setPedidos] = useState<readonly PedidoDeEspera[] | null>(null);
-  const [fallo, setFallo] = useState(false);
+export function usePedidosEnEspera(slug: string, sesion: object | null, onSesionVencida: () => void) {
+  const [guardado, setGuardado] = useState<Guardado | null>(null);
   const [vuelta, setVuelta] = useState(0);
   const sesionVencida = useRef(onSesionVencida);
   useEffect(() => {
     sesionVencida.current = onSesionVencida;
   });
+  if (guardado !== null && guardado.de !== sesion) setGuardado(null);
+  const propio = guardado !== null && guardado.de === sesion ? guardado : null;
 
   useEffect(() => {
-    if (!activo) return;
+    if (sesion === null) return;
     const c = new AbortController();
     verPedidosEnEspera(slug, c.signal).then(
-      (nuevos) => {
-        if (c.signal.aborted) return;
-        setPedidos(nuevos);
-        setFallo(false);
+      (pedidos) => {
+        if (!c.signal.aborted) setGuardado({ de: sesion, pedidos, fallo: false });
       },
       (e: unknown) => {
         if (c.signal.aborted) return;
         if (e instanceof ErrorApi && e.estado === 401) sesionVencida.current();
-        else setFallo(true);
+        else setGuardado((g) => ({ de: sesion, pedidos: g?.de === sesion ? g.pedidos : null, fallo: true }));
       },
     );
     return () => c.abort();
-  }, [slug, activo, vuelta]);
+  }, [slug, sesion, vuelta]);
 
   const recargar = () => {
-    setFallo(false);
+    setGuardado((g) => (g === null ? g : { ...g, fallo: false }));
     setVuelta((n) => n + 1);
+  };
+  const cambiar = (cambio: (pedidos: readonly PedidoDeEspera[]) => readonly PedidoDeEspera[]) => {
+    setGuardado((g) => (g === null || g.pedidos === null ? g : { ...g, pedidos: cambio(g.pedidos) }));
+    recargar();
   };
 
   return {
-    pedidos,
-    fallo,
+    pedidos: propio?.pedidos ?? null,
+    fallo: propio?.fallo ?? false,
     recargar,
     /** Lo que el servidor acaba de confirmar, sin esperar la consulta siguiente. */
-    agregar: (nuevo: PedidoDeEspera) => {
-      setPedidos((p) => (p === null ? p : [...p.filter((x) => x.id !== nuevo.id), nuevo]));
-      recargar();
-    },
-    quitar: (id: string) => {
-      setPedidos((p) => (p === null ? p : p.filter((x) => x.id !== id)));
-      recargar();
-    },
-    /** Al cerrar la sesión: lo que había era de otra persona. */
-    olvidar: () => {
-      setPedidos(null);
-      setFallo(false);
-    },
+    agregar: (nuevo: PedidoDeEspera) => cambiar((p) => [...p.filter((x) => x.id !== nuevo.id), nuevo]),
+    quitar: (id: string) => cambiar((p) => p.filter((x) => x.id !== id)),
   };
 }

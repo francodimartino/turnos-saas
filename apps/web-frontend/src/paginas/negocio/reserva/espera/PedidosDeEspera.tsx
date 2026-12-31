@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 import type { Franja, PedidoDeEspera } from "../../../../api/espera";
 import { fechaLarga } from "../../../../compartido/horarios/fechas";
+import { Cargando } from "./Cargando";
 
 export const FRANJAS: readonly (readonly [Franja, string])[] = [
   ["manana", "Mañana"],
@@ -34,11 +35,7 @@ export function PedidosDeEspera({ pedidos, fallo, borrando, deshabilitado, resul
           {resultado.mensaje}
         </p>
       )}
-      {pedidos === null && !fallo && (
-        <p role="status" className="reserva-texto">
-          Cargando tus pedidos…
-        </p>
-      )}
+      {pedidos === null && !fallo && <Cargando texto="Cargando tus pedidos…" bloques={["fila", "fila"]} />}
       {fallo && (
         <>
           <p role="alert" className="mensaje-error">
