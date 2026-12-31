@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cerrarSesion, iniciarSesion } from "../../../api/sesion";
 import { AlmacenDeIntento, claveNueva, huellaDelPedido, intentoPara } from "./intento";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -89,5 +90,62 @@ describe("AlmacenDeIntento", () => {
     const a = almacen.para("h");
     almacen.olvidar();
     expect(almacen.para("h")).not.toBe(a);
+  });
+});
+
+describe("un intento sin respuesta, entre pantallas", () => {
+  const PEDIDO = { servicioId: "s1", inicio: "2026-12-18T10:00:00-03:00", profesional: null, nombre: "Ana", telefono: "+5491155500101", aceptaPolitica: true };
+  const SIN_ESCRIBIR = { ...PEDIDO, nombre: null, telefono: null, aceptaPolitica: false };
+  const SLUG = "un-negocio";
+
+  const conRespuesta = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ estado: "ok" }), { status: 200 })),
+    );
+  afterEach(() => vi.unstubAllGlobals());
+
+  function cortado() {
+    const almacen = new AlmacenDeIntento(SLUG);
+    const clave = almacen.para(huellaDelPedido(PEDIDO));
+    almacen.quedoSinRespuesta(PEDIDO);
+    return clave;
+  }
+
+  it("otro almacén del mismo negocio conserva la clave y el cuerpo; el de otro negocio no", () => {
+    const clave = cortado();
+    const otro = new AlmacenDeIntento(SLUG);
+    expect(otro.completar(SIN_ESCRIBIR)).toEqual(PEDIDO);
+    expect(otro.para(huellaDelPedido(PEDIDO))).toBe(clave);
+    expect(new AlmacenDeIntento("otro-negocio").completar(SIN_ESCRIBIR)).toEqual(SIN_ESCRIBIR);
+  });
+
+  it("otro horario o datos escritos de nuevo no heredan el cuerpo guardado", () => {
+    cortado();
+    const otro = new AlmacenDeIntento(SLUG);
+    const otroHorario = { ...SIN_ESCRIBIR, inicio: "2026-12-18T11:00:00-03:00" };
+    expect(otro.completar(otroHorario)).toEqual(otroHorario);
+    expect(otro.completar({ ...PEDIDO, nombre: "Beto" })).toEqual({ ...PEDIDO, nombre: "Beto" });
+  });
+
+  it.each([
+    ["cerrar la sesión", () => cerrarSesion(SLUG)],
+    ["ingresar con otro email", () => iniciarSesion(SLUG, "beto@ejemplo.com", "123456")],
+  ])("%s lo olvida", async (_n, cambiar) => {
+    conRespuesta();
+    await iniciarSesion(SLUG, "ana@ejemplo.com", "123456");
+    const clave = cortado();
+    await cambiar();
+    const otro = new AlmacenDeIntento(SLUG);
+    expect(otro.completar(SIN_ESCRIBIR)).toEqual(SIN_ESCRIBIR);
+    expect(otro.para(huellaDelPedido(PEDIDO))).not.toBe(clave);
+  });
+
+  it("volver a ingresar con el mismo email lo conserva", async () => {
+    conRespuesta();
+    await iniciarSesion(SLUG, "ana@ejemplo.com", "123456");
+    const clave = cortado();
+    await iniciarSesion(SLUG, "ana@ejemplo.com", "654321");
+    expect(new AlmacenDeIntento(SLUG).para(huellaDelPedido(PEDIDO))).toBe(clave);
   });
 });
