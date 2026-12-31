@@ -12,7 +12,8 @@ import { Hoja } from "../../compartido/ui/Hoja";
 import { Talon } from "../../compartido/ui/Talon";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
-import { errorDeCarga, Esqueleto, fallaAlGuardar, FalloDeCarga, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
+import { useSinSaber } from "../../compartido/useSinSaber";
+import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 const ORIGEN: Record<string, string> = { manual_grant: "Asignado por el local", purchase: "Compra" };
@@ -60,9 +61,12 @@ interface PropsAsignar {
   servicios: readonly Servicio[];
   alAsignar: () => void;
   alCerrar: () => void;
+  /** No se sabe si el pack quedó: hay que volver a pedirlos. */
+  alDudar: () => void;
 }
 
-function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: PropsAsignar) {
+function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar, alDudar }: PropsAsignar) {
+  const duda = useSinSaber();
   const [servicioId, setServicioId] = useState("");
   const [sesiones, setSesiones] = useState("");
   const [vence, setVence] = useState("");
@@ -93,7 +97,7 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: Prop
       });
       alAsignar();
     } catch (err) {
-      setErrores(fallaAlGuardar(err) ? { campos: {}, general: MENSAJE_NO_SE_GUARDO } : erroresDeApi(err));
+      if (!duda.preguntar(err, () => listarPacksDe(clienteId), alDudar)) setErrores(erroresDeApi(err));
       setGuardando(false);
     }
   }
@@ -101,6 +105,7 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar }: Prop
   return (
     <>
       <AvisoDeCambios hayCambios={hayCambios} />
+      {duda.hoja}
       <Hoja titulo="Asignar pack" textoCerrar="Volver" alCerrar={() => pedirSalida(alCerrar)} bloqueada={guardando}>
         <div className="clientes-en-hoja">
           <form ref={formulario} className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
@@ -205,6 +210,10 @@ export function PacksCliente({ clienteId, nombre }: { clienteId: string; nombre:
             recargar();
           }}
           alCerrar={() => setAsignando(false)}
+          alDudar={() => {
+            setAsignando(false);
+            recargar();
+          }}
         />
       )}
     </section>

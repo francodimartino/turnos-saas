@@ -770,6 +770,57 @@ describe("notas en el talón", () => {
     expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
   });
 
+  const salidas = [
+    ["con Escape", 390, (u: ReturnType<typeof userEvent.setup>) => u.keyboard("{Escape}")],
+    ["con el botón de cerrar", 390, (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: "Cerrar" }))],
+    ["pasando a la semana", 1366, (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: "Semana" }))],
+    ["eligiendo el hueco", 1366, (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: /Hueco libre/ }))],
+  ] as const;
+
+  /** Deja el guardado en vuelo (la relectura sin responder) e intenta irse. */
+  async function irseGuardando(ancho: number, salir: (u: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+    conAncho(ancho);
+    const lectura = retenida();
+    const b = backend({ "GET /clientes/c-1": lectura.manejador, "PATCH /clientes/c-1": [{ cuerpo: {} }] });
+    const usuario = await elegirTurno();
+    await usuario.type(await campo(), " y algo mío");
+    await salir(usuario);
+    return { b, usuario, lectura };
+  }
+
+  it.each(salidas)("con el guardado en vuelo no se va; si había un choque, queda a la vista (%s)", async (_que, ancho, salir) => {
+    const { b, lectura } = await irseGuardando(ancho, salir);
+    expect(await campo()).toHaveValue("Alérgica al látex y algo mío");
+    await lectura.soltar(ficha("Lo de otra persona"));
+    expect(mio()).toHaveValue("Alérgica al látex y algo mío");
+    expect(screen.getByRole("group", { name: "Ahora dice" })).toHaveTextContent("Lo de otra persona");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
+  });
+
+  it.each(salidas)("con el guardado en vuelo, cuando entra se va solo (%s)", async (_que, ancho, salir) => {
+    const { b, lectura } = await irseGuardando(ancho, salir);
+    expect(screen.getByRole("textbox", { name: "Notas internas" })).toBeInTheDocument();
+    await lectura.soltar(ficha("Alérgica al látex"));
+    await waitFor(() => expect(screen.queryByDisplayValue("Alérgica al látex y algo mío")).toBeNull());
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(1);
+  });
+
+  it("un guardado que no vuelve no deja la hoja trabada: pasado el plazo, cerrar pregunta", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { usuario } = await irseGuardando(390, (u) => u.keyboard("{Escape}"));
+      await act(() => vi.advanceTimersByTimeAsync(16_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("No se guardaron. Probá de nuevo.");
+      await usuario.keyboard("{Escape}");
+      const pregunta = screen.getByRole("alertdialog", { name: "¿Salir sin guardar tu nota?" });
+      await usuario.click(within(pregunta).getByRole("button", { name: "Sí, salir" }));
+      expect(screen.queryByRole("textbox", { name: "Notas internas" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("'Guardar la mía' reemplaza recién cuando la persona lo pide", async () => {
     const { b, usuario } = await chocar();
     await usuario.click(screen.getByRole("button", { name: "Guardar la mía" }));
@@ -855,14 +906,14 @@ describe("notas en el talón", () => {
     expect(await campo()).toHaveValue("Alérgica al látex!");
   });
 
-  it("cerrar la hoja con Escape guarda igual, y si falla lo avisa con el nombre", async () => {
+  it("cerrar la hoja con Escape guarda, y si no se sabe cómo salió la hoja se queda y lo dice", async () => {
     conAncho(390);
     const b = backend({ "GET /clientes/c-1": [ficha("Alérgica al látex")], "PATCH /clientes/c-1": [{ status: 500 }] });
     const usuario = await elegirTurno();
     await usuario.type(await campo(), "!");
     await usuario.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Pérez: No sabemos si se guardó.");
+    expect(await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Notas internas" })).toHaveValue("Alérgica al látex!");
     expect(b.cuantas("PATCH /clientes/c-1")).toBe(1);
   });
 });

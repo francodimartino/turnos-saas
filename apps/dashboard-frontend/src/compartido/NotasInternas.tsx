@@ -17,6 +17,16 @@ const normal = (notas: string | null) => (notas ?? "").trim();
 const NO_SE_GUARDARON = "No se guardaron. Probá de nuevo.";
 const CAMBIADAS_POR_OTRO = "no se guardaron, porque alguien más las cambió.";
 
+/** Cuánto se espera cada pedido: una nota que no vuelve no puede dejar la hoja sin poder cerrarse. */
+const PLAZO_MS = 15_000;
+
+function conPlazo<T>(pedido: Promise<T>): Promise<T> {
+  return new Promise((resolver, rechazar) => {
+    const vence = setTimeout(() => rechazar(new ErrorApi(0, "sin_conexion", "Sin respuesta")), PLAZO_MS);
+    pedido.then(resolver, rechazar).finally(() => clearTimeout(vence));
+  });
+}
+
 type Estado =
   | { tipo: "quieto" | "guardando" | "guardado" }
   /** Se mandaron y no llegó respuesta. */
@@ -40,7 +50,8 @@ interface Props {
 /**
  * Las notas internas de una ficha. Se guardan al salir del campo y nunca pisan lo que escribió otra persona: antes de
  * guardar se vuelve a leer la ficha y, si cambió desde que se abrió, se muestran las dos y se elige. Sin elegir no se
- * guarda nada, y cerrar pregunta antes de descartar lo escrito.
+ * guarda nada, y cerrar pregunta antes de descartar lo escrito. Cerrar con el guardado en curso espera a que termine:
+ * si no entró o hay un choque, se queda a la vista.
  */
 export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarAfuera, alEditar, alChocar }: Props) {
   const [texto, setTexto] = useState(notas ?? "");
@@ -63,6 +74,9 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
   // solo. Son referencias: valen al instante.
   const enChoque = useRef<string | null>(null);
   const sinSaber = useRef(false);
+  const fallo = useRef(false);
+  /** Lo que hay que cerrar cuando termine de guardar. */
+  const porCerrar = useRef<(() => void) | null>(null);
   /** Lo que se leyó al querer ver cómo quedó. */
   const leidas = useRef<string | null | undefined>(undefined);
   const seccion = useRef<HTMLElement>(null);
@@ -75,6 +89,10 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
     textoActual.current = valor;
     setTexto(valor);
   };
+  const mostrar = useCallback((nuevo: Estado) => {
+    fallo.current = nuevo.tipo === "fallo";
+    setEstado(nuevo);
+  }, []);
   const fijarBase = (valor: string) => {
     baseActual.current = valor;
     setBase(valor);
@@ -92,13 +110,13 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
     if (enChoque.current !== null || sinSaber.current) return;
     if (normal(mio) === normal(baseActual.current) || cambioQuien()) return;
     const avisar = (mensaje: string, nuevo: Estado) => {
-      if (montado.current) setEstado(nuevo);
+      if (montado.current) mostrar(nuevo);
       else afuera.current?.(`Notas de ${nombre}: ${mensaje}`);
     };
-    if (montado.current) setEstado({ tipo: "guardando" });
+    if (montado.current) mostrar({ tipo: "guardando" });
     let mandado = false;
     try {
-      const guardadas = (await detalleCliente(clienteId)).notas;
+      const guardadas = (await conPlazo(detalleCliente(clienteId))).notas;
       if (normal(guardadas) !== normal(baseActual.current) && normal(guardadas) !== normal(mio)) {
         if (montado.current) enChoque.current = guardadas ?? "";
         avisar(CAMBIADAS_POR_OTRO, { tipo: "conflicto", guardadas: guardadas ?? "" });
@@ -106,9 +124,9 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
       }
       if (cambioQuien()) return;
       mandado = true;
-      await modificarCliente(clienteId, { notas: normal(mio) === "" ? null : mio });
+      await conPlazo(modificarCliente(clienteId, { notas: normal(mio) === "" ? null : mio }));
       fijarBase(mio);
-      if (montado.current) setEstado({ tipo: "guardado" });
+      if (montado.current) mostrar({ tipo: "guardado" });
     } catch (e) {
       const incierto = !(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500;
       if (incierto && mandado) {
@@ -119,11 +137,26 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
       const mensaje = incierto ? NO_SE_GUARDARON : (erroresDeApi(e).general ?? "No se pudo completar la operación");
       avisar(mensaje, { tipo: "fallo", mensaje });
     }
-  }, [clienteId, nombre, cambioQuien]);
+  }, [clienteId, nombre, cambioQuien, mostrar]);
 
   const encolar = useCallback(() => {
     cola.current = cola.current.then(guardar);
+    return cola.current;
   }, [guardar]);
+
+  // Cerrar mientras se guarda espera a la respuesta: si no entró o hay un choque, lo escrito se queda a la vista.
+  const antesDeCerrar = useCallback(
+    (cerrar: () => void, preguntar: (salir: () => void) => void) => {
+      if (enChoque.current !== null || fallo.current) return preguntar(cerrar);
+      porCerrar.current = cerrar;
+      void encolar().then(() => {
+        if (porCerrar.current !== cerrar || !montado.current) return;
+        porCerrar.current = null;
+        if (enChoque.current === null && !fallo.current && !sinSaber.current) cerrar();
+      });
+    },
+    [encolar],
+  );
 
   // Cerrar la hoja con Escape no dispara `blur`: lo escrito se guarda al salir.
   const alIrse = useRef<() => void>(() => undefined);
@@ -164,7 +197,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
     enChoque.current = null;
     fijarBase(guardadas);
     escribir(guardadas);
-    setEstado({ tipo: "quieto" });
+    mostrar({ tipo: "quieto" });
   }
 
   /** Con lo que hay guardado a la vista: entró, no entró, o hay otra cosa (y entonces se elige). */
@@ -172,22 +205,22 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
     sinSaber.current = false;
     const guardadas = leidas.current;
     campo.current?.focus();
-    if (guardadas === undefined) setEstado({ tipo: "quieto" });
+    if (guardadas === undefined) mostrar({ tipo: "quieto" });
     else if (normal(guardadas) === normal(mandado)) {
       fijarBase(mandado);
-      setEstado({ tipo: "guardado" });
+      mostrar({ tipo: "guardado" });
     } else if (normal(guardadas) === normal(baseActual.current)) {
-      setEstado({ tipo: "fallo", mensaje: NO_SE_GUARDARON });
+      mostrar({ tipo: "fallo", mensaje: NO_SE_GUARDARON });
     } else {
       enChoque.current = guardadas ?? "";
-      setEstado({ tipo: "conflicto", guardadas: guardadas ?? "" });
+      mostrar({ tipo: "conflicto", guardadas: guardadas ?? "" });
     }
   }
 
   function resolver(guardadas: string, usarLasGuardadas: boolean) {
     enChoque.current = null;
     fijarBase(guardadas);
-    setEstado({ tipo: "quieto" });
+    mostrar({ tipo: "quieto" });
     campo.current?.focus();
     if (usarLasGuardadas) escribir(guardadas);
     else encolar();
@@ -207,13 +240,14 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
     <section ref={seccion} className="notas" aria-label="Notas internas">
       <AvisoDeCambios
         hayCambios={normal(texto) !== normal(conflicto ? conflicto.guardadas : base)}
+        antesDeCerrar={antesDeCerrar}
         propia={
-          conflicto
+          conflicto || estado.tipo === "fallo"
             ? {
                 titulo: "¿Salir sin guardar tu nota?",
                 confirmar: "Sí, salir",
                 volver: "Volver",
-                alSalir: () => descartar(conflicto.guardadas),
+                alSalir: () => descartar(conflicto ? conflicto.guardadas : baseActual.current),
               }
             : undefined
         }
@@ -251,9 +285,12 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
         onFocus={alEditar}
         onChange={(e) => {
           escribir(e.target.value);
-          if (estado.tipo === "guardado") setEstado({ tipo: "quieto" });
+          if (estado.tipo === "guardado") mostrar({ tipo: "quieto" });
         }}
-        onBlur={encolar}
+        onBlur={(e) => {
+          // Que lo tome una pregunta no es salir del campo: reintentar ahí cambiaría lo que se está preguntando.
+          if (!e.relatedTarget?.closest('[role="alertdialog"]')) void encolar();
+        }}
       />
       {!conflicto && (
         <p id={`${id}-ayuda`} className="notas-ayuda">

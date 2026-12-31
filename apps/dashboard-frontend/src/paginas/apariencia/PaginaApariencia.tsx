@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { leerSettings } from "../../api/catalogo";
 import type { RespuestaLogo, SettingsMarca } from "../../api/marca";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
@@ -11,7 +11,15 @@ import { VistaPrevia } from "./VistaPrevia";
 import "../../compartido/ajustes.css";
 import "./apariencia.css";
 
-function Apariencia({ inicial, logoUrlInicial }: { inicial: SettingsMarca; logoUrlInicial: string | null }) {
+interface PropsApariencia {
+  inicial: SettingsMarca;
+  logoUrlInicial: string | null;
+  /** Volver a leer lo guardado y arrancar de nuevo desde ahí. */
+  releer: () => Promise<unknown>;
+  alRever: () => void;
+}
+
+function Apariencia({ inicial, logoUrlInicial, releer, alRever }: PropsApariencia) {
   const [settings, setSettings] = useState(inicial);
   // URL pública del logo guardado: la traen leer, subir y quitar el logo; guardar colores o plazo no la cambia.
   const [logoGuardadoUrl, setLogoGuardadoUrl] = useState(logoUrlInicial);
@@ -30,6 +38,8 @@ function Apariencia({ inicial, logoUrlInicial }: { inicial: SettingsMarca; logoU
           setLogoGuardadoUrl(respuesta.logo_url ?? null);
         }}
         alCambiarImagen={setImagenElegida}
+        releer={releer}
+        alRever={alRever}
       />
       <FormularioColoresPlazo
         settings={settings}
@@ -37,6 +47,8 @@ function Apariencia({ inicial, logoUrlInicial }: { inicial: SettingsMarca; logoU
         alCambiarColor={setPrincipal}
         alGuardar={setSettings}
         logoSinSubir={imagenElegida !== null}
+        releer={releer}
+        alRever={alRever}
       >
         <VistaPrevia principal={principal} imagenElegida={imagenElegida} logoGuardadoUrl={logoGuardadoUrl} hayLogoGuardado={hayLogo} />
       </FormularioColoresPlazo>
@@ -46,9 +58,20 @@ function Apariencia({ inicial, logoUrlInicial }: { inicial: SettingsMarca; logoU
 
 function ConPermiso() {
   const { carga, recargar } = useCarga(leerSettings);
+  const leido = useRef<Awaited<ReturnType<typeof leerSettings>>>(undefined);
+  const [releido, setReleido] = useState<{ datos?: Awaited<ReturnType<typeof leerSettings>>; vuelta: number }>({ vuelta: 0 });
+  const releer = async () => {
+    leido.current = await leerSettings();
+  };
+  const alRever = () => setReleido((r) => ({ datos: leido.current, vuelta: r.vuelta + 1 }));
   return (
     <EstadoDeCarga carga={carga} reintentar={recargar}>
-      {({ settings, logo_url }) => <Apariencia inicial={settings} logoUrlInicial={logo_url ?? null} />}
+      {(datos) => {
+        const { settings, logo_url } = releido.datos ?? datos;
+        return (
+          <Apariencia key={releido.vuelta} inicial={settings} logoUrlInicial={logo_url ?? null} releer={releer} alRever={alRever} />
+        );
+      }}
     </EstadoDeCarga>
   );
 }
@@ -59,7 +82,9 @@ export function PaginaApariencia() {
   return (
     <section className="ajustes">
       <VolverAHoy />
-      <h1>Apariencia</h1>
+      <h1 tabIndex={-1} data-foco-de-respaldo>
+        Apariencia
+      </h1>
       {puedeEditar ? <ConPermiso /> : <p>No tenés permiso para cambiar la apariencia del negocio.</p>}
     </section>
   );

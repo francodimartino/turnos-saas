@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sesionDe } from "../../test/falsoBackend";
@@ -24,8 +24,8 @@ const FILA = {
 };
 const ficha = (notas: string | null) => ({ cuerpo: { ...FILA, ...VISITAS_DE_FICHA, extra_data: {}, notas } });
 
-async function abrir(rutas: Parameters<typeof instalarClientes>[0]) {
-  conAncho(1366);
+async function abrir(rutas: Parameters<typeof instalarClientes>[0], ancho = 1366) {
+  conAncho(ancho);
   const b = instalarClientes({ "GET /clientes": [{ cuerpo: { clientes: [FILA], limite: 50, offset: 0 } }], ...rutas });
   const usuario = userEvent.setup();
   montarConSesion(<PaginaClientes />);
@@ -74,7 +74,20 @@ describe("notas internas en la ficha", () => {
     expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
   });
 
-  it("si falla con la ficha ya cerrada, lo avisa la página con el nombre", async () => {
+  it.each([1366, 390])("con el guardado en vuelo, '‹ Clientes' no cierra la ficha y el choque queda a la vista (%i px)", async (ancho) => {
+    let lecturas = 0;
+    let soltar: () => void = () => undefined;
+    const retenida = new Promise<ReturnType<typeof ficha>>((ok) => (soltar = () => ok(ficha("Lo de otra persona"))));
+    const { b, usuario } = await abrir({ "GET /clientes/c-1": () => (++lecturas === 1 ? ficha("Prefiere la tarde") : retenida) }, ancho);
+    await usuario.type(await screen.findByRole("textbox", { name: "Notas internas" }), "!");
+    await usuario.click(screen.getByRole("button", { name: "‹ Clientes" }));
+    expect(screen.getByRole("textbox", { name: "Notas internas" })).toHaveValue("Prefiere la tarde!");
+    await act(async () => soltar());
+    expect(await screen.findByRole("textbox", { name: "Lo tuyo, sin guardar" })).toHaveValue("Prefiere la tarde!");
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
+  });
+
+  it("si falla al guardar mientras se quería cerrar, la ficha se queda y lo dice", async () => {
     let soltar: () => void = () => undefined;
     const retenida = new Promise<{ status: number }>((ok) => (soltar = () => ok({ status: 500 })));
     const { usuario, detalle } = await abrir({
@@ -84,6 +97,7 @@ describe("notas internas en la ficha", () => {
     await usuario.type(await within(detalle).findByRole("textbox", { name: "Notas internas" }), "!");
     await usuario.click(within(detalle).getByRole("button", { name: "‹ Clientes" }));
     soltar();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Inventada: No sabemos si se guardó.");
+    expect(await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeInTheDocument();
+    expect(within(detalle).getByRole("textbox", { name: "Notas internas" })).toHaveValue("Prefiere la tarde!");
   });
 });

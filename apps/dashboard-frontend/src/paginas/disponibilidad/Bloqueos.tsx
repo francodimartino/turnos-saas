@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import {
   borrarBloqueo,
   crearBloqueo,
@@ -17,7 +17,8 @@ import { Campo } from "../../compartido/ui/Campo";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Select } from "../../compartido/ui/Select";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
-import { BORRADO_SIN_CONFIRMAR, esIncierto, NO_SE_GUARDO, sinMotivo } from "./errores";
+import { useSinSaber } from "../../compartido/useSinSaber";
+import { NO_SE_GUARDO, sinMotivo } from "./errores";
 import { Cargado } from "./estados";
 import { cuandoDelBloqueo } from "./fechasBloqueo";
 
@@ -61,11 +62,11 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alDuda
   const [borrando, setBorrando] = useState(false);
   const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
   const ocupado = enviando || borrando;
-  // Un guardado falló y no se pudo volver a leer: antes de repetirlo hay que saber si entró.
-  const sinLeer = useRef(false);
 
   const hayCambios =
     alcance !== original.alcance || desde !== original.desde || hasta !== original.hasta || motivo.trim() !== original.motivo.trim();
+
+  const duda = useSinSaber();
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -89,14 +90,6 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alDuda
     };
     setErrores(SIN_ERRORES);
     setEnviando(true);
-    if (sinLeer.current) {
-      try {
-        if (yaEsta(await releer(datos.start_at))) return alGuardar();
-      } catch {
-        return fallar({ campos: {}, general: NO_SE_GUARDO });
-      }
-      sinLeer.current = false;
-    }
     try {
       if (inicial) await modificarBloqueo(inicial.id, base);
       else await crearBloqueo(datos);
@@ -104,15 +97,14 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alDuda
     } catch (err) {
       if (inexistente(err)) alDudar();
       if (!sinMotivo(err)) return fallar(erroresDeApi(err, { porDefecto: "end_at" }));
-      // Sin respuesta clara el pedido pudo haber entrado: se mira antes de decir que no, para no cargarlo dos veces.
+      // Pudo haber entrado: se mira cómo quedó antes de ofrecer mandarlo de nuevo.
       alDudar();
-      try {
-        if (yaEsta(await releer(datos.start_at))) return alGuardar();
-      } catch {
-        sinLeer.current = true;
-        return fallar(esIncierto(err) ? erroresDeApi(err) : { campos: {}, general: NO_SE_GUARDO });
-      }
-      fallar({ campos: {}, general: NO_SE_GUARDO });
+      setEnviando(false);
+      let entro = false;
+      const ver = async () => {
+        entro = yaEsta(await releer(datos.start_at));
+      };
+      duda.preguntar(err, ver, () => (entro ? alGuardar() : fallar({ campos: {}, general: NO_SE_GUARDO })));
     }
   }
 
@@ -134,12 +126,13 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alDuda
       if (inexistente(err)) return alBorrar();
       if (!sinMotivo(err)) return fallar(erroresDeApi(err).general);
       alDudar();
-      try {
-        if (!(await releer(inicial.start_at)).some((b) => b.id === inicial.id)) return alBorrar();
-      } catch {
-        return fallar(BORRADO_SIN_CONFIRMAR);
-      }
-      fallar(NO_SE_GUARDO);
+      setPreguntaBorrado(false);
+      setBorrando(false);
+      let sigue = true;
+      const ver = async () => {
+        sigue = (await releer(inicial.start_at)).some((b) => b.id === inicial.id);
+      };
+      duda.preguntar(err, ver, () => (sigue ? fallar(NO_SE_GUARDO) : alBorrar()));
     }
   }
 
@@ -148,6 +141,7 @@ function FormularioBloqueo({ profesionales, inicial, alGuardar, alBorrar, alDuda
   return (
     <div ref={contenido}>
       <AvisoDeCambios hayCambios={hayCambios} />
+      {duda.hoja}
       <button type="button" className="ajustes-enlace disp-volver" disabled={ocupado} onClick={() => pedirSalida(alVolver)}>
         ‹ Disponibilidad
       </button>
