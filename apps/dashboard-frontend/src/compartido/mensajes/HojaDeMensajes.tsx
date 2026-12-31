@@ -60,7 +60,7 @@ interface Props {
   alCambiar: () => void;
   /** Título de la hoja, si quien la abre lo nombra distinto. */
   titulo?: string;
-  /** Se registró el envío a esa persona; `quedan` es a cuántas más se les puede escribir. */
+  /** Se registró el envío a esa persona; `quedan` es a cuántas más se les puede escribir, con las de las tandas que siguen. */
   alEnviar?: (clave: string, quedan: number) => void;
 }
 
@@ -177,7 +177,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
       setEnviados((antes) => new Set(antes).add(clave));
       setRecienEnviado(persona.nombre);
       setElegida(null);
-      alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length);
+      alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length + restantes);
       alCambiar();
     } catch (e) {
       const mensaje = incierto(e) ? SIN_CONFIRMAR : falloDe(e).mensaje;
@@ -239,7 +239,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
           )}
         </div>
       )}
-      {!faltaPedir && !actual && (
+      {!faltaPedir && !actual && restantes === 0 && (
         <p>{personas.every((p) => enviados.has(p.clave)) && personas.length > 0 ? "Ya está todo enviado." : "No hay a quién escribirle por WhatsApp."}</p>
       )}
       {actual && borrador && (

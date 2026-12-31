@@ -300,6 +300,33 @@ describe("ofrecer un hueco", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("con personas para la tanda siguiente no queda avisada y se puede volver a ofrecer; con la última, sí", async () => {
+    const siguiente = { ...BORRADOR, end_customer_id: "c-10", customer_name: "Lucía Inventada", aviso_hueco_id: "av-2" };
+    backend({
+      "POST /mensajes/borradores/hueco": [
+        { cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 1 } },
+        { cuerpo: { borradores: [siguiente], sin_telefono: [], restantes: 0 } },
+      ],
+      "POST /mensajes/envios": () => ({ status: 201, cuerpo: { id: "e-1" } }),
+    });
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const { usuario, dialogo } = await ofrecer();
+    await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
+    expect(await within(dialogo).findByText(/Queda 1 persona más en espera\./)).toBeInTheDocument();
+    expect(within(dialogo).queryByText("Ya está todo enviado.")).toBeNull();
+    await usuario.keyboard("{Escape}");
+
+    await usuario.click(screen.getByRole("button", { name: "Ofrecer este hueco" }));
+    const segunda = screen.getByRole("dialog", { name: "Ofrecer este hueco" });
+    expect(await within(segunda).findByRole("textbox", { name: "Mensaje para Lucía Inventada" })).toBeInTheDocument();
+    await usuario.click(within(segunda).getByRole("button", { name: "Abrir WhatsApp" }));
+    await usuario.click(within(segunda).getByRole("button", { name: "Sí" }));
+    expect(await within(segunda).findByText("Ya está todo enviado.")).toBeInTheDocument();
+    await usuario.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Lista de espera avisada" })).toHaveAttribute("aria-disabled", "true");
+  });
+
   it.each(["hueco_ocupado", "hueco_no_ofrecible"])("409 %s: lo explica, no ofrece reintentar y vuelve a pedir la agenda", async (codigo) => {
     const b = backend({
       "POST /mensajes/borradores/hueco": [{ status: 409, cuerpo: { detail: { codigo, mensaje: "Ese espacio cambió." } } }],

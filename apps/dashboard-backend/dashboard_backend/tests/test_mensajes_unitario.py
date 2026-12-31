@@ -496,9 +496,13 @@ async def test_la_tanda_siguiente_empieza_por_quienes_todavia_no_recibieron_el_a
     for borrador in segunda["borradores"]:
         await mandar(borrador)
     tercera = await tanda()
-    # Lo que sobra de la tanda lo completa quien lo recibió hace más tiempo.
-    assert [b["end_customer_id"] for b in tercera["borradores"]] == [str(dana), str(ana)]
+    # Mientras falte alguien, la tanda no se completa con quienes ya lo recibieron.
+    assert [b["end_customer_id"] for b in tercera["borradores"]] == [str(dana)]
     assert tercera["restantes"] == 0
+
+    await mandar(tercera["borradores"][0])
+    # Con todos avisados, se vuelve a preparar para quienes lo recibieron hace más tiempo.
+    assert [b["end_customer_id"] for b in (await tanda())["borradores"]] == [str(ana), str(bea)]
 
 
 # --- confirmación del envío -----------------------------------------------------------------------------------------
