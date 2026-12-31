@@ -1,7 +1,7 @@
 -- Un negocio ve el email y el nombre actuales de la cuenta solo de quien aceptó y sigue activo; si no, lo que él ya
 -- conocía. Se prueba sobre identidad_staff_de_tenant, la consulta que get_tenant_staff_identity entrega al panel.
 begin;
-select plan(18);
+select plan(20);
 
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000083a1', 'viejo-pend-83@prueba.invalid', '{"full_name": "Nombre Viejo"}'::jsonb),
@@ -88,10 +88,22 @@ select is((select email from vista where tenant_user_id = '00000000-0000-0000-00
 
 select is_empty(
   $$select r || '.' || c from unnest(array['bot_service', 'dashboard_service', 'platform_admin_readonly',
-                                           'web_reservas', 'enviador', 'anon', 'authenticated']) r,
+                                           'web_reservas', 'enviador', 'purge_job', 'scheduler_job', 'anon',
+                                           'authenticated']) r,
                               unnest(array['email_conocido', 'nombre_conocido', 'identidad_congelada']) c
      where has_column_privilege(r, 'public.tenant_users', c, 'SELECT, INSERT, UPDATE')$$,
   'las apps no leen ni escriben lo conocido');
+-- Soporte de la plataforma conserva su permiso de tabla, que alcanza a las columnas nuevas. Un privilegio por llamada:
+-- con una lista separada por comas alcanzaría con tener uno.
+select is_empty(
+  $$select p from unnest(array['SELECT', 'INSERT', 'UPDATE']) p
+     where not has_table_privilege('platform_admin', 'public.tenant_users', p)$$,
+  'platform_admin conserva SELECT, INSERT y UPDATE sobre tenant_users');
+select is_empty(
+  $$select p || ' ' || c from unnest(array['SELECT', 'INSERT', 'UPDATE']) p,
+                              unnest(array['email_conocido', 'nombre_conocido', 'identidad_congelada']) c
+     where not has_column_privilege('platform_admin', 'public.tenant_users', c, p)$$,
+  'y también sobre lo conocido');
 select ok(not has_function_privilege('dashboard_service', 'public.tenant_users_conocer_identidad()', 'EXECUTE'),
   'el disparador no se llama a mano');
 
