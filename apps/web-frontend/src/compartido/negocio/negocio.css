@@ -26,6 +26,12 @@
   overflow-wrap: anywhere;
 }
 
+/* Lo de la derecha ("Mis turnos") no se achica: el nombre usa todo el lugar que queda. */
+.encabezado-negocio > a {
+  flex: none;
+  white-space: nowrap;
+}
+
 .encabezado-negocio h1 {
   margin: 0;
   font-family: var(--f-texto);

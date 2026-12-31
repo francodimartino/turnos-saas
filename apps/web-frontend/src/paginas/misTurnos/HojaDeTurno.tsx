@@ -30,13 +30,14 @@ interface Props {
   onActualizar: (motivo: string) => void;
 }
 
-const TITULOS = { ver: "Tu turno", cancelar: "¿Cancelar tu turno?", mover: "Elegí el nuevo día y hora" };
+/** El título es la pregunta o el texto del botón que abrió la hoja. */
+const TITULOS = { ver: "Ver talón", cancelar: "¿Cancelar tu turno?", mover: "Cambiar" };
 
 /** La hoja de un turno propio: su talón y, desde ahí, cambiar de horario o cancelar. */
 export function HojaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, sinSalida, onAbrir, onCerrar, onConfirmarCancelar, onElegirHorario, onConfirmarMover, onSesionVencida, onActualizar }: Props) {
   const instante = instanteDe(turno.inicio);
   return (
-    <Hoja titulo={TITULOS[panel.tipo]} textoCerrar={panel.tipo === "ver" ? "Cerrar" : "Volver"} bloqueada={ocupado} alCerrar={onCerrar}>
+    <Hoja titulo={TITULOS[panel.tipo]} textoCerrar={panel.tipo === "cancelar" ? "Volver" : "Cerrar"} bloqueada={ocupado} alCerrar={onCerrar}>
       {panel.tipo === "ver" && (
         <>
           <Talon

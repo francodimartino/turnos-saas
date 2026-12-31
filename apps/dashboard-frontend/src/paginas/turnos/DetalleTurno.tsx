@@ -67,7 +67,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
   );
 
   return (
-    <Talon pie={pie} className="turno-talon">
+    <Talon variante="detalle" pie={pie} className="turno-talon">
       {turno.status === "completed" && <Sello texto="HECHO" />}
       {!cambio && (
         <p className="turno-rango">

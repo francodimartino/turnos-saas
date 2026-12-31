@@ -46,7 +46,7 @@ export function PedidosDeEspera({ pedidos, fallo, borrando, deshabilitado, resul
           </button>
         </>
       )}
-      {pedidos !== null && pedidos.length === 0 && <p className="reserva-texto">No tenés pedidos en la lista de espera.</p>}
+      {pedidos !== null && pedidos.length === 0 && <p className="reserva-texto">No te quedan pedidos.</p>}
       {pedidos !== null && pedidos.length > 0 && (
         <ul>
           {pedidos.map((p) => {

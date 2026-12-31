@@ -242,6 +242,7 @@ describe("huecos libres", () => {
     await usuario.click(await hueco());
     const dialogo = screen.getByRole("dialog", { name: "Hueco libre de 11:00 a 12:00 con Ana" });
     expect(within(dialogo).getByRole("button", { name: "Ofrecer este hueco" })).toBeInTheDocument();
+    expect(within(dialogo).getByRole("article")).toHaveClass("ui-talon-detalle");
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await hueco()).toHaveFocus();

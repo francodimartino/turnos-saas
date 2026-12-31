@@ -173,8 +173,9 @@ describe("/<slug>/mis-turnos: con sesión", () => {
     await screen.findByRole("article", { name: "Color" });
     for (const cerrar of [() => tocarEnHoja("Cerrar"), () => userEvent.keyboard("{Escape}"), () => userEvent.click(document.querySelector(".ui-velo")!)]) {
       await userEvent.click(botonDeTalon("Color"));
-      expect(screen.getByRole("dialog", { name: "Tu turno" })).toContainElement(document.activeElement as HTMLElement);
+      expect(screen.getByRole("dialog", { name: "Ver talón" })).toContainElement(document.activeElement as HTMLElement);
       const talon = hoja().getByRole("article", { name: "Talón de Color" });
+      expect(hoja().queryByRole("button", { name: "Volver" })).not.toBeInTheDocument();
       expect(talon).toHaveTextContent("K7M4 · Agendado");
       expect(talon).toHaveTextContent("11:00");
       expect(talon).toHaveTextContent("lunes 21 de diciembre");
@@ -499,6 +500,7 @@ describe("cancelar un turno", () => {
       await abrirEnTalon("Color", "Cancelar");
       const dialogo = screen.getByRole("dialog", { name: "¿Cancelar tu turno?" });
       expect(dialogo).toHaveTextContent("Lunes 21 a las 11:00.");
+      expect(hoja().queryByRole("button", { name: "Cerrar" })).not.toBeInTheDocument();
       expect(dialogo).toContainElement(document.activeElement as HTMLElement);
       await cerrar();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -815,7 +817,7 @@ describe("mover un turno", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
     await userEvent.dblClick(screen.getByRole("button", { name: "Guardar cambio" }));
     expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
-    expect(hoja().getByRole("button", { name: "Volver" })).toBeDisabled();
+    expect(hoja().getByRole("button", { name: "Cerrar" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(document.querySelector(".ui-velo")!);
     await userEvent.click(screen.getByRole("button", { name: "Guardando…" }));
@@ -827,11 +829,11 @@ describe("mover un turno", () => {
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
   });
 
-  it("'Volver' cierra la hoja sin pedir nada", async () => {
+  it("'Cerrar' cierra la hoja sin pedir nada", async () => {
     const b = await abrirMover({ [HUECOS(ID_COLOR)]: () => ({ cuerpo: huecosDePrueba(HORARIOS) }) });
     await screen.findByRole("radio", { name: "15:30" });
-    expect(screen.getByRole("dialog", { name: "Elegí el nuevo día y hora" })).toBeInTheDocument();
-    await tocarEnHoja("Volver");
+    expect(screen.getByRole("dialog", { name: "Cambiar" })).toBeInTheDocument();
+    await tocarEnHoja("Cerrar");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(0);
   });
@@ -842,7 +844,7 @@ describe("mover un turno", () => {
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("Fuera de plazo: contactá al negocio. Solo se puede mover un turno hasta 48 horas antes.");
     expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
-    await tocarEnHoja("Volver");
+    await tocarEnHoja("Cerrar");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -942,7 +944,7 @@ describe("mover un turno", () => {
     expect(screen.queryByRole("group", { name: "Día" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "15:30" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Guardar cambio" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);
     expect(b.cuantas(HUECOS(ID_COLOR))).toBe(1);
   });
