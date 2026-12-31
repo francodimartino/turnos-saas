@@ -9,6 +9,8 @@
 El token del enlace viaja solo en el cuerpo: nunca en la ruta ni en la query, así no queda en ningún log. Las rutas de
 la lista y la de confirmar exigen la sesión antes de mirar el cuerpo. Este módulo solo traduce HTTP: las reglas están en
 `lista_espera` y `aviso_hueco`, el SQL en `consultas_espera`.
+
+Las dos rutas de `aviso-hueco` admiten un máximo de pedidos en curso por IP (`dependencias.lugar_por_ip`).
 """
 
 import uuid
@@ -21,6 +23,7 @@ from turnos_proteccion_login import ip_real
 from web_backend import aviso_hueco, lista_espera, reservas
 from web_backend.acceso import IP_DESCONOCIDA
 from web_backend.dependencias import (
+    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     fijar_tenant_para_logs,
@@ -119,6 +122,7 @@ async def borrar_pedido(slug: Slug, pedido_id: str, request: Request, pool: Pool
 
 @router.post(
     "/negocios/{slug}/aviso-hueco",
+    dependencies=CON_LUGAR_POR_IP,
     response_model=HuecoOfrecidoOut,
     responses=errores(429, escribe=True),
 )
@@ -144,6 +148,7 @@ async def ver_aviso_hueco(slug: Slug, datos: AvisoHuecoIn, request: Request, poo
 
 @router.post(
     "/negocios/{slug}/aviso-hueco/confirmar",
+    dependencies=CON_LUGAR_POR_IP,
     status_code=201,
     response_model=ReservaOut,
     responses=errores(401, 409, 429, escribe=True, horario_ocupado=True),
