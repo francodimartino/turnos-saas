@@ -152,11 +152,24 @@ describe("talón y sello del cliente: medidas", () => {
     else expect(talon).not.toHaveClass("enlace-talon-sello-largo");
   });
 
+  it.each([
+    ["el enlace", "../../enlace/enlace.css", ".enlace-talon .ui-talon-cuerpo", ".ui-talon.enlace-talon .ui-talon-pie", "../../enlace/TalonDelEnlace.tsx"],
+    ["la tarjeta de Mis turnos", "../../../misTurnos/misTurnos.css", ".turno .ui-talon-cuerpo", ".ui-talon.turno .ui-talon-pie", "../../../misTurnos/TarjetaDeTurno.tsx"],
+    ["la hoja de Mis turnos", "../../../misTurnos/misTurnos.css", ".turno-talon .ui-talon-cuerpo", ".ui-talon.turno-talon .ui-talon-pie", "../../../misTurnos/HojaDeTurno.tsx"],
+  ])("%s: muescas de 22 px, radio 20 y relleno 20 y 14 × 20", (_n, ruta, cuerpo, pie, componente) => {
+    expect(regla(css(ruta), cuerpo)).toMatch(/padding: 20px;/);
+    expect(regla(css(ruta), pie)).toMatch(/--ui-muesca: 22px;/);
+    expect(regla(css(ruta), pie)).toMatch(/padding: 14px 20px;/);
+    // El radio es el de la variante "tarea"; la de "detalle" es de 24.
+    expect(css(componente)).toContain('variante="tarea"');
+    expect(css("../../../../compartido/ui/tokens.css")).toMatch(/--r-talon: 20px;/);
+  });
+
   it("relleno 20 y 14 × 20, sin código de barras y con el logo de 32 px bajo 360", () => {
     expect(regla(css("talon.css"), ".cliente-talon-cuerpo")).toMatch(/padding: 20px;/);
     expect(regla(css("talon.css"), ".cliente-talon-pie")).toMatch(/padding: 14px 20px;/);
     expect(regla(css("../../enlace/enlace.css"), ".enlace-talon .ui-talon-cuerpo")).toMatch(/padding: 20px;/);
-    expect(regla(css("../../enlace/enlace.css"), ".enlace-talon .ui-talon-pie")).toMatch(/padding: 14px 20px;/);
+    expect(regla(css("../../enlace/enlace.css"), ".ui-talon.enlace-talon .ui-talon-pie")).toMatch(/padding: 14px 20px;/);
     expect(regla(css("../../../../compartido/negocio/negocio.css"), ".logo", 359)).toMatch(/width: 32px;\s+height: 32px;/);
     const { container } = render(<Talon hora="10:00" detalle="Corte" />);
     expect(container.querySelector("svg")).toBeNull();

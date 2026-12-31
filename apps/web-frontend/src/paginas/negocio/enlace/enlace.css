@@ -38,7 +38,9 @@
   padding: 20px;
 }
 
-.enlace-talon .ui-talon-pie {
+/* Con `.ui-talon` delante le gana a las muescas en rem de la variante "tarea". */
+.ui-talon.enlace-talon .ui-talon-pie {
+  --ui-muesca: 22px;
   padding: 14px 20px;
   font-size: 16px;
 }
