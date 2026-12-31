@@ -1,12 +1,18 @@
+import { Link } from "react-router-dom";
 import type { MisDatos } from "../../api/datos";
-import { describirInstante, instanteDe } from "../../compartido/horarios/fechas";
+import { fechaConAnio, horaEnZona, instanteDe } from "../../compartido/horarios/fechas";
 import { nombreDeCanal } from "./mensajes";
 
-function textoDeLaPolitica(politica: MisDatos["politica"], zona: string): string {
-  if (politica === null) return "No hay una política aceptada";
+/** La política aceptada, en una línea con su enlace. */
+function PoliticaAceptada({ politica, zona }: { politica: MisDatos["politica"]; zona: string }) {
+  if (politica === null) return <p className="datos-politica">No hay una política aceptada.</p>;
   const instante = instanteDe(politica.aceptada_at);
-  const cuando = instante === null ? "" : `, el ${describirInstante(instante, zona)}`;
-  return `versión ${politica.version}${cuando}`;
+  const cuando = instante === null ? "" : ` el ${fechaConAnio(instante, zona)} a las ${horaEnZona(instante, zona)}`;
+  return (
+    <p className="datos-politica">
+      Aceptaste la <Link to="/privacidad">política de privacidad</Link> (versión {politica.version}){cuando}.
+    </p>
+  );
 }
 
 /**
@@ -16,12 +22,6 @@ function textoDeLaPolitica(politica: MisDatos["politica"], zona: string): string
 export function DatosPropios({ datos, zona }: { datos: MisDatos; zona: string }) {
   return (
     <>
-      <ul className="datos-propios" aria-label="Tus datos">
-        <li>
-          <strong>Política de privacidad aceptada</strong>
-          <span>{textoDeLaPolitica(datos.politica, zona)}</span>
-        </li>
-      </ul>
       <h3 id="mis-datos-canales">Canales de contacto</h3>
       {datos.canales.length === 0 ? (
         <p>No tenés canales de contacto cargados.</p>
@@ -30,12 +30,13 @@ export function DatosPropios({ datos, zona }: { datos: MisDatos; zona: string })
           {datos.canales.map((c) => (
             <li key={`${c.canal}-${c.identificador}`}>
               <strong>{nombreDeCanal(c.canal)}</strong>
-              <span>{c.identificador}</span>
-              <span className="datos-canal-estado">{c.verificado ? "verificado" : "sin verificar"}</span>
+              <span className="datos-canal-id">{c.identificador}</span>
+              <span className="datos-canal-estado">{c.verificado ? "Verificado" : "Sin verificar"}</span>
             </li>
           ))}
         </ul>
       )}
+      <PoliticaAceptada politica={datos.politica} zona={zona} />
     </>
   );
 }

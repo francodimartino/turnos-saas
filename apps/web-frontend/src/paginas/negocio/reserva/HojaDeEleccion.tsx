@@ -17,7 +17,7 @@ const TITULOS: Record<Palabra, string> = {
   profesional: "¿Con quién?",
   dia: "¿Qué día?",
   hora: "¿A qué hora?",
-  todos: "Todos los horarios",
+  todos: "Ver todos los horarios",
 };
 
 interface Props {
