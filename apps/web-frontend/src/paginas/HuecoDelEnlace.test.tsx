@@ -141,6 +141,12 @@ describe("/<slug>/hueco: el token", () => {
     expect(talon).toHaveTextContent("con Nueva");
     expect(talon).not.toHaveTextContent("Vieja");
   });
+  it("el enlace seguido del punto de la frase abre igual, y se manda el token sin el punto", async () => {
+    const b = backend({});
+    abrir(`/${SLUG}/hueco#${TOKEN}.`);
+    await titulo("¿Lo querés?");
+    expect(b.llamadas.find((l) => l.clave === VER)!.cuerpo).toEqual({ token: TOKEN });
+  });
 });
 
 describe("/<slug>/hueco: ver", () => {

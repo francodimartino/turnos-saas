@@ -603,12 +603,18 @@ describe("cambiar el email", () => {
     await userEvent.type(codigo(), "{Enter}");
     expect(document.activeElement).not.toBe(document.body);
     expect(b.cuantas(CAMBIAR_EMAIL)).toBe(1);
+    // En ningún cambio de la pantalla el foco queda en la página, ni por un instante.
+    let cayo = false;
+    const vigia = new MutationObserver(() => (cayo ||= document.activeElement === document.body));
+    vigia.observe(document.body, { childList: true, subtree: true });
     await confirmacion.soltar(ficha({ email: NUEVO }));
     expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
     expect(campo("Email")).toHaveValue(NUEVO);
     expect(cuerpos(b, PEDIR_EMAIL)).toEqual([{ email: NUEVO, turnstile_token: null }]);
     expect(cuerpos(b, CAMBIAR_EMAIL)).toEqual([{ email: NUEVO, codigo: "123456" }]);
     expect(document.activeElement).not.toBe(document.body);
+    vigia.disconnect();
+    expect(cayo).toBe(false);
   });
 
   it("junto con el nombre: guarda primero el nombre y avisa que quedó", async () => {
@@ -625,6 +631,7 @@ describe("cambiar el email", () => {
     await hastaElCodigo();
     await userEvent.click(screen.getByRole("button", { name: "Pedir un código nuevo" }));
     expect(campo("Email")).toHaveValue(NUEVO);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it.each([

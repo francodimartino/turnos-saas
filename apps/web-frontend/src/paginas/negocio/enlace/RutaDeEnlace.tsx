@@ -6,6 +6,12 @@ import { clasificarSlug } from "../../../slugs/reservados";
 import { NoEncontrada } from "../../NoEncontrada";
 import { paginaDeNegocio } from "../paginaDeNegocio";
 
+/**
+ * La puntuación que una app de mensajes puede pegar al final del enlace ("…{link}."), tal cual o codificada. Un token usa
+ * solo letras, números, "-" y "_": nada de esto puede ser parte de él.
+ */
+const PUNTUACION_FINAL = /(?:[.,;:!?)\]}>'"…»”’]|%22|%3E|%C2%BB|%E2%80%A6|%E2%80%9D|%E2%80%99)+$/i;
+
 const paginaDelEnlace = (negocio: Negocio) => paginaDeNegocio(negocio, "pagina-enlace");
 
 interface Props {
@@ -27,7 +33,7 @@ export function RutaDeEnlace({ rutaDe, titulo, children }: Props) {
   const { slug = "" } = useParams();
   const ubicacion = useLocation();
   const navegar = useNavigate();
-  const enLaDireccion = ubicacion.hash.slice(1);
+  const enLaDireccion = ubicacion.hash.slice(1).replace(PUNTUACION_FINAL, "");
   const enElHistorial = (ubicacion.state as { enlace?: unknown } | null)?.enlace;
   const guardado = typeof enElHistorial === "string" ? enElHistorial : "";
   const [token, setToken] = useState(enLaDireccion || guardado);

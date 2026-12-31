@@ -224,6 +224,19 @@ describe("/<slug>/turno: ver", () => {
     expect(boton("Cancelar")).toBeEnabled();
   });
 
+  it.each([".", ",", ")", ".\"", "…"])("ignora la puntuación que se pegó al final del enlace (%s) y nada más", async (cola) => {
+    const b = backend({});
+    abrir(`/${SLUG}/turno#${TOKEN}${cola}`);
+    await screen.findByRole("article", { name: "Tu turno" });
+    expect(cuerpos(b, VER)).toEqual([{ token: TOKEN }]);
+  });
+
+  it.each([`.${TOKEN}`, `${TOKEN}-_`, `${TOKEN}.x`])("lo que puede ser del token se manda tal cual (%s)", async (escrito) => {
+    const b = backend({});
+    abrir(`/${SLUG}/turno#${escrito}`);
+    await waitFor(() => expect(cuerpos(b, VER)).toEqual([{ token: escrito }]));
+  });
+
   it("el contacto va bajo 'Contacto del local', después de las acciones, como texto y nunca como enlace", async () => {
     backend({ [VER]: [ve({ contacto: "Instagram @barberia o al fijo 341 555-0100" })] });
     abrir();

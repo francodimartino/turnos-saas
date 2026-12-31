@@ -142,6 +142,11 @@
   font-size: 16px;
 }
 
+/* El título que recibe el foco por código no es un control: sin recuadro. Los botones conservan el suyo. */
+.hoja-espera h3[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .espera-pedidos ul {
   margin: 0;
   padding: 0;

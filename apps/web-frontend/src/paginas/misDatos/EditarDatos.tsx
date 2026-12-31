@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { cambiarEmail, editarMisDatos, pedirCodigoDeEmail, verMisDatos, type CambioDeDatos, type MisDatos } from "../../api/datos";
 import { ID_CAMPO_CODIGO, normalizarEmail } from "../../compartido/acceso/codigo";
@@ -66,12 +66,19 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
   }, []);
 
   // Terminado un pedido, el foco queda en el campo con el error, en el código si hay que escribirlo, o en el formulario.
-  useEffect(() => {
+  // Antes de pintar: lo que tenía el foco puede haber desaparecido y no tiene que verse en la página.
+  useLayoutEffect(() => {
     if (foco === 0) return;
     const sinSaber = caja.current?.querySelector<HTMLElement>(".no-sabemos [tabindex]");
     const invalido = campos.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     (sinSaber ?? invalido ?? caja.current?.querySelector<HTMLElement>(`#${ID_CAMPO_CODIGO}`) ?? caja.current)?.focus();
   }, [foco]);
+
+  /** Saca el paso del código. El foco suele estar ahí adentro: antes pasa a la caja, para que no caiga en la página. */
+  const cerrarCodigo = () => {
+    caja.current?.focus();
+    setCodigo(null);
+  };
 
   const emailEscrito = valores.email.trim().toLowerCase();
   const cambiaEmail = emailEscrito !== (datos.email ?? "").toLowerCase();
@@ -224,7 +231,7 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
       const listo = (nuevos: MisDatos) => {
         onDatos(nuevos);
         onBorrador(null);
-        setCodigo(null);
+        cerrarCodigo();
         setAviso("Guardado");
       };
       setMensajeDeCodigo(null);
@@ -239,7 +246,7 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
             if (leidos.email?.toLowerCase() === email) listo(leidos);
             else {
               onDatos(leidos);
-              setCodigo(null);
+              cerrarCodigo();
               setError(`${SIN_SABER_EMAIL} Por ahora sigue el anterior.`);
             }
           };
@@ -263,7 +270,7 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
         }
         if (e instanceof ErrorApi && e.codigo === "codigo_invalido") setMensajeDeCodigo("El código no es válido o venció. Revisalo o pedí uno nuevo.");
         else if (e instanceof ErrorApi && e.codigo === "email_no_disponible") {
-          setCodigo(null);
+          cerrarCodigo();
           setError("No pudimos usar ese email. Escribile al negocio para cambiarlo.");
         } else if (!sesionPerdida(e)) setMensajeDeCodigo(falloAlGuardar(e));
       }
@@ -298,7 +305,7 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
           enviando={guardando !== null}
           onConfirmar={(digitos) => void confirmarEmail(digitos)}
           onPedirOtro={() => {
-            setCodigo(null);
+            cerrarCodigo();
             setError(null);
           }}
         />
