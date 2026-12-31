@@ -78,7 +78,7 @@ describe("PaginaClientes", () => {
 
     await u.click(await within(ficha).findByRole("button", { name: "Editar" }));
     expect(screen.getByLabelText("Teléfono")).toHaveValue("+5491155551234");
-    await u.click(screen.getByRole("button", { name: "Cancelar" }));
+    await u.click(screen.getByRole("button", { name: "Cerrar" }));
 
     await u.click(await within(ficha).findByRole("button", { name: "Unir con otra ficha" }));
     await u.type(screen.getByLabelText("Buscar la otra ficha por nombre o teléfono"), "+54 9 341 555-0102");

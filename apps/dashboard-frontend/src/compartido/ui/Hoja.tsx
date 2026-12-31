@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Boton } from "./Boton";
 import { clases } from "./clases";
+import { ContextoPasoDeHoja } from "./pasoDeHoja";
+import { useTituloAjustado } from "./useTituloAjustado";
 
 const FOCALIZABLES =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
@@ -25,15 +27,25 @@ interface Props {
 
 /**
  * Hoja: sube desde abajo en el celular y es una ventana de 480 px desde 768. Atrapa el foco, se cierra con Escape, con
- * el botón o tocando el velo, y devuelve el foco a lo que la abrió; si eso ya no está, a `[data-foco-de-respaldo]`.
+ * el botón o tocando el velo, y devuelve el foco a lo que la abrió; si eso ya no está, a `[data-foco-de-respaldo]`. Con
+ * una confirmación abierta adentro (`usePasoDeHoja`) no muestra su botón, y Escape y el velo hacen de "Volver".
  */
 export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqueada = false, lateral = false, children }: Props) {
   const idTitulo = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const encabezado = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(encabezado);
   const [origen] = useState(() => document.activeElement);
   const cerrar = useRef(alCerrar);
+  // Los pasos abiertos adentro, en orden: Escape y el velo vuelven del último.
+  const [pasos, setPasos] = useState<readonly RefObject<() => void>[]>([]);
+  const anotarPaso = useCallback((volver: RefObject<() => void>) => {
+    setPasos((antes) => [...antes, volver]);
+    return () => setPasos((antes) => antes.filter((p) => p !== volver));
+  }, []);
   useLayoutEffect(() => {
-    cerrar.current = bloqueada ? () => undefined : alCerrar;
+    const paso = pasos[pasos.length - 1];
+    cerrar.current = bloqueada ? () => undefined : paso ? () => paso.current() : alCerrar;
   });
 
   useEffect(() => {
@@ -117,14 +129,16 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
         tabIndex={-1}
       >
         {titulo && (
-          <h2 id={idTitulo} className="ui-hoja-titulo">
+          <h2 ref={encabezado} id={idTitulo} className="ui-hoja-titulo">
             {titulo}
           </h2>
         )}
-        {children}
-        <Boton variante="contorno" className="ui-hoja-cerrar" disabled={bloqueada} onClick={alCerrar}>
-          {textoCerrar}
-        </Boton>
+        <ContextoPasoDeHoja value={anotarPaso}>{children}</ContextoPasoDeHoja>
+        {pasos.length === 0 && (
+          <Boton variante="contorno" className="ui-hoja-cerrar" disabled={bloqueada} onClick={alCerrar}>
+            {textoCerrar}
+          </Boton>
+        )}
       </div>
     </div>,
     document.body,

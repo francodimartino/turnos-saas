@@ -60,7 +60,7 @@ export function HojaFranja({ franja, nueva, erroresDelServidor, alListo, alQuita
 
   return (
     <>
-      <Hoja titulo={DIAS[franja.dia] ?? ""} alCerrar={cerrar} textoCerrar="Cancelar">
+      <Hoja titulo={nueva ? "Otro horario" : (DIAS[franja.dia] ?? "")} alCerrar={cerrar}>
         <form ref={formulario} className="ajustes disp-hoja" aria-label={nueva ? "Nuevo horario" : "Editar horario"} onSubmit={enviar} noValidate>
           <Campo etiqueta="Desde" error={errores["start_time"]} type="time" value={desde} onChange={(e) => setDesde(e.target.value)} />
           <Campo etiqueta="Hasta" error={errores["end_time"]} type="time" value={hasta} onChange={(e) => setHasta(e.target.value)} />

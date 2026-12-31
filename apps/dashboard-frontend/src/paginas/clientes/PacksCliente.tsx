@@ -6,6 +6,7 @@ import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { localAIso } from "../../compartido/formato";
+import { packTerminado, vencimientoDePack } from "../../compartido/packs";
 import { pedirSalida } from "../../compartido/salidas";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { Talon } from "../../compartido/ui/Talon";
@@ -13,29 +14,21 @@ import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { useSinSaber } from "../../compartido/useSinSaber";
 import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
-import { fechaCorta } from "./fechas";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 const ORIGEN: Record<string, string> = { manual_grant: "Asignado por el local", purchase: "Compra" };
 /** Con más sesiones que estas, los puntos no se leen: se dibuja una barra. */
 const MAXIMO_PUNTOS = 20;
 
-const agotado = (p: Pack) => p.used_sessions >= p.total_sessions;
-const vencido = (p: Pack) => p.expires_at !== null && new Date(p.expires_at) < new Date();
-const terminado = (p: Pack) => agotado(p) || vencido(p);
-
 function TalonDePack({ pack, servicio }: { pack: Pack; servicio: string }) {
-  let pie = pack.expires_at ? `vence el ${fechaCorta(pack.expires_at)}` : "sin vencimiento";
-  if (agotado(pack)) pie = "Agotado";
-  else if (vencido(pack) && pack.expires_at) pie = `Venció el ${fechaCorta(pack.expires_at)}`;
   return (
     <li>
       <Talon
         variante="tarea"
-        className={terminado(pack) ? "clientes-pack clientes-pack-terminado" : "clientes-pack"}
+        className={packTerminado(pack) ? "clientes-pack clientes-pack-terminado" : "clientes-pack"}
         pie={
           <span>
-            {ORIGEN[pack.origin] ?? pack.origin} · {pie}
+            {ORIGEN[pack.origin] ?? pack.origin} · {vencimientoDePack(pack)}
           </span>
         }
       >
@@ -113,7 +106,7 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar, alDuda
     <>
       <AvisoDeCambios hayCambios={hayCambios} />
       {duda.hoja}
-      <Hoja titulo="Asignar pack" textoCerrar="Volver" alCerrar={() => pedirSalida(alCerrar)} bloqueada={guardando}>
+      <Hoja titulo="Asignar pack" alCerrar={() => pedirSalida(alCerrar)} bloqueada={guardando}>
         <div className="clientes-en-hoja">
           <form ref={formulario} className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
             <Campo etiqueta="Cliente">{(a) => <input {...a} value={nombre} readOnly />}</Campo>
@@ -196,7 +189,7 @@ export function PacksCliente({ clienteId, nombre }: { clienteId: string; nombre:
         ) : (
           <ul className="clientes-talones">
             {[...carga.datos.packs]
-              .sort((a, b) => Number(terminado(a)) - Number(terminado(b)))
+              .sort((a, b) => Number(packTerminado(a)) - Number(packTerminado(b)))
               .map((p) => (
                 <TalonDePack
                   key={p.id}

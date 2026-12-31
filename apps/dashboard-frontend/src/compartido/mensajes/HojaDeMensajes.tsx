@@ -66,7 +66,7 @@ interface Props {
 
 /**
  * La hoja de los mensajes de una tarea, uno por persona: el texto se puede editar, "Abrir WhatsApp" abre el chat y
- * solo el "Sí" a "¿Lo enviaste?" registra el envío.
+ * en su lugar queda "¿Lo enviaste?". Solo "Sí, lo envié" registra el envío; "Todavía no" no registra nada.
  */
 export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerrar, alCambiar, titulo, alEnviar }: Props) {
   // Lo que había al abrir: una recarga de Hoy no cambia la lista mientras se la recorre.
@@ -91,6 +91,9 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
   const botonAbrir = useRef<HTMLButtonElement>(null);
   const pregunta = useRef<HTMLParagraphElement>(null);
   const botonSi = useRef<HTMLButtonElement>(null);
+  const final = useRef<HTMLParagraphElement>(null);
+  // Tras un envío o un "Todavía no", el foco va a "Abrir WhatsApp" en cuanto esté (el borrador puede estar en camino).
+  const irAAbrir = useRef(false);
   const idPregunta = useId();
   const idTexto = useId();
 
@@ -151,6 +154,23 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
     if (errorDeEnvio !== null && enviando === null) botonSi.current?.focus();
   }, [errorDeEnvio, enviando]);
 
+  const yaEnviados = personas.filter((p) => enviados.has(p.clave)).length;
+  // A quien no tiene teléfono no se le puede escribir: no entra en la cuenta.
+  const total = personas.filter((p) => enviados.has(p.clave) || escribible(p.clave)).length;
+  const terminado = !faltaPedir && !actual && yaEnviados > 0;
+
+  useEffect(() => {
+    const boton = botonAbrir.current;
+    if (!irAAbrir.current || !boton || boton.disabled) return;
+    irAAbrir.current = false;
+    // Si mientras tanto la persona fue a otro control, se queda donde está.
+    const enfocado = document.activeElement;
+    if (enfocado === document.body || enfocado?.matches(".ui-hoja")) boton.focus();
+  });
+  useEffect(() => {
+    if (terminado && recienEnviado !== null) final.current?.focus();
+  }, [terminado, recienEnviado]);
+
   const texto = actual && borrador ? (textos[actual.clave] ?? borrador.texto) : "";
   const hayCambios = Object.entries(textos).some(([clave, t]) => escribible(clave) && t !== borradores[clave]?.texto);
 
@@ -176,6 +196,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
       await confirmarEnvio(pedido);
       setEnviados((antes) => new Set(antes).add(clave));
       setRecienEnviado(persona.nombre);
+      irAAbrir.current = true;
       setElegida(null);
       alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length);
       alCambiar();
@@ -211,6 +232,11 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
       <p className="ui-solo-lectores" role="status">
         {recienEnviado && `Enviado a ${recienEnviado}.`}
       </p>
+      {!(tarea.tipo === "hueco" && sinTelefono === null) && total > 0 && (
+        <p className="mensajes-cuenta">
+          {yaEnviados} de {total} enviados
+        </p>
+      )}
       <ul className="mensajes-personas">
         {personas.map((p) => (
           <li key={p.clave}>
@@ -223,7 +249,13 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
             >
               <span className="mensajes-persona-nombre">{p.nombre}</span>
               {p.detalle && <span className="mensajes-persona-detalle">{p.detalle}</span>}
-              {!escribible(p.clave) && <span className="mensajes-persona-estado">{enviados.has(p.clave) ? "Enviado" : "Sin teléfono"}</span>}
+              {enviados.has(p.clave) ? (
+                <span className="mensajes-persona-estado mensajes-enviado">
+                  <span aria-hidden="true">✓ </span>Enviado
+                </span>
+              ) : (
+                !escribible(p.clave) && <span className="mensajes-persona-estado">Sin teléfono</span>
+              )}
             </button>
           </li>
         ))}
@@ -248,7 +280,9 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
         </div>
       )}
       {!faltaPedir && !actual && (
-        <p>{personas.every((p) => enviados.has(p.clave)) && personas.length > 0 ? "Ya está todo enviado." : "No hay a quién escribirle por WhatsApp."}</p>
+        <p ref={final} className="mensajes-final" tabIndex={-1}>
+          {terminado ? "Listo, marcaste todos como enviados." : "No hay a quién escribirle por WhatsApp."}
+        </p>
       )}
       {actual && borrador && (
         <div className="mensajes-texto" key={actual.clave}>
@@ -260,7 +294,27 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
             disabled={ocupado}
             onChange={(e) => setTextos((t) => ({ ...t, [actual.clave]: e.target.value }))}
           />
-          {texto.trim() === "" ? (
+          {preguntada ? (
+            <div className="mensajes-pregunta" role="group" aria-labelledby={idPregunta}>
+              <p id={idPregunta} ref={pregunta} tabIndex={-1}>
+                ¿Lo enviaste?
+              </p>
+              <Boton ref={botonSi} disabled={ocupado} onClick={() => void siLoEnvie(actual, borrador)}>
+                {ocupado ? "Guardando…" : "Sí, lo envié"}
+              </Boton>
+              <Boton
+                variante="contorno"
+                disabled={ocupado}
+                onClick={() => {
+                  irAAbrir.current = true;
+                  setPreguntando((p) => ({ ...p, [actual.clave]: false }));
+                  setFallosDeEnvio((f) => ({ ...f, [actual.clave]: null }));
+                }}
+              >
+                Todavía no
+              </Boton>
+            </div>
+          ) : texto.trim() === "" ? (
             <p role="alert">Escribí el mensaje.</p>
           ) : (
             <Boton
@@ -273,27 +327,6 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
             >
               Abrir WhatsApp
             </Boton>
-          )}
-          {preguntada && (
-            <div className="mensajes-pregunta" role="group" aria-labelledby={idPregunta}>
-              <p id={idPregunta} ref={pregunta} tabIndex={-1}>
-                ¿Lo enviaste?
-              </p>
-              <Boton ref={botonSi} disabled={ocupado} onClick={() => void siLoEnvie(actual, borrador)}>
-                {ocupado ? "Guardando…" : "Sí"}
-              </Boton>
-              <Boton
-                variante="contorno"
-                disabled={ocupado}
-                onClick={() => {
-                  setPreguntando((p) => ({ ...p, [actual.clave]: false }));
-                  setFallosDeEnvio((f) => ({ ...f, [actual.clave]: null }));
-                  botonAbrir.current?.focus();
-                }}
-              >
-                No
-              </Boton>
-            </div>
           )}
           {errorDeEnvio && <p role="alert">{errorDeEnvio}</p>}
         </div>

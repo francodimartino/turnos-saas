@@ -16,6 +16,8 @@
 }
 
 .entrada h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0 0 var(--ui-e3);
   font-size: 2.125rem;
 }

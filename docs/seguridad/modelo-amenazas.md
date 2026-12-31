@@ -15,6 +15,7 @@ Se protege: acceso a los datos de los negocios y a la plataforma.
 | STRIDE | Amenaza | Control |
 |---|---|---|
 | S | Adivinar o reutilizar contraseñas; robar una sesión | Login por proxy de Supabase Auth; topes de intentos por IP y por email; Turnstile; cookie `HttpOnly`, `Secure`, `SameSite=Strict`; MFA TOTP obligatorio para el owner y el administrador de plataforma; sesión `aal1` solo llega al enrolamiento |
+| S | Usar el panel que quedó abierto y desatendido en una computadora ajena o compartida | La sesión vence por falta de uso (12 horas en el panel del negocio, 30 minutos en administración) aunque la pestaña siga a la vista: lo que la pantalla pide sola va marcado (`X-Pedido-Automatico`) y no cuenta como uso, tampoco el refresco del token que dispare. La marca solo puede evitar la renovación |
 | S | Enrolar un segundo factor propio con una sesión robada | El enrolamiento se rechaza si la cuenta ya tiene un factor y la sesión no es `aal2`; falla cerrado |
 | T | Alterar el token o los permisos | JWT verificado con la clave pública (JWKS) de Supabase; permisos leídos de la base en cada pedido, no de un dato que controle el cliente |
 | R | Negar una acción administrativa | `audit_log` con cadena de hashes y eventos de seguridad con seudónimo del actor |
@@ -143,18 +144,19 @@ Se protege: los teléfonos y nombres de los clientes, sus turnos, los horarios q
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| I | **Un enlace de turno reenviado** (la persona lo pasa, o el negocio lo manda al número equivocado) | Muestra solo ese turno, sin nombre, teléfono ni email, y vence como tarde al empezar. **Riesgo residual aceptado:** quien lo tiene puede confirmar, cancelar o mover ese turno dentro del plazo. Cada mensaje preparado emite un enlace nuevo sin revocar los anteriores y ninguna ruta revoca uno a mano: para cortarlo hay que cancelar el turno |
+| I | **Un enlace de turno reenviado** (la persona lo pasa, o el negocio lo manda al número equivocado) | Muestra solo ese turno, sin nombre, teléfono ni email, y vence como tarde al empezar. **Riesgo residual aceptado:** quien lo tiene puede confirmar, cancelar o mover ese turno dentro del plazo. Cada mensaje preparado emite un enlace nuevo sin revocar los anteriores; quien gestiona turnos puede anular todos los de un turno desde su detalle, sin cancelarlo |
 | I | **Un aviso de hueco reenviado** | El enlace solo muestra negocio, servicio, profesional y horario; tomarlo exige el código por email de la persona que se anotó (403 `hueco_de_otro_email`). Deja de servir al empezar el horario o al cerrarse el pedido; los avisos anteriores no se revocan |
 | I | El enlace privado sale hacia WhatsApp dentro de la dirección `wa.me` y queda en el historial de quien la abre | Se acepta: es el precio de mandar a mano. La base guarda solo el hash y el enlace vence con el turno o el horario |
 | I | Un negocio prepara un mensaje o registra un envío con fichas, turnos o avisos de otro | El teléfono y el texto salen de la base filtrados por el negocio de la sesión; FK compuestas y disparadores exigen que el turno o el aviso sean de esa ficha; lo ajeno responde 404 |
 | I | Sacar la agenda de teléfonos con borradores en serie | Permiso `approve_bookings`, 300 borradores por negocio y hora (en memoria del proceso) y cada ficha entregada cuenta para la alerta de lectura masiva |
+| T | Dar por comprobado un teléfono que no es de esa persona, y que el bot le muestre su ficha y sus turnos a quien tiene el número | Solo lo hace alguien del negocio con `manage_customers`, con pregunta previa y auditado; la base marca únicamente el número que la persona vio, en una ficha de su negocio, y un número nuevo escrito en la web vuelve a quedar sin comprobar. **Riesgo residual:** la comprobación la hace una persona y la plataforma no la puede verificar |
 | I | Las notas internas llegan al cliente | La web de reservas, el bot, el enviador y los jobs no tienen permiso de lectura sobre la columna; los textos de los mensajes no las reciben |
 | R | Alguien del negocio niega haber confirmado un envío | `confirmado_por` y la fecha los pone la base y el panel no puede corregir ni borrar el registro. No prueba que el mensaje se haya mandado |
 
 ## Riesgos aceptados
 
 - **Protección de `main` incompleta.** El repositorio es hoy público y su ruleset exige PR y los checks de tests, lint, pgTAP, integración y secretos, pero no el análisis de seguridad ni el SBOM, que se cumplen por proceso. Se completa al pasar el repo a privado con GitHub Pro, antes del deploy (en GitHub Free un repo privado pierde la protección).
-- **Un enlace privado reenviado sirve a quien lo tenga** hasta que el turno empiece o se cancele. Ver la sección 9.
+- **Un enlace privado reenviado sirve a quien lo tenga** hasta que el turno empiece, se cancele o el negocio lo anule. Ver la sección 9.
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
   revocable por separado (ver [`claves.md`](claves.md)).

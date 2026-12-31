@@ -94,7 +94,7 @@ from turnos_supabase_proxy import (
 )
 
 from . import avisos, eventos
-from .cookies import CookiesSesion, respuesta_sesion_vencida, sesion_de_acceso
+from .cookies import CookiesSesion, es_pedido_automatico, respuesta_sesion_vencida, sesion_de_acceso
 from .dependencias import dependencias_de
 from .reautenticacion import (
     CODIGO_REAUTENTICACION_REQUERIDA,
@@ -590,7 +590,8 @@ async def refrescar(request: Request, respuesta: Response) -> Any:
         _log.info("sesion_vencida", extra={"motivo": motivo})
         await s.cliente.cerrar_sesion(tokens.access_token)
         return respuesta_sesion_vencida(s.cookies)
-    s.cookies.poner(respuesta, tokens, marca=marca)
+    # La renovación que dispara un pedido automático de la pantalla tampoco cuenta como uso.
+    s.cookies.poner(respuesta, tokens, marca=marca, cuenta_como_uso=not es_pedido_automatico(request.headers.raw))
     identidad = identidad_del_ingreso(request, tokens)
     if identidad is not None:
         eventos.sesion_refrescada(identidad, _ip_del_evento(request))

@@ -37,11 +37,21 @@ _CANAL_DE_CHAT = (
     " order by (cc.canal = 'telegram') desc, cc.created_at, cc.id limit 1) as channel"
 )
 # `notas` son internas del negocio: salen en la ficha, el alta, la edición y la unión, nunca en el listado.
-_COLUMNAS = f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, notas, deleted_at, created_at"
+_COLUMNAS = (
+    f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, notas, deleted_at, created_at,"
+    " telefono_confiable"
+)
 
 SQL_SETTINGS = "select settings from public.tenants where id = $1"
 
 SQL_DETALLE = f"select {_COLUMNAS} from public.end_customers where tenant_id = $1 and id = $2"
+
+SQL_NOMBRE = "select name from public.end_customers where tenant_id = $1 and id = $2"
+
+# Marca como comprobado el teléfono que la persona del negocio tenía en pantalla ($2). La función toma el negocio del
+# contexto y no marca si el número ya es otro, si la ficha se anonimizó o si ya estaba comprobado: devuelve false.
+# Ningún rol de aplicación puede escribir la columna de otra forma.
+SQL_CONFIRMAR_TELEFONO = "select public.confirmar_telefono_cliente($1, $2)"
 
 SQL_EXISTE = "select 1 from public.end_customers where tenant_id = $1 and id = $2"
 
@@ -187,6 +197,9 @@ def presentar(fila: Any, canales: list[dict[str, Any]] | None = None) -> dict[st
         "created_at": d.get("created_at"),
         "sin_cliente_identificable": d.get("deleted_at") is not None,
     }
+    # El listado no la trae: la marca solo va en las respuestas de una ficha.
+    if "telefono_confiable" in d:
+        salida["telefono_sin_comprobar"] = d.get("phone") is not None and not d["telefono_confiable"]
     if "notas" in d:
         salida["notas"] = d["notas"]
     if "extra_data" in d:
