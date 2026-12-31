@@ -282,7 +282,7 @@ async def ver_hoy(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[str,
     if cerrado and not turnos:
         apertura = cierre = None
     hueco = _hueco_mas_proximo(vista, ahora)
-    titular = hoy_reglas.titular(jornadas, len(turnos))
+    titular = hoy_reglas.titular(jornadas, len(turnos), cerrado=cerrado)
 
     tareas = [
         tarea
@@ -310,7 +310,8 @@ async def ver_hoy(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[str,
             "hora": None if titular.hora is None else inicio_dia + timedelta(minutes=titular.hora),
             "turnos": len(turnos),
         },
-        "onda": _onda(jornadas, apertura, cierre, hueco, inicio_dia, ahora),
+        # Sin turnos no hay barras que mostrar.
+        "onda": _onda(jornadas, apertura, cierre, hueco, inicio_dia, ahora) if turnos else [],
         "hueco": hueco,
         "tareas": tareas,
     }

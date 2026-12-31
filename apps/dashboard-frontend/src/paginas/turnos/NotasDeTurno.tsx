@@ -12,10 +12,11 @@ interface Props {
   nombre: string;
   alFallarAfuera: (mensaje: string) => void;
   alEditar?: () => void;
+  alChocar?: (hayChoque: boolean) => void;
 }
 
 /** Las notas de la persona del turno. Las trae el detalle del turno, no el listado. */
-export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEditar }: Props) {
+export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEditar, alChocar }: Props) {
   const puedeEditar = usePermiso("manage_customers");
   const cargar = useCallback(() => detalleTurno(turnoId), [turnoId]);
   const { carga, recargar } = useCarga(cargar);
@@ -60,6 +61,7 @@ export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEdi
       puedeEditar={puedeEditar}
       alFallarAfuera={alFallarAfuera}
       {...(alEditar ? { alEditar } : {})}
+      {...(alChocar ? { alChocar } : {})}
       />
     </div>
   );

@@ -447,8 +447,13 @@
   animation: sello 0.35s ease-out;
 }
 
+/* Con el sello chico, lo primero del cuerpo baja 40 px: el sello queda entero adentro y no tapa texto. */
+.ui-talon-cuerpo:has(> .ui-sello-hecho) {
+  padding-top: calc(var(--ui-e5) + 2.5rem);
+}
+
 .ui-sello-hecho {
-  top: 1.125rem;
+  top: 0.75rem;
   right: 0.875rem;
   background: var(--blanco);
   font-size: 1.375rem;

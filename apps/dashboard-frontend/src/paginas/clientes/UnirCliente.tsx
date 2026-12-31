@@ -10,6 +10,7 @@ import {
   type ClienteListado,
   type ResultadoUnion,
 } from "../../api/clientes";
+import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { fallaAlGuardar } from "./estadosClientes";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
@@ -18,17 +19,13 @@ interface Props {
   /** La ficha abierta: queda ella salvo que se elija la otra. */
   cliente: Cliente;
   alUnir: (resultado: ResultadoUnion) => void;
-  /** Al cerrar tras un intento sin confirmar: hay que volver a pedir la ficha y la lista. */
+  /** Tras un intento sin respuesta: hay que volver a pedir la ficha y la lista. */
   alDudar: () => void;
 }
 
-/** Sin respuesta o con una falla del servidor no se sabe si se unieron: repetirlo no une dos veces. */
-export const MENSAJE_UNION_SIN_CONFIRMAR =
-  "No pudimos confirmar si las fichas se unieron. Revisá la ficha y la lista antes de probar de nuevo.";
-
-/** Mensaje según el código del backend: nunca se muestra el texto que mande el servidor. */
+/** Mensaje de un rechazo según el código del backend: nunca se muestra el texto que mande el servidor. */
 export function mensajeDeUnion(e: unknown): string {
-  if (!(e instanceof ErrorApi) || fallaAlGuardar(e)) return MENSAJE_UNION_SIN_CONFIRMAR;
+  if (!(e instanceof ErrorApi)) return "No se pudo unir las fichas. Probá de nuevo.";
   switch (e.codigo) {
     case "union_misma_ficha":
       return "No se puede unir una ficha consigo misma: elegí otra.";
@@ -160,7 +157,7 @@ function ElegirCualQueda({
 /** Unir dos fichas de la misma persona: busca la otra, explica qué ficha queda y pide confirmación expresa. */
 export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
   const [abierto, setAbierto] = useState(false);
-  const dudoso = useRef(false);
+  const [sinSaber, setSinSaber] = useState(false);
   // Cerrar la hoja abandona la búsqueda en curso: su respuesta ya no se muestra.
   const busqueda = useRef(0);
   const [escrito, setEscrito] = useState("");
@@ -173,8 +170,6 @@ export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
   function cerrar() {
     busqueda.current += 1;
     setTrabajando(false);
-    if (dudoso.current) alDudar();
-    dudoso.current = false;
     setAbierto(false);
     setEscrito("");
     setResultados(null);
@@ -206,12 +201,11 @@ export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
     setError(null);
     try {
       const r = await unirClientes(queda.id, seVa.id);
-      dudoso.current = false;
       cerrar();
       alUnir(r);
     } catch (err) {
-      if (!(err instanceof ErrorApi) || fallaAlGuardar(err)) dudoso.current = true;
-      setError(mensajeDeUnion(err));
+      if (fallaAlGuardar(err)) setSinSaber(true);
+      else setError(mensajeDeUnion(err));
     }
     setTrabajando(false);
   }
@@ -292,6 +286,16 @@ export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
             )}
           </div>
         </Hoja>
+      )}
+      {sinSaber && (
+        <NoSabemosSiSeGuardo
+          alVer={() => detalleCliente(cliente.id)}
+          alVisto={() => {
+            setSinSaber(false);
+            cerrar();
+            alDudar();
+          }}
+        />
       )}
     </>
   );

@@ -58,6 +58,22 @@ describe("notas internas en la ficha", () => {
     expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: null });
   });
 
+  it("con un choque, '‹ Clientes' pregunta antes de descartar lo escrito", async () => {
+    let lecturas = 0;
+    const { b, usuario, detalle } = await abrir({
+      "GET /clientes/c-1": () => ficha(++lecturas === 1 ? "Prefiere la tarde" : "Lo de otra persona"),
+    });
+    await usuario.type(await within(detalle).findByRole("textbox", { name: "Notas internas" }), "!");
+    await usuario.tab();
+    expect(await within(detalle).findByRole("alert")).toHaveTextContent("Alguien cambió esta nota mientras la editabas.");
+    await usuario.click(within(detalle).getByRole("button", { name: "‹ Clientes" }));
+    const pregunta = screen.getByRole("alertdialog", { name: "¿Salir sin guardar tu nota?" });
+    await usuario.click(within(pregunta).getByRole("button", { name: "Sí, salir" }));
+    expect(screen.queryByRole("region", { name: "Detalle del cliente" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
+  });
+
   it("si falla con la ficha ya cerrada, lo avisa la página con el nombre", async () => {
     let soltar: () => void = () => undefined;
     const retenida = new Promise<{ status: number }>((ok) => (soltar = () => ok({ status: 500 })));
@@ -68,6 +84,6 @@ describe("notas internas en la ficha", () => {
     await usuario.type(await within(detalle).findByRole("textbox", { name: "Notas internas" }), "!");
     await usuario.click(within(detalle).getByRole("button", { name: "‹ Clientes" }));
     soltar();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Inventada: No pudimos confirmar si se guardaron.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Inventada: No sabemos si se guardó.");
   });
 });
