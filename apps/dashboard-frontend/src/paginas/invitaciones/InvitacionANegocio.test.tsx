@@ -1,13 +1,14 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cerrarSesion, login } from "../../api/auth";
 import { App } from "../../App";
 import { invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { ProveedorReautenticacion } from "../../auth/Reautenticacion";
 import { ProveedorSesion } from "../../auth/SesionContext";
-import { instalarBackend, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
+import { instalarBackend, retenida, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
 
 const ID = "cccccccc-0000-4000-8000-000000000003";
 const NEGOCIO = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
@@ -99,6 +100,23 @@ describe("aceptar la invitación a un negocio", () => {
     expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.orden).toEqual(["aceptar", "refrescar", "entrar"]);
     expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("si la sesión venció al aceptar, la invitación queda anotada para retomarla al ingresar", async () => {
+    let vencida = false;
+    const sesion = { user_id: "u-1", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] };
+    instalarBackend({
+      "GET /auth/sesion": () => (vencida ? SIN_SESION : { cuerpo: sesion }),
+      "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+      "POST /auth/refrescar": () => SIN_SESION,
+      [ACEPTAR]: () => ((vencida = true), SIN_SESION),
+    });
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(invitacionPendiente()).toBe(ID);
   });
 
   it("sin sesión: ingresa mandando tenant_user_id y la invitación se acepta sola", async () => {
@@ -200,5 +218,50 @@ describe("aceptar la invitación a un negocio", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("no está disponible");
     expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument();
     expect(backend.llamadas.some((l) => l.clave.includes("/invitaciones/"))).toBe(false);
+  });
+});
+
+describe("la sesión cambia con la invitación a medio aceptar", () => {
+  const ENTRAR = `POST /auth/negocios/${NEGOCIO.id}/entrar`;
+
+  it("con la aceptación en el aire: no renueva, no entra ni la anota para nadie", async () => {
+    const lenta = retenida();
+    const backend = cuentaSinNegocios({ conSesion: true, extra: { [ACEPTAR]: lenta.manejador } });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    const antes = backend.cuantas("POST /auth/refrescar");
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await lenta.responder({ cuerpo: { tenant_id: NEGOCIO.id } });
+
+    expect(await screen.findByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    expect(backend.cuantas("POST /auth/refrescar")).toBe(antes);
+    expect(backend.cuantas(ENTRAR)).toBe(0);
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("saliendo con el refresco en el aire: no entra al negocio", async () => {
+    const refresco = retenida();
+    let aceptada = false;
+    const extra: Record<string, ManejadorFalso> = {
+      "POST /auth/refrescar": () => (aceptada ? refresco.manejador() : SIN_SESION),
+      [ACEPTAR]: () => ((aceptada = true), { cuerpo: { tenant_id: NEGOCIO.id } }),
+    };
+    const backend = cuentaSinNegocios({ conSesion: true, extra });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    await waitFor(() => expect(backend.cuantas("POST /auth/refrescar")).toBeGreaterThan(0));
+    const salida = cerrarSesion();
+    await refresco.responder({ cuerpo: { expira_en: 3600 } });
+    await act(() => salida);
+
+    expect(backend.cuantas(ENTRAR)).toBe(0);
+    // El botón queda libre y, al volver a tocarlo, se acepta de nuevo: no se guarda la de antes.
+    const boton = screen.getByRole("button", { name: "Aceptar invitación" });
+    expect(boton).toBeEnabled();
+    const antes = backend.cuantas(ACEPTAR);
+    await userEvent.setup().click(boton);
+    await waitFor(() => expect(backend.cuantas(ACEPTAR)).toBe(antes + 1));
   });
 });

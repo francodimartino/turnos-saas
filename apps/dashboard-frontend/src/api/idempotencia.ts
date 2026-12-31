@@ -7,7 +7,7 @@
  * descarta: el próximo pedido igual es otro alta, con otra clave. Si no se sabe qué pasó (sin conexión, error del
  * servidor, pedido todavía en curso) la clave se conserva para que el reintento sea seguro. Vive solo en memoria.
  */
-import { ErrorApi, solicitar } from "./cliente";
+import { contarSesiones, ErrorApi, solicitar } from "./cliente";
 
 /** Un UUID v4. Sin `randomUUID` (páginas fuera de un contexto seguro) se arma con `getRandomValues`. */
 export function claveNueva(): string {
@@ -43,7 +43,8 @@ function esIncierto(e: unknown): boolean {
 
 /** `POST` de un alta con `Idempotency-Key`. */
 export async function crearConClave<T>(ruta: string, cuerpo: unknown): Promise<T> {
-  const huella = `${ruta}\n${JSON.stringify(cuerpo)}`;
+  // La sesión es parte del pedido: nadie hereda la clave de otro, ni la respuesta tardía de otro le borra la suya.
+  const huella = `${contarSesiones()}\n${ruta}\n${JSON.stringify(cuerpo)}`;
   const clave = claveDe(huella);
   try {
     const resultado = await solicitar<T>(ruta, { metodo: "POST", cuerpo, cabeceras: { "Idempotency-Key": clave } });

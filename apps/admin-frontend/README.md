@@ -71,6 +71,12 @@ hace `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`) y nunca ve 
 del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `GET /auth/sesion` (en memoria): `user_id`, `aal` y
 `factor_mfa_id`, el factor TOTP verificado de la cuenta (o `null`). Si el access token venció se renueva con
 `POST /auth/refrescar` y se reintenta una vez.
+Que la sesión venza limpia lo mismo que cerrarla. Un pedido que salió antes de salir, de perder la sesión o de ingresar
+(`contarSesiones`, `src/api/cliente.ts`) no se renueva, no se reenvía ni se repite, y su respuesta se descarta.
+Mientras se ingresa o se sale ningún 401 lanza un refresco. Tras renovar, y antes de reenviar, se pregunta de quién es la
+sesión: si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva.
+Un 429 (`demasiados_pedidos`) no cierra la sesión: al cargarla se avisa y se deja reintentar; con el panel abierto, la
+pantalla muestra el aviso.
 
 ## Flujo de autenticación (ARCHITECTURE.md §3.6)
 

@@ -250,6 +250,15 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   `src/auth/invitacionPendiente.ts`) y la vista de la agenda, Día o Semana (`localStorage`,
   `src/paginas/turnos/preferenciasLocales.ts`). Cerrar sesión borra las dos primeras; la vista es una preferencia del
   dispositivo, sin datos de la cuenta ni del negocio.
+- Que la sesión venza limpia lo mismo que cerrar sesión (negocio, claves de idempotencia, MFA e invitación). La
+  excepción es la invitación anotada sin haber ingresado: no se sabe de quién es y se conserva, para retomarla en el
+  primer ingreso o después de recuperar la contraseña. La que ya pasó por una sesión queda marcada y se borra al vencer.
+- Un pedido que salió antes de salir, de perder la sesión o de ingresar (`contarSesiones`, `src/api/cliente.ts`) no se
+  renueva, no se reenvía ni se repite, y su respuesta se descarta. Ingresar y salir esperan al refresco en curso (también
+  al que se pide al aceptar una invitación) y, mientras duran, ningún 401 lanza otro.
+- Las cookies son del navegador: tras renovar, y antes de reenviar, se pregunta a `GET /auth/sesion` de quién es la
+  sesión. Si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva sin nada de
+  la anterior.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.

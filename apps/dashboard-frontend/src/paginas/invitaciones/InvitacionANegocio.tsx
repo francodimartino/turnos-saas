@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { aceptarInvitacionPendiente, refrescarSesion } from "../../api/auth";
-import { ErrorApi } from "../../api/cliente";
+import { cambiandoseDeSesion, contarSesiones, ErrorApi } from "../../api/cliente";
 import { esIdDeInvitacion, olvidarInvitacion, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { useSesion } from "../../auth/SesionContext";
 import { Entrada } from "../../compartido/Entrada";
@@ -25,6 +25,14 @@ export function InvitacionANegocio() {
   const retomada = useRef(false);
   /** Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. */
   const aceptada = useRef<string | null>(null);
+  /** Una respuesta que llega con la pantalla ya cerrada no anota la invitación ni lleva a otro lado. */
+  const abierta = useRef(true);
+  useEffect(() => {
+    abierta.current = true;
+    return () => {
+      abierta.current = false;
+    };
+  }, []);
 
   const irAIngresar = useCallback(
     (id: string) => {
@@ -38,14 +46,27 @@ export function InvitacionANegocio() {
     if (!esIdDeInvitacion(invitacionId)) return;
     setError(null);
     setEnviando(true);
+    const sesion = contarSesiones();
     try {
       const tenant_id = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId)).tenant_id;
       aceptada.current = tenant_id;
       olvidarInvitacion();
       await refrescarSesion();
+      // Con una salida o un ingreso en el medio no se sigue: lo que falta era de quien la aceptó.
+      if (contarSesiones() !== sesion || cambiandoseDeSesion()) {
+        aceptada.current = null;
+        setEnviando(false);
+        return;
+      }
       const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));
       if (resultado !== "ok") navegar(resultado);
     } catch (e) {
+      if (!abierta.current) return;
+      if (e instanceof ErrorApi && e.codigo === "sesion_cambiada") {
+        aceptada.current = null;
+        setEnviando(false);
+        return;
+      }
       // Sin sesión, o con una que todavía no pasó el segundo factor: el login resuelve las dos cosas.
       if (e instanceof ErrorApi && (e.estado === 401 || e.codigo === "mfa_requerida")) {
         irAIngresar(invitacionId);
