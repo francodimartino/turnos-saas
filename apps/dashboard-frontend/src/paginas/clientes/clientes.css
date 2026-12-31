@@ -405,3 +405,27 @@
   color: var(--ui-error);
   font-weight: 700;
 }
+
+/* Teléfono que la persona escribió sola: punteado, como todo lo pendiente. */
+.clientes-sin-comprobar {
+  display: inline-block;
+  padding: 0 var(--ui-e2);
+  border: 2px dashed var(--ui-tinta);
+  border-radius: var(--ui-radio-pastilla);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.clientes-numero-grande {
+  margin: 0 0 var(--ui-e3);
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.clientes-repetido {
+  padding: var(--ui-e3);
+  border-radius: var(--ui-radio-grande);
+  background: var(--ui-alerta-fondo);
+  overflow-wrap: anywhere;
+}

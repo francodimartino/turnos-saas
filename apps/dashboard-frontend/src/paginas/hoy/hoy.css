@@ -211,13 +211,25 @@
   height: 13.375rem;
 }
 
+/* Fijo abajo para no empujar el contenido; la página suma ese alto para que nada quede tapado. */
+.hoy:has(.hoy-franja) {
+  padding-bottom: 9rem;
+}
+
 .hoy .hoy-franja {
+  position: fixed;
+  right: var(--ui-e3);
+  bottom: calc(var(--ui-e3) + env(safe-area-inset-bottom));
+  left: var(--ui-e3);
+  z-index: 5;
+  max-width: 34rem;
+  margin-inline: auto;
+  border: 2px solid var(--tinta);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-e3);
-  margin-bottom: var(--ui-e4);
   padding: var(--ui-e3) var(--ui-e4);
   border-radius: var(--ui-radio);
   background: var(--durazno);
@@ -250,4 +262,14 @@
   .hoy-horas {
     gap: 2px;
   }
+}
+
+/* La compensación del desplazamiento la hace la pantalla (no todos los navegadores la traen). */
+.hoy {
+  overflow-anchor: none;
+}
+
+.hoy .hoy-tareas .ui-boton[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
 }

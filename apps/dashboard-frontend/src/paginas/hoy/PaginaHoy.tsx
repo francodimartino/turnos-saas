@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { useSesion } from "../../auth/SesionContext";
 import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
@@ -26,14 +26,33 @@ export function PaginaHoy() {
 function Hoy() {
   const puedeVer = usePermiso("view_bookings");
   const puedeActuar = usePermiso("approve_bookings");
-  const { datos, error, cargando, recargar } = useResumen(puedeVer);
   const [hoja, setHoja] = useState<"revisar" | TareaConMensajes | null>(null);
   const seccion = useRef<HTMLElement>(null);
   const tuvoElFoco = useRef(false);
 
+  // Lo que se está mirando y a qué altura estaba, justo antes de aplicar datos que llegaron solos.
+  const ancla = useRef<{ elemento: Element; alto: number } | null>(null);
+  const anclar = useCallback(() => {
+    const caja = seccion.current;
+    if (caja === null) return;
+    const conFoco = document.activeElement !== caja && caja.contains(document.activeElement) ? document.activeElement : null;
+    const elemento = conFoco ?? [...caja.querySelectorAll("[data-ancla], article")].find((x) => x.getBoundingClientRect().top >= 0);
+    ancla.current = elemento ? { elemento, alto: elemento.getBoundingClientRect().top } : null;
+  }, []);
+  const { datos, error, cargando, recargar } = useResumen(puedeVer, { pausado: hoja !== null, alAplicar: anclar });
+
+  // Si algo creció arriba de lo que se está mirando, se compensa el desplazamiento.
+  useLayoutEffect(() => {
+    const marca = ancla.current;
+    ancla.current = null;
+    if (marca === null || !marca.elemento.isConnected) return;
+    const corrido = marca.elemento.getBoundingClientRect().top - marca.alto;
+    if (corrido !== 0) window.scrollBy(0, corrido);
+  }, [datos]);
+
   // Si lo que tenía el foco desapareció con una recarga, el foco queda en la pantalla y no en la página.
   useEffect(() => {
-    if (tuvoElFoco.current && hoja === null && document.activeElement === document.body) seccion.current?.focus();
+    if (tuvoElFoco.current && hoja === null && document.activeElement === document.body) seccion.current?.focus({ preventScroll: true });
   }, [datos, error, hoja]);
 
   const prohibido = !puedeVer || (error instanceof ErrorApi && error.estado === 403);
@@ -75,7 +94,7 @@ function Hoy() {
               <Reintentar cargando={cargando} alReintentar={recargar} />
             </div>
           )}
-          <p className="hoy-fecha">
+          <p className="hoy-fecha" data-ancla>
             {tituloDia(datos.dia)} · {horaDe(datos.ahora)}
           </p>
           <h1 className="hoy-titular">

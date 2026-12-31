@@ -288,6 +288,7 @@ export function Agenda(props: Props) {
       alCambiar={alCambiar}
       alActuar={alActuar}
       alHacer={alHacer}
+      mensajeAbierto={envio !== null}
     />
   ) : (
     talonDeHueco

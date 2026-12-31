@@ -30,7 +30,8 @@ export function TalonDeTarea({ tarea, textos, puedeActuar, sinConexion, alActuar
             Enviado
           </Boton>
         ) : (
-          <Boton aria-describedby={id} disabled={sinConexion} onClick={alActuar}>
+          // Sin `disabled`: el aviso de sin conexión llega solo y no puede sacarle el foco a nadie.
+          <Boton aria-describedby={id} aria-disabled={sinConexion || undefined} onClick={sinConexion ? undefined : alActuar}>
             {textos.boton}
           </Boton>
         ))

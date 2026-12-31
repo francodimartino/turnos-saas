@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { detalleTurno } from "../../api/agenda";
 import type { Turno } from "../../api/turnos";
 import { Boton } from "../../compartido/ui/Boton";
 import { Sello } from "../../compartido/ui/Sello";
@@ -7,6 +8,7 @@ import { AccionesTurno, type Accion } from "../../compartido/turnos/AccionesTurn
 import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "../../compartido/turnos/fechas";
 import { nombreCompleto, pedidoVencido, pideCambio } from "../../compartido/turnos/personas";
+import { AnularEnlace, type EstadoDeEnlace } from "./AnularEnlace";
 import { NotasDeTurno } from "./NotasDeTurno";
 
 interface Props {
@@ -21,12 +23,33 @@ interface Props {
   recordatorioEnviado: boolean;
   alRecordar: () => void;
   alFallarNotas: (mensaje: string) => void;
+  /** Hay un mensaje de WhatsApp preparándose: emite un enlace, así que al cerrarlo se vuelve a mirar. */
+  mensajeAbierto: boolean;
 }
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
-export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas }: Props) {
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto }: Props) {
   // Mientras no se elige qué nota queda, las acciones del turno no se ven (siguen montadas: no pierden lo suyo).
   const [notaEnChoque, setNotaEnChoque] = useState(false);
+  const [enlace, setEnlace] = useState<EstadoDeEnlace>("no");
+  const huboMensaje = useRef(false);
+  useEffect(() => {
+    if (mensajeAbierto) {
+      huboMensaje.current = true;
+      return;
+    }
+    if (!huboMensaje.current) return;
+    huboMensaje.current = false;
+    let vigente = true;
+    detalleTurno(turno.id).then(
+      (d) => vigente && setEnlace(d.enlace_en_uso ? "en_uso" : "no"),
+      // Sin respuesta queda como estaba: al volver a abrir el turno se sabe.
+      () => undefined,
+    );
+    return () => {
+      vigente = false;
+    };
+  }, [mensajeAbierto, turno.id]);
   const cambio = pideCambio(turno);
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
@@ -66,7 +89,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
     </div>
   );
 
-  return (
+  const talon = (
     <Talon pie={pie} className="turno-talon">
       {turno.status === "completed" && <Sello texto="HECHO" />}
       {!cambio && (
@@ -118,9 +141,19 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           nombre={nombreCompleto(turno)}
           alFallarAfuera={alFallarNotas}
           alChocar={setNotaEnChoque}
+          alSaberDelEnlace={(enUso) => setEnlace(enUso ? "en_uso" : "no")}
           {...(alActuar ? { alEditar: alActuar } : {})}
         />
       )}
     </Talon>
+  );
+  // Debajo del talón, fuera de sus acciones.
+  return (
+    <>
+      {talon}
+      {conAcciones && Date.parse(turno.start_at) > ahora && (
+        <AnularEnlace key={turno.id} turnoId={turno.id} nombre={nombreCompleto(turno)} estado={enlace} alCambiar={setEnlace} />
+      )}
+    </>
   );
 }
