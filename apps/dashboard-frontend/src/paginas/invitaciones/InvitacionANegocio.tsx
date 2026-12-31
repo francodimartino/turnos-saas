@@ -53,12 +53,17 @@ export function InvitacionANegocio() {
       olvidarInvitacion();
       await refrescarSesion();
       // Con una salida o un ingreso en el medio no se sigue: lo que falta era de quien la aceptó.
-      if (contarSesiones() !== sesion || cambiandoseDeSesion()) return;
+      if (contarSesiones() !== sesion || cambiandoseDeSesion()) {
+        aceptada.current = null;
+        setEnviando(false);
+        return;
+      }
       const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));
       if (resultado !== "ok") navegar(resultado);
     } catch (e) {
       if (!abierta.current) return;
       if (e instanceof ErrorApi && e.codigo === "sesion_cambiada") {
+        aceptada.current = null;
         setEnviando(false);
         return;
       }

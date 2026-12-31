@@ -54,7 +54,8 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
   const [abierto, setAbierto] = useState(false);
   const pedido = useRef<Pedido | null>(null);
   const { estado } = useSesion();
-  const sesionPerdida = estado.estado === "anonima" || estado.estado === "sin_acceso";
+  // También al recargarse por el ingreso de otra persona: el pedido abierto era de la anterior.
+  const sesionPerdida = estado.estado !== "activa";
   const sesionPerdidaRef = useRef(sesionPerdida);
 
   const pedirCodigo = useCallback((): Promise<void> => {

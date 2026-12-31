@@ -158,11 +158,11 @@ function renovarSesion(): Promise<boolean> {
     let ok = false;
     try {
       const r = await fetch(`${URL_API}/auth/refrescar`, { method: "POST", credentials: "include" });
-      // La sesión cambió mientras se renovaba: el resultado no dice nada de la de ahora.
       if (r.ok) ok = true;
     } catch {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
     }
+    // La sesión cambió mientras se renovaba: el resultado no dice nada de la de ahora.
     if (sesion !== sesiones) return false;
     if (ok) return sigueLaMismaPersona(sesion);
     sesionPerdida = true;

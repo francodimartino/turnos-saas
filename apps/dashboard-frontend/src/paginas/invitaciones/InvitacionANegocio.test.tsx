@@ -257,5 +257,11 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     await act(() => salida);
 
     expect(backend.cuantas(ENTRAR)).toBe(0);
+    // El botón queda libre y, al volver a tocarlo, se acepta de nuevo: no se guarda la de antes.
+    const boton = screen.getByRole("button", { name: "Aceptar invitación" });
+    expect(boton).toBeEnabled();
+    const antes = backend.cuantas(ACEPTAR);
+    await userEvent.setup().click(boton);
+    await waitFor(() => expect(backend.cuantas(ACEPTAR)).toBe(antes + 1));
   });
 });

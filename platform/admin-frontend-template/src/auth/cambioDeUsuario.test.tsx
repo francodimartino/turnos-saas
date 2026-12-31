@@ -57,12 +57,13 @@ async function ingresaOtro() {
 }
 
 function Sonda({ accion }: { accion?: () => Promise<unknown> }) {
-  const { estado, pasoMfa, definirPasoMfa, recargar, salir } = useSesion();
+  const { estado, pasoMfa, definirPasoMfa, factorMfaId, recargar, salir } = useSesion();
   const reautenticar = useReautenticar();
   return (
     <div>
       <p data-testid="estado">{estado.estado}</p>
       <p data-testid="paso">{pasoMfa?.paso ?? "ninguno"}</p>
+      <p data-testid="factor">{factorMfaId ?? "ninguno"}</p>
       <button onClick={() => definirPasoMfa({ paso: "enrolar" })}>enrolar</button>
       <button onClick={() => void recargar()}>recargar</button>
       <button onClick={() => void salir()}>salir</button>
@@ -92,6 +93,16 @@ async function montar(accion?: () => Promise<unknown>) {
 }
 
 describe("cambio de usuario en el panel de administración", () => {
+  it("la sesión vencida olvida también el factor de verificación", async () => {
+    backend();
+    await montar();
+    expect(screen.getByTestId("factor")).toHaveTextContent("factor-1");
+    await act(async () => {
+      await solicitar("/vencida").catch(() => undefined);
+    });
+    expect(screen.getByTestId("factor")).toHaveTextContent("ninguno");
+  });
+
   it("la sesión vencida limpia también el paso de segundo factor, como Salir", async () => {
     backend();
     await montar();
@@ -255,6 +266,25 @@ describe("otra persona ingresó en otra pestaña", () => {
     await obtenerSesion();
     await solicitar("/critica", { metodo: "POST" });
     expect(api.cuantas("POST /critica")).toBe(2);
+  });
+
+  it("el diálogo de código de la anterior se cierra y su acción se cancela", async () => {
+    // La recarga queda en el aire: la pantalla está «cargando», sin pasar por «anonima».
+    let cargas = 0;
+    backend({
+      "POST /auth/refrescar": () => ({}),
+      "GET /auth/sesion": () => (++cargas === 1 ? de("u-1") : cargas === 2 ? de("u-2") : new Promise(() => undefined)),
+      "GET /otra": () => SIN_SESION,
+    });
+    await montar(() => Promise.reject(new ErrorApi(403, "reautenticacion_requerida", "Hace falta un código")));
+    await userEvent.setup().click(screen.getByRole("button", { name: "accion" }));
+    await screen.findByRole("dialog");
+    await act(async () => {
+      await solicitar("/otra").catch(() => undefined);
+    });
+
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("la pantalla pasa a la sesión nueva sin el paso de la anterior", async () => {
