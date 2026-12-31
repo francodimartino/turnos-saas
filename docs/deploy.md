@@ -837,7 +837,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Backup externo**
 
 - [ ] El workflow "Backup externo" está hoy **deshabilitado**. Environment `backup` creado (solo `main`), rol `backup_dump` creado, secrets `BACKUP_*` cargados en el environment, workflow habilitado
-  (`gh workflow enable "Backup externo"`), regla de ciclo de vida de 30 días activa en el bucket de R2 y una corrida
+  (`gh workflow enable "Backup externo"`), reglas de bloqueo ("Bucket lock") y de ciclo de vida de 30 días activas en el bucket de R2 y una corrida
   manual en verde con su objeto cifrado en el bucket (ver "Backup externo"). Restauración de prueba hecha. Todo esto
   **antes de abrir a clientes**.
 
@@ -952,7 +952,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
 16. **Backup externo (antes de abrir a clientes).** El workflow "Backup externo" está deshabilitado hasta este paso. Hacer el
-    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), crear el environment `backup` y el rol `backup_dump`, cargar los secrets `BACKUP_*`
+    alta de la sección "Backup externo" (bucket de R2, claves de age, reglas de bloqueo y de ciclo de vida de 30 días), crear el environment `backup` y el rol `backup_dump`, cargar los secrets `BACKUP_*`
     en el environment con `gh secret set --env backup`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
     externo > Run workflow) y comprobar que termina en verde y que hay un objeto cifrado en el bucket. No se abre a
     clientes sin esta copia comprobada.

@@ -1114,3 +1114,17 @@ def test_ningun_documento_manda_restaurar_datos_reales_en_una_maquina_local():
         texto = (RAIZ / ruta).read_text(encoding="utf-8")
         for viejo in ("restaurado en una máquina de trabajo", "y el volcado sin cifrar.", "o una local"):
             assert viejo not in texto, f"{ruta}: {viejo}"
+
+
+def test_ningun_documento_contradice_el_bloqueo_de_borrado_de_los_backups():
+    restaurar = (RAIZ / "docs/restaurar-backup.md").read_text(encoding="utf-8")
+    fila = next(x for x in restaurar.splitlines() if x.startswith("| Backup externo (R2)"))
+    assert "No se puede borrar un objeto antes de que venza el bloqueo" in fila
+    for nombre in ("inventario-activos.md", "modelo-amenazas.md", "claves.md", "mapa-datos.md"):
+        texto = _leer(nombre)
+        for viejo in ("Control pendiente: bucket lock", "puede escribir y borrar en él", "se puede borrar un objeto"):
+            assert viejo not in texto, f"{nombre}: {viejo}"
+    deploy = (RAIZ / "docs/deploy.md").read_text(encoding="utf-8")
+    checklist = deploy.split("**Backup externo**", 1)[1].split("## Primer deploy", 1)[0]
+    paso = deploy.split("16. **Backup externo", 1)[1].split("\n## ", 1)[0]
+    assert "Bucket lock" in checklist and "bloqueo" in paso

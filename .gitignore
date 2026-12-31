@@ -23,6 +23,8 @@ dist-ssr/
 *.key
 # Backup externo: la clave privada de age y los dumps (cifrados o no) nunca entran al repo
 clave-backup*
+rclone.conf
+.aws/
 *.dump
 *.dump.*
 

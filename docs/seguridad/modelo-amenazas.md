@@ -114,12 +114,12 @@ Se protege: una copia de toda la base salvo el Vault. Incluye el esquema `public
 
 | STRIDE | Amenaza | Control |
 |---|---|---|
-| S | Subir un archivo falso al bucket (control previsto) | El token de R2 está limitado a su bucket (pero puede escribir y borrar en él); una restauración se hace con un archivo cuyo origen se conoce |
+| S | Subir un archivo falso al bucket (control previsto) | El token de R2 está limitado a su bucket (puede escribir en él; borrar o sobrescribir antes de 30 días lo impide el bucket lock del alta); una restauración se hace con un archivo cuyo origen se conoce |
 | T | Alterar un backup | El archivo está cifrado; la restauración se prueba contra una base descartable antes de darla por buena |
 | R | No saber qué se borró después del backup | Los borrados quedan en `audit_log` y en los logs; `reaplicar_borrados.py` los vuelve a aplicar tras restaurar |
 | I | Leer el backup (incluido `auth`; control previsto) | Cifrado con age dentro del runner; el volcado nunca toca el disco sin cifrar ni se guarda como artefacto; sin el esquema `vault` (las credenciales de integraciones no salen); bucket privado; la clave privada no está en el repositorio |
 | D | Perder la clave privada o el bucket | La clave privada tiene copia en el gestor y sin conexión; el backup diario de Supabase (7 días) está **previsto**: llega con el plan Pro, que se contrata antes del piloto; hoy el plan es Free y no existe |
-| E | Un token del workflow con permiso de borrar | **Riesgo abierto:** el token se crea como Object Read & Write y en R2 eso permite borrar objetos, así que un token filtrado puede borrar los backups (el aviso de que no hay backup llegaría tarde). Control pendiente: bucket lock o retención en R2; mientras tanto, la clave se guarda solo en el environment `backup` de GitHub, restringido a `main` |
+| E | Un token del workflow con permiso de borrar | El token se crea como Object Read & Write y en R2 eso permite borrar objetos. Control previsto, parte del alta del backup: bucket lock de 30 días (`docs/deploy.md`), que impide borrar o sobrescribir cada copia hasta que vence; sin esa regla, un token filtrado puede borrar los backups. Además la clave se guarda solo en el environment `backup` de GitHub, restringido a `main` |
 | E | Robar `BACKUP_DATABASE_URL` en GitHub (previsto: se carga al completar el alta del backup) | Es una credencial de base que lee todo lo que se vuelca, incluido `auth`; usa el rol propio `backup_dump` (login, `BYPASSRLS` y solo lectura sobre todos los esquemas menos `vault`), nunca `postgres`; aun así lee todo, incluido `auth`. Vive en el environment `backup` de GitHub, restringido a `main`. Se cuida como tal y entra en el orden de revocación del runbook (ver [`claves.md`](claves.md)) |
 
 ## 8. Denuncia pública de un negocio

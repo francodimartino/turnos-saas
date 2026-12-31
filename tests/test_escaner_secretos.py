@@ -290,5 +290,7 @@ def test_gitignore_cubre_la_clave_de_backup_y_los_dumps(tmp_path_factory):
     repo = _repo_base(tmp_path_factory, "ignorados")
     (repo / ".gitignore").write_text((RAIZ / ".gitignore").read_text(encoding="utf-8"), encoding="utf-8")
     nombres = ["clave-backup.txt", "docs/clave-backup-2.txt", "base.dump", "base-20261231.dump.age", "x.dump.gz"]
+    # Dónde pueden quedar las claves de R2 (solo nombres: no se crea ningún archivo).
+    nombres += [".env.backup", "rclone.conf", ".aws/credentials"]
     ignorados = _git(repo, "check-ignore", "--no-index", *nombres).splitlines()
     assert ignorados == nombres
