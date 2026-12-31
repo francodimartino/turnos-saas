@@ -369,11 +369,14 @@ async def test_baja_y_reactivacion_conservan_la_fila_y_cortan_el_acceso(dashboar
 
 
 async def test_owner_invita_y_el_nuevo_staff_queda_con_sus_permisos(dashboard, escenario, db_superuser):
-    app = _app(dashboard, cliente_admin=auth_admin_http(escenario["auth"]["invitado"]))
+    invitado = escenario["auth"]["invitado"]
+    # como en Supabase: la cuenta que devuelve la API tiene el email invitado
+    correo = await db_superuser.fetchval("select email from auth.users where id = $1", invitado)
+    app = _app(dashboard, cliente_admin=auth_admin_http(invitado))
     r = await http(app).post(
         "/staff/invitaciones",
         json={
-            "email": "nuevo@ejemplo.invalid",
+            "email": correo,
             "nombre": "Ana Pérez",
             "permission_keys": ["view_bookings", "manage_schedule"],
         },
@@ -381,20 +384,36 @@ async def test_owner_invita_y_el_nuevo_staff_queda_con_sus_permisos(dashboard, e
     )
     assert r.status_code == 201, r.text
     nuevo = uuid.UUID(r.json()["tenant_user_id"])
-    assert "ejemplo.invalid" not in r.text
+    assert "prueba.invalid" not in r.text
     assert await _estado(db_superuser, nuevo) == (False, True)
     assert await _permisos(db_superuser, nuevo) == ["manage_schedule", "view_bookings"]
     audit = await _auditoria(db_superuser, escenario["a"])
     assert [a[0] for a in audit] == ["staff_invited"]
-    assert "ejemplo.invalid" not in json.dumps(audit, default=str)
+    assert "prueba.invalid" not in json.dumps(audit, default=str)
     # reintentar la misma invitación no duplica ni cambia permisos
     r = await http(app).post(
         "/staff/invitaciones",
-        json={"email": "nuevo@ejemplo.invalid", "nombre": "Ana Pérez", "permission_keys": []},
+        json={"email": correo, "nombre": "Ana Pérez", "permission_keys": []},
         headers=_h(escenario, "owner"),
     )
     assert r.status_code == 200 and r.json()["creado"] is False
     assert await _permisos(db_superuser, nuevo) == ["manage_schedule", "view_bookings"]
+
+    # La API resuelve un email que el negocio no conoce a una cuenta que ya está en el equipo: se ve como alguien nuevo
+    otro = f"otro-{invitado.hex[:12]}@prueba.invalid"
+    cuerpo = {"email": otro, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 201 and r.json()["creado"] is True, r.text
+    sin_cuenta = uuid.UUID(r.json()["tenant_user_id"])
+    fila = await db_superuser.fetchrow(
+        "select auth_user_id, aceptada_at, pending_invite_email from public.tenant_users where id = $1", sin_cuenta
+    )
+    assert (fila["auth_user_id"], fila["aceptada_at"], fila["pending_invite_email"]) == (None, None, otro)
+    lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    persona = {f["id"]: f for f in lista.json()["staff"]}[str(sin_cuenta)]
+    assert (persona["email"], persona["invitacion_pendiente"], persona["es_yo"]) == (otro, True, False)
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 200 and r.json() == {"tenant_user_id": str(sin_cuenta), "creado": False}
 
 
 async def test_invitar_con_la_api_de_auth_caida_no_deja_filas(dashboard, escenario, db_superuser):

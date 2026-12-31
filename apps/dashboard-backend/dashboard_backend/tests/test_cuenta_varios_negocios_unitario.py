@@ -336,3 +336,12 @@ async def test_elegir_contrasena_con_el_enlace_deja_entrar_si_quedan_invitacione
         app, "POST", "/auth/invitacion/aceptar", json={"token_hash": "x", "password": CLAVE_USUARIO}, headers=ORIGEN_H
     )
     assert r.status_code == estado, r.text
+
+
+async def test_las_invitaciones_son_de_la_cuenta_del_token_aunque_el_pedido_diga_otra():
+    app, _, pool = _app()
+    ruta = f"/auth/invitaciones?user_id={AJENO}&auth_user_id={AJENO}"
+    r = await _pedir(app, "GET", ruta, headers={**_bearer(_acceso()), "X-User-Id": str(AJENO)})
+    assert r.status_code == 200
+    actores = [a for s, a in pool.conn.ejecutado if "app.current_actor_id" in s]
+    assert actores and all(str(USUARIO) in map(str, a) and str(AJENO) not in map(str, a) for a in actores)

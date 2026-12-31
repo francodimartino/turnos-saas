@@ -1,9 +1,10 @@
 -- dashboard_service actualiza de tenant_users solo is_owner e is_active (alta y baja de personas del equipo). No puede
--- reescribir auth_user_id (atarse como dueño de su negocio), ni id, tenant_id ni created_at. INSERT y SELECT no cambian.
+-- reescribir auth_user_id (atarse como dueño de su negocio), ni id, tenant_id ni created_at. De pending_invite_email solo
+-- tiene INSERT, para la invitación sin cuenta (§2.9): en su negocio, pendiente y sin rol de owner; ni la lee ni la cambia.
 -- Cubre: lista exacta de columnas, prueba negativa por columna, operaciones normales, `select ... for update`,
 -- aislamiento entre dos negocios con el rol real y que el resto de los roles queda como estaba.
 begin;
-select plan(17);
+select plan(22);
 
 do $$
 begin
@@ -55,11 +56,11 @@ select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.tenant_users'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('dashboard_service', attrelid, attnum, 'INSERT')),
-  'aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,tenant_id',
+  'aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,pending_invite_email,tenant_id',
   'dashboard_service conserva el INSERT de tenant_users');
 select ok(not has_column_privilege('dashboard_service', 'public.tenant_users', 'pending_invite_email', 'SELECT')
           and not has_column_privilege('dashboard_service', 'public.tenant_users', 'pending_invite_email', 'UPDATE'),
-  'dashboard_service sigue sin ver ni escribir pending_invite_email');
+  'dashboard_service no lee ni actualiza pending_invite_email');
 
 -- Prueba negativa por columna
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a1',
@@ -104,6 +105,28 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a
   $$with u as (update public.tenant_users set is_active = false
      where id = '00000000-0000-0000-0000-0000000107d3' returning 1) select count(*)::text from u$$),
   '0', 'dashboard_service no actualiza personas de otro negocio');
+
+-- La invitación sin cuenta: solo pendiente, sin rol de owner y en su negocio
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a1',
+  $$insert into public.tenant_users (tenant_id, pending_invite_email)
+     values ('00000000-0000-0000-0000-0000000107a1', 'sin-cuenta-107@ejemplo.invalid') returning 'ok'$$),
+  'ok', 'dashboard_service guarda una invitación sin cuenta en su negocio');
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a1',
+  $$insert into public.tenant_users (tenant_id, pending_invite_email)
+     values ('00000000-0000-0000-0000-0000000107b1', 'otro-107@ejemplo.invalid') returning 'ok'$$),
+  'err 42501', 'dashboard_service no la escribe en otro negocio');
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a1',
+  $$update public.tenant_users set pending_invite_email = 'cambiado-107@ejemplo.invalid'
+     where id = '00000000-0000-0000-0000-0000000107d2' returning 'ok'$$),
+  'err 42501', 'dashboard_service no la actualiza');
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a1',
+  $$insert into public.tenant_users (tenant_id, is_owner, pending_invite_email)
+     values ('00000000-0000-0000-0000-0000000107a1', true, 'owner-107@ejemplo.invalid') returning 'ok'$$),
+  'err 42501', 'una invitación sin cuenta no nace owner');
+select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-0000000107a1',
+  $$insert into public.tenant_users (tenant_id, aceptada_at, pending_invite_email)
+     values ('00000000-0000-0000-0000-0000000107a1', now(), 'aceptada-107@ejemplo.invalid') returning 'ok'$$),
+  'err 42501', 'ni aceptada: no puede quedar como destinataria de avisos');
 
 -- Los demás roles quedan como estaban
 select ok(has_column_privilege('platform_admin', 'public.tenant_users', 'auth_user_id', 'UPDATE'),
