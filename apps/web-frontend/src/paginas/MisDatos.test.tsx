@@ -88,7 +88,7 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     const b = backend({ [VER]: [datos()] });
     abrir();
     expect(await screen.findByRole("heading", { level: 2, name: "Mis datos" })).toBeInTheDocument();
-    const lista = await screen.findByRole("list", { name: "Tus datos" });
+    const politica = await screen.findByText(/^Aceptaste la/);
     expect(campo("Nombre")).toHaveValue("Ana Gómez");
     expect(campo("WhatsApp")).toHaveValue("+5493415551234");
     expect(campo("Email")).toHaveValue(EMAIL);
@@ -98,13 +98,15 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("WhatsApp");
     expect(items[0]).toHaveTextContent("+5493415551234");
-    expect(items[0]).toHaveTextContent("verificado");
+    expect(items[0]).toHaveTextContent("Verificado");
     expect(items[1]).toHaveTextContent("Telegram");
     expect(items[1]).toHaveTextContent("98765");
-    expect(items[1]).toHaveTextContent("sin verificar");
-    expect(lista).toHaveTextContent("Política de privacidad aceptada");
-    expect(lista).toHaveTextContent("versión 2026-03");
-    expect(lista).toHaveTextContent("martes 3 de noviembre, 11:30 hs");
+    expect(items[1]).toHaveTextContent("Sin verificar");
+    expect(politica).toHaveTextContent("Aceptaste la política de privacidad (versión 2026-03) el 3 de noviembre de 2026 a las 11:30.");
+    expect(within(politica).getByRole("link", { name: "política de privacidad" })).toHaveAttribute("href", "/privacidad");
+    // Orden: formulario, canales, política, borrar y la vuelta al negocio.
+    const enOrden = [screen.getByRole("button", { name: "Guardar" }), canales, politica, screen.getByRole("button", { name: "Borrar mis datos" }), screen.getByRole("link", { name: "Volver a la página del negocio" })];
+    enOrden.slice(1).forEach((siguiente, i) => expect(enOrden[i]!.compareDocumentPosition(siguiente) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
     expect(b.llamadas.find((l) => l.clave === VER)?.credentials).toBe("include");
     expect(b.llamadas.find((l) => l.clave === VER)?.headers.has("Authorization")).toBe(false);
     await waitFor(() => expect(document.title).toBe("Mis datos — Barbería del Centro"));
@@ -116,7 +118,7 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     try {
       backend({ [VER]: [datos()] });
       abrir();
-      expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("martes 3 de noviembre, 11:30 hs");
+      expect(await screen.findByText(/^Aceptaste la/)).toHaveTextContent("el 3 de noviembre de 2026 a las 11:30.");
     } finally {
       if (original === undefined) delete process.env["TZ"];
       else process.env["TZ"] = original;
@@ -126,10 +128,9 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
   it("lo que la ficha no tiene se dice sin inventar nada: sin email, sin canales y sin política", async () => {
     backend({ [VER]: [datos({ email: null, nombre: null, canales: [], politica: null })] });
     abrir();
-    const lista = await screen.findByRole("list", { name: "Tus datos" });
+    expect(await screen.findByText("No hay una política aceptada.")).toBeInTheDocument();
     expect(campo("Nombre")).toHaveValue("");
     expect(campo("Email")).toHaveValue("");
-    expect(lista).toHaveTextContent("Política de privacidad aceptadaNo hay una política aceptada");
     expect(screen.getByText("No tenés canales de contacto cargados.")).toBeInTheDocument();
   });
 
@@ -148,7 +149,7 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("El servicio no está disponible en este momento. Probá de nuevo en 5 segundos.");
     expect(screen.getByRole("heading", { level: 3, name: "Algo se trabó." })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Canales de contacto" })).toBeInTheDocument();
   });
 
   it("un nombre reservado como dirección no se trata como negocio", async () => {
@@ -161,7 +162,7 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
   it("ofrece volver a mis turnos y a la página del negocio", async () => {
     backend({ [VER]: [datos()] });
     abrir();
-    await screen.findByRole("list", { name: "Tus datos" });
+    await screen.findByRole("list", { name: "Canales de contacto" });
     expect(screen.getByRole("link", { name: "Mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
     expect(screen.getByRole("link", { name: "Volver a la página del negocio" })).toHaveAttribute("href", `/${SLUG}`);
   });
@@ -182,9 +183,9 @@ describe("/<slug>/mis-datos: hace falta un código reciente", () => {
     });
     abrir();
     expect(await screen.findByText(/confirmes de nuevo tu email/)).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Tus datos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Canales de contacto" })).not.toBeInTheDocument();
     await pedirYEscribirCodigo();
-    await screen.findByRole("list", { name: "Tus datos" });
+    await screen.findByRole("list", { name: "Canales de contacto" });
     expect(campo("Nombre")).toHaveValue("Ana Gómez");
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: EMAIL, turnstile_token: null }]);
     expect(cuerpos(b, REAUTENTICAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
@@ -247,7 +248,7 @@ describe("/<slug>/mis-datos: sin sesión", () => {
     abrir();
     expect(await screen.findByText(/Para ver, cambiar o borrar tus datos, ingresá con el email con el que reservaste/)).toBeInTheDocument();
     await pedirYEscribirCodigo();
-    await screen.findByRole("list", { name: "Tus datos" });
+    await screen.findByRole("list", { name: "Canales de contacto" });
     expect(campo("Nombre")).toHaveValue("Ana Gómez");
     expect(cuerpos(b, INICIAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
     expect(b.cuantas(REAUTENTICAR)).toBe(0);
@@ -255,7 +256,7 @@ describe("/<slug>/mis-datos: sin sesión", () => {
 });
 
 async function abrirConfirmacion() {
-  await screen.findByRole("list", { name: "Tus datos" });
+  await screen.findByRole("list", { name: "Canales de contacto" });
   await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
   return screen.findByRole("dialog", { name: "¿Borrar tus datos?" });
 }
@@ -329,7 +330,7 @@ describe("borrar mis datos", () => {
     expect(await screen.findByText(/Pasaron más de 10 minutos desde que confirmaste tu código/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
     await pedirYEscribirCodigo();
-    expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Canales de contacto" })).toBeInTheDocument();
     expect(cuerpos(b, REAUTENTICAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
     // Nada se borra solo: hay que confirmar otra vez.
     expect(b.cuantas(BORRAR)).toBe(1);
@@ -431,7 +432,7 @@ describe("nada personal queda en el navegador ni en la dirección", () => {
     await screen.findByLabelText("Email");
     sinPersonales();
     await pedirYEscribirCodigo();
-    await screen.findByRole("list", { name: "Tus datos" });
+    await screen.findByRole("list", { name: "Canales de contacto" });
     sinPersonales();
     await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
     await userEvent.click(await screen.findByRole("button", { name: "Sí, borrar mis datos" }));
@@ -450,7 +451,7 @@ describe("nada personal queda en el navegador ni en la dirección", () => {
 async function abrirFormulario(rutas: Rutas = {}) {
   const b = backend({ [VER]: [datos()], ...rutas });
   abrir();
-  await screen.findByRole("list", { name: "Tus datos" });
+  await screen.findByRole("list", { name: "Canales de contacto" });
   return b;
 }
 
@@ -557,7 +558,7 @@ describe("editar el nombre y el WhatsApp", () => {
     await guardar();
     expect(await screen.findByRole("alert")).toHaveTextContent("Pasaron más de 10 minutos desde que confirmaste tu código. Confirmalo de nuevo para guardar tus cambios.");
     await pedirYEscribirCodigo();
-    await screen.findByRole("list", { name: "Tus datos" });
+    await screen.findByRole("list", { name: "Canales de contacto" });
     expect(campo("Nombre")).toHaveValue("Ana María");
     expect(b.cuantas(EDITAR)).toBe(1);
   });
@@ -603,11 +604,17 @@ describe("cambiar el email", () => {
     await userEvent.type(codigo(), "{Enter}");
     expect(document.activeElement).not.toBe(document.body);
     expect(b.cuantas(CAMBIAR_EMAIL)).toBe(1);
+    // En ningún cambio de la pantalla el foco queda en la página, ni por un instante.
+    let cayo = false;
+    const vigia = new MutationObserver(() => (cayo ||= document.activeElement === document.body));
+    vigia.observe(document.body, { childList: true, subtree: true });
     await confirmacion.soltar(ficha({ email: NUEVO }));
     expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
     expect(campo("Email")).toHaveValue(NUEVO);
     expect(cuerpos(b, PEDIR_EMAIL)).toEqual([{ email: NUEVO, turnstile_token: null }]);
     expect(cuerpos(b, CAMBIAR_EMAIL)).toEqual([{ email: NUEVO, codigo: "123456" }]);
+    vigia.disconnect();
+    expect(cayo).toBe(false);
     // El código ya no está: el foco queda en el contenedor del formulario, cuando corre el efecto.
     await waitFor(() => expect(campo("Email").closest("[data-foco-de-respaldo]")).toHaveFocus());
   });
@@ -626,6 +633,7 @@ describe("cambiar el email", () => {
     await hastaElCodigo();
     await userEvent.click(screen.getByRole("button", { name: "Pedir un código nuevo" }));
     expect(campo("Email")).toHaveValue(NUEVO);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it.each([
