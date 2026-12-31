@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { simularTitulos } from "../compartido/ui/medidasSimuladas";
 import type { Esquemas } from "../api/tipos";
 import { VERSION_POLITICA } from "../politica";
 import { acortarTiempoMaximo, asentar, errorDePrueba, instalarBackend, negocioDePrueba, retenida, SIN_RESPUESTA, type RespuestaFalsa } from "../test/falsoBackend";
@@ -163,6 +164,8 @@ describe("/<slug>/hueco: ver", () => {
     for (const texto of ["Hueco libre", "15:00", "jueves", "Corte de pelo con Ana · 30 min"]) expect(talon).toHaveTextContent(texto);
     expect(talon).not.toHaveTextContent("AGENDADO");
     expect(screen.getByText("Es para el primero que lo pida.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Barbería del Centro");
+    expect(screen.getByRole("link", { name: "Mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
     expect(screen.getByText("marta@correo.com")).toBeInTheDocument();
     expect(await boton("Confirmar turno")).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reportar este negocio" })).toBeInTheDocument();
@@ -543,4 +546,12 @@ describe("/<slug>/hueco: medidas con la raíz de 17 px", () => {
     expect(getComputedStyle(enlaceA("Ver mis turnos")).minHeight).toBe("var(--ui-alto)");
     expect(getComputedStyle(enlaceA("Elegir otro horario")).minHeight).toBe("64px");
   });
+});
+
+it("el 'Listo, {nombre}.' del hueco tomado achica la letra si el nombre es largo", async () => {
+  simularTitulos();
+  backend({ [TOMAR]: [TOMADO] });
+  abrir();
+  await tocar("Confirmar turno");
+  expect((await titulo("Listo, Marta.")).style.fontSize).toBe("30px");
 });

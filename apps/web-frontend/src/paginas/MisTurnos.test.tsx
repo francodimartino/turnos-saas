@@ -175,6 +175,7 @@ describe("/<slug>/mis-turnos: con sesión", () => {
       await userEvent.click(botonDeTalon("Color"));
       expect(screen.getByRole("dialog", { name: "Ver talón" })).toContainElement(document.activeElement as HTMLElement);
       const talon = hoja().getByRole("article", { name: "Talón de Color" });
+      expect(hoja().queryByRole("button", { name: "Volver" })).not.toBeInTheDocument();
       expect(talon).toHaveTextContent("K7M4 · Agendado");
       expect(talon).toHaveTextContent("11:00");
       expect(talon).toHaveTextContent("lunes 21 de diciembre");
@@ -499,6 +500,7 @@ describe("cancelar un turno", () => {
       await abrirEnTalon("Color", "Cancelar");
       const dialogo = screen.getByRole("dialog", { name: "¿Cancelar tu turno?" });
       expect(dialogo).toHaveTextContent("Lunes 21 a las 11:00.");
+      expect(hoja().queryByRole("button", { name: "Cerrar" })).not.toBeInTheDocument();
       expect(dialogo).toContainElement(document.activeElement as HTMLElement);
       await cerrar();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

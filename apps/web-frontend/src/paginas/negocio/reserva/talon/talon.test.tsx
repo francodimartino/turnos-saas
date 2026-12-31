@@ -188,6 +188,23 @@ describe("talón y sello del cliente: medidas", () => {
     expect(screen.getByRole("article")).toHaveClass("ui-talon-tarea");
   });
 
+  it("el talón del detalle de la Agenda: radio 24 y muescas de 26; el sello va girado -10°", () => {
+    const hoja = css("../../../../compartido/ui/componentes.css");
+    expect(regla(hoja, ".ui-talon-detalle")).toMatch(/border-radius: var\(--r-talon-detalle\);/);
+    expect(css("../../../../compartido/ui/tokens.css")).toMatch(/--r-talon-detalle: 24px;/);
+    expect(regla(hoja, ".ui-talon-pie")).toMatch(/--ui-muesca: 26px;/);
+    expect(regla(hoja, ".ui-sello")).toMatch(/transform: rotate\(-10deg\);/);
+  });
+
+  it.each([
+    ["../../../../compartido/ui/componentes.css", ".ui-hoja"],
+    ["hoja.css", ".cliente-hoja"],
+  ])("la hoja de %s mide como mucho 88vh y se desplaza por dentro", (ruta, selector) => {
+    const reglas = regla(css(ruta), selector);
+    expect(reglas).toMatch(/max-height: 88vh;/);
+    expect(reglas).toMatch(/overflow-y: auto;/);
+  });
+
   it("con sello el talón baja la hora; sin sello, no", () => {
     const { container, rerender } = render(<Talon hora="10:00" sello={null} />);
     expect(container.querySelector(".cliente-talon-sellado")).toBeNull();

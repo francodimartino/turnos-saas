@@ -347,6 +347,19 @@ describe("/<slug>/turno: confirmar", () => {
 });
 
 describe("/<slug>/turno: cancelar", () => {
+  it.each([
+    ["Cancelar", "¿Cancelar tu turno?", "Volver", "Cerrar"],
+    ["Cambiar", "Cambiar", "Cerrar", "Volver"],
+  ] as const)("la hoja de %s se titula %s y se cierra solo con %s", async (cual, nombre, cierre, otro) => {
+    backend({ [HORARIOS]: [huecos] });
+    abrir();
+    await screen.findByRole("article", { name: "Tu turno" });
+    await abrirHoja(cual);
+    expect(screen.getByRole("dialog", { name: nombre })).toBeInTheDocument();
+    expect(hoja().getByRole("button", { name: cierre })).toBeEnabled();
+    expect(hoja().queryByRole("button", { name: otro })).not.toBeInTheDocument();
+  });
+
   it("pregunta en una hoja que se cierra con Volver, Escape o el velo y devuelve el foco", async () => {
     const b = backend({});
     abrir();
