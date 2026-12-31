@@ -1739,6 +1739,36 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
     expect(claves(b)[3]).toBe(claves(b)[0]);
   });
 
+  it("si al volver no se pueden leer sus datos, la reserva sigue saliendo con lo que escribió", async () => {
+    let sesiones = 0;
+    const b = await anaYVence([reservaOut(), reservaOut()], {
+      // Antes del código no hay sesión; de ahí en más hay, pero la ficha no se puede leer.
+      [SESION]: () => (sesiones++ === 0 ? SIN_SESION : CON_SESION),
+      [MIS_DATOS]: [errorDePrueba(500, "error_interno")],
+    });
+    await reservaHecha();
+    await userEvent.click(screen.getByRole("button", { name: "Hacer otra reserva" }));
+    await reservarLaFrase();
+    await confirmarTurno();
+    await reservaHecha();
+    expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
+  });
+
+  it("tras un corte, volver a la frase sin poder leer sus datos conserva la clave del intento", async () => {
+    let sesiones = 0;
+    const b = await anaYVence([{ status: 500, cuerpo: {} }, reservaOut()], {
+      [SESION]: () => (sesiones++ === 0 ? SIN_SESION : CON_SESION),
+      [MIS_DATOS]: [errorDePrueba(500, "error_interno")],
+    });
+    await screen.findByRole("button", { name: "Reintentar" });
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+    await reservarLaFrase();
+    await confirmarTurno();
+    await reservaHecha();
+    expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
+    expect(claves(b)[1]).toBe(claves(b)[0]);
+  });
+
   it("después de «Hacer otra reserva», con la sesión vencida no se ve lo de la anterior", async () => {
     let sesiones = 0;
     await anaYVence([reservaOut()], {

@@ -7,7 +7,7 @@ import { Campo } from "../../compartido/ui/Campo";
 import { Etiquetado } from "../../compartido/ui/Etiquetado";
 import { usePermiso } from "../../compartido/usePermiso";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
-import { avisoDeResultado } from "./errores";
+import { avisoDeResultado } from "../../compartido/turnos/errores";
 import {
   errorDeCampo,
   LARGO_MAXIMO_EMAIL,

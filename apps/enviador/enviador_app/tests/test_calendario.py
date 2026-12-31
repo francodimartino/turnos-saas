@@ -659,6 +659,37 @@ async def test_si_otra_instancia_guarda_el_mismo_id_determinístico_no_se_retira
 # --- Datos de la persona: anonimización con la creación en curso o con la fila pendiente ----------------------------
 
 
+def _guardar_y_cerrar_entre_las_dos_consultas(m, f, t, evento):
+    """Otra pasada guarda `evento` antes de que esta guarde el suyo, y cierra la fila justo después de que esta comprobó
+    su reclamo: la relectura del turno ya no devuelve nada."""
+
+    async def otra_pasada_guarda():
+        t["evento_id"] = evento
+        m.cambios_al_estado.append(lambda mundo: mundo.filas_cerradas.add(f["id"]))
+
+    m.antes_de_guardar.append(otra_pasada_guarda)
+
+
+async def test_si_la_fila_se_cierra_antes_de_releer_el_turno_no_se_retira_el_evento_valido():
+    f, m, t, g, proc = _escenario()
+    propio = id_evento_de_turno(t["booking_id"])
+    _guardar_y_cerrar_entre_las_dos_consultas(m, f, t, propio)
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada"
+    assert list(g.eventos) == [propio] and t["evento_id"] == propio
+    assert "DELETE" not in g.metodos() and m.sobrantes == []
+
+
+async def test_si_la_fila_se_cierra_antes_de_releer_el_turno_con_otro_id_guardado_se_retira_el_sobrante():
+    f, m, t, g, proc = _escenario()
+    g.eventos["evento-del-bot"] = {}
+    _guardar_y_cerrar_entre_las_dos_consultas(m, f, t, "evento-del-bot")
+    salida = await _procesar(proc, f)
+    assert salida.tipo == "cerrada"
+    assert list(g.eventos) == ["evento-del-bot"] and t["evento_id"] == "evento-del-bot"
+    assert m.sobrantes == []
+
+
 async def test_si_la_persona_borra_sus_datos_mientras_se_crea_el_evento_se_reescribe_anonimizado():
     f, m, t, g, proc = _escenario()
 
