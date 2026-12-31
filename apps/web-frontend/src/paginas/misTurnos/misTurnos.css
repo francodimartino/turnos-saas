@@ -1,126 +1,188 @@
-/* Mis turnos: lista de turnos propios, cambio pendiente, y los paneles de cancelar y mover. */
+/* Mis turnos: talones por venir, lo que no salió y la hoja de cada turno. Medidas en píxeles: la raíz es 17 px. */
 
 .mis-turnos {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
 }
 
-.mis-turnos-cabecera {
+.pagina-negocio .mis-turnos h2 {
+  margin: 0;
+  font-size: 34px;
+  line-height: 1.15;
+}
+
+.pagina-negocio .mis-turnos h3 {
+  margin: 8px 0 0;
+  font-size: 22px;
+}
+
+.mis-turnos p {
+  margin: 0;
+}
+
+.mis-turnos .ui-boton {
+  text-decoration: none;
+}
+
+.mis-turnos-salidas {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 12px;
+  font-size: 16px;
 }
 
-.mis-turnos-cabecera h2 {
-  margin: 0;
+.mis-turnos .mis-turnos-salidas .ui-boton-enlace {
+  min-height: var(--ui-alto);
+  padding: 0;
+  text-decoration: underline;
 }
 
-.mis-turnos .acciones {
-  margin: 0;
+.mis-turnos-salidas a {
+  color: var(--ui-tinta);
 }
 
-.lista-turnos {
+.lista-turnos,
+.lista-anteriores {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.turno article {
-  box-sizing: border-box;
-  padding: 1rem;
-  border: 1px solid var(--ui-linea);
-  border-radius: var(--ui-radio-grande);
-  background: var(--ui-superficie);
+/* La tarjeta es un talón blanco sobre el papel: las muescas toman el papel. */
+.turno {
+  --ui-talon-detras: var(--ui-fondo);
 }
 
-.turno-cabecera {
+.ui-talon.turno {
+  background: var(--blanco);
+}
+
+.pagina-negocio .mis-turnos .turno h3 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.turno-que {
+  color: var(--negocio-acento, var(--violeta));
+  font-family: var(--f-voz);
+  font-style: italic;
+  font-size: 24px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.turno-pie {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  gap: 8px;
+  font-size: 16px;
 }
 
-.turno-cabecera h3 {
+.turno-pie .ui-boton-enlace {
+  min-height: var(--ui-alto);
+  padding: 0;
+}
+
+.ui-talon.turno .ui-talon-pie {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.lista-anteriores {
+  gap: 0;
+  border-radius: var(--r-talon);
+  background: var(--blanco);
+}
+
+.turno-anterior {
+  min-height: 64px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--linea);
+  font-size: 16px;
+}
+
+.turno-anterior:last-child {
+  border-bottom: 0;
+}
+
+.turno-anterior-nota {
+  color: var(--ui-tinta-2);
+  font-size: 14px;
+}
+
+/* La hoja se dibuja fuera de la página. */
+.turno-talon p,
+.panel-turno p,
+.turno-nota,
+.cambio-pendiente p {
   margin: 0;
-  font-size: 1.15rem;
   overflow-wrap: anywhere;
 }
 
-.turno-estado {
-  padding: 0.15rem 0.6rem;
-  border: 2px solid var(--ui-tinta);
-  border-radius: 999px;
-  font-size: 0.9rem;
+.turno-talon {
+  border: 1.5px solid var(--linea);
+}
+
+.turno-talon-rotulo {
+  font-size: 13px;
   font-weight: 700;
 }
 
-.turno-estado-pendiente {
-  border-color: var(--ui-alerta);
-  background: var(--ui-alerta-fondo);
-  color: var(--ui-alerta);
-}
-
-.turno-nota {
-  margin: 0 0 0.75rem;
-}
-
-.turno .resumen-datos {
-  margin-bottom: 0.75rem;
+.turno-talon-hora {
+  font-family: var(--f-titulo);
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .cambio-pendiente {
-  margin: 0 0 0.75rem;
-  padding: 0.75rem 1rem;
+  padding: 12px 16px;
   border: 2px dashed var(--ui-alerta);
-  border-radius: 0.5rem;
+  border-radius: var(--ui-radio);
   background: var(--ui-alerta-fondo);
   color: var(--ui-alerta);
-}
-
-.cambio-pendiente p {
-  margin: 0 0 0.35rem;
-}
-
-.cambio-pendiente p:last-child {
-  margin-bottom: 0;
+  font-size: 15px;
 }
 
 .panel-turno {
   display: grid;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--ui-linea);
-}
-
-.panel-turno h4 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.panel-turno p {
-  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 
 .panel-nota {
   color: var(--ui-tinta-2);
-}
-
-.mis-turnos-vacio p:first-child {
-  margin-top: 0;
+  font-size: 14px;
 }
 
 .mis-turnos-cargando {
   display: grid;
-  gap: 1rem;
+  gap: 16px;
+  animation: mis-turnos-aparecer 0s linear 0.3s backwards;
+}
+
+@keyframes mis-turnos-aparecer {
+  from {
+    opacity: 0;
+  }
 }
 
 .esqueleto-turno {
-  height: 8.5rem;
+  height: 144px;
+}
+
+/* Bloques color línea. */
+.mis-turnos-cargando .esqueleto {
+  background: var(--linea);
 }

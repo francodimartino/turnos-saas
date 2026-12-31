@@ -1,29 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import type { Negocio } from "../api/negocios";
 import { ConsultaDeNegocio } from "../compartido/negocio/ConsultaDeNegocio";
 import { EncabezadoNegocio } from "../compartido/negocio/EncabezadoNegocio";
-import { clases } from "../compartido/ui/clases";
-import { temaNegocio, variablesDeNegocio } from "./negocio/reserva/talon/temaNegocio";
 import { clasificarSlug } from "../slugs/reservados";
 import { vieneDeBorrarLosDatos } from "./avisoDeBorrado";
 import { NoEncontrada } from "./NoEncontrada";
-import { DenunciarNegocio } from "./negocio/reporte/DenunciarNegocio";
+import { paginaDeNegocio } from "./negocio/paginaDeNegocio";
 import { Reserva } from "./negocio/Reserva";
 import "../compartido/negocio/negocio.css";
 
 const rutaDelNegocio = (slug: string) => `/${slug}`;
 const tituloDelNegocio = (negocio: { nombre: string }) => `${negocio.nombre} — Agendemos`;
-
-/** La página de reservas: fondo del color del negocio y "Reportar este negocio" al pie. */
-function paginaDeReserva(negocio: Negocio) {
-  const tema = temaNegocio(negocio.color_principal);
-  return {
-    clase: clases("pagina-reserva", tema.contorno && "con-contorno"),
-    estilo: variablesDeNegocio(tema),
-    pieExtra: <DenunciarNegocio key={negocio.slug} slug={negocio.slug} />,
-  };
-}
 
 /** Ruta `/<slug>`: un nombre reservado o con formato inválido nunca se trata como negocio ni se consulta al backend. */
 export function PaginaNegocio() {
@@ -37,7 +24,7 @@ export function PaginaNegocio() {
   }, [datosBorrados, navegar, ubicacion.pathname]);
   if (clasificarSlug(slug) !== "negocio") return <NoEncontrada />;
   return (
-    <ConsultaDeNegocio slug={slug} rutaDe={rutaDelNegocio} tituloDeLaPagina={tituloDelNegocio} pagina={paginaDeReserva}>
+    <ConsultaDeNegocio slug={slug} rutaDe={rutaDelNegocio} tituloDeLaPagina={tituloDelNegocio} pagina={paginaDeNegocio}>
       {(negocio) => (
         <div className="pagina-negocio">
           <EncabezadoNegocio

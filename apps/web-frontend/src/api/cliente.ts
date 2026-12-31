@@ -33,6 +33,8 @@ export class ErrorApi extends Error {
   readonly campos: readonly string[];
   /** Horas del plazo del negocio (`fuera_de_plazo`). */
   readonly horasPlazo: number | null;
+  /** El contacto del local (`fuera_de_plazo` desde el enlace de un turno). */
+  readonly contacto: string | null;
   /** Cuál de los topes se alcanzó (`demasiados_cambios`: `turno` o `cliente`). */
   readonly motivo: string | null;
   /** Dirección vigente del negocio (`slug_redirigido`). */
@@ -47,7 +49,7 @@ export class ErrorApi extends Error {
     estado: number,
     codigo: string,
     mensaje: string,
-    extra: { campos?: readonly string[]; horasPlazo?: number | null; motivo?: string | null; slugVigente?: string | null; reintentarEnSeg?: number | null; ocupado?: HorarioOcupado | null } = {},
+    extra: { campos?: readonly string[]; horasPlazo?: number | null; contacto?: string | null; motivo?: string | null; slugVigente?: string | null; reintentarEnSeg?: number | null; ocupado?: HorarioOcupado | null } = {},
   ) {
     super(mensaje);
     this.name = "ErrorApi";
@@ -55,6 +57,7 @@ export class ErrorApi extends Error {
     this.codigo = codigo;
     this.campos = extra.campos ?? [];
     this.horasPlazo = extra.horasPlazo ?? null;
+    this.contacto = extra.contacto ?? null;
     this.motivo = extra.motivo ?? null;
     this.slugVigente = extra.slugVigente ?? null;
     this.reintentarEnSeg = extra.reintentarEnSeg ?? null;
@@ -82,7 +85,7 @@ const MENSAJES_DE_RED: Record<CausaDeRed, string> = {
   respuesta_invalida: "El servidor respondió algo que no se entiende",
 };
 
-type Metodo = "GET" | "POST" | "DELETE";
+type Metodo = "GET" | "POST" | "PATCH" | "DELETE";
 
 interface Opciones {
   metodo?: Metodo;
@@ -132,9 +135,10 @@ async function errorDeRespuesta(r: Response, leerJson: LectorJson): Promise<Erro
   const mensaje = typeof detalle["mensaje"] === "string" ? detalle["mensaje"] : "No se pudo completar la operación";
   const campos = Array.isArray(detalle["campos"]) ? detalle["campos"].filter((c): c is string => typeof c === "string") : [];
   const horasPlazo = typeof detalle["horas_plazo"] === "number" ? detalle["horas_plazo"] : null;
+  const contacto = typeof detalle["contacto"] === "string" ? detalle["contacto"] : null;
   const motivo = typeof detalle["motivo"] === "string" ? detalle["motivo"] : null;
   const slugVigente = typeof detalle["slug_vigente"] === "string" ? detalle["slug_vigente"] : null;
-  return new ErrorApi(r.status, codigo, mensaje, { campos, horasPlazo, motivo, slugVigente, reintentarEnSeg, ocupado: horarioOcupado(detalle) });
+  return new ErrorApi(r.status, codigo, mensaje, { campos, horasPlazo, contacto, motivo, slugVigente, reintentarEnSeg, ocupado: horarioOcupado(detalle) });
 }
 
 function direccion(ruta: string, consulta: Opciones["consulta"]): string {
