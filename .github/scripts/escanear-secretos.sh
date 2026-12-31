@@ -39,6 +39,7 @@ PATRONES=(
     "API key de Resend|re_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}"
     "clave privada de age|AGE-SECRET-KEY-1[0-9A-Z]{50,}"
     "secret key de Turnstile|0x4AAAAAAA[A-Za-z0-9_-]{20,}"
+    "credencial de R2 (clave de acceso o secreta)|((AWS|BACKUP|R2)_(SECRET_)?(ACCESS_)?(KEY_ID|SECRET|KEY)|aws_(secret_)?access_key(_id)?)[\"']?[[:space:]]*[=:][[:space:]]*[\"']?[A-Za-z0-9/+]{32,}"
 )
 
 # Valores locales o de ejemplo conocidos que NO son secretos: si TODA coincidencia de un

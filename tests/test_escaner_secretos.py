@@ -262,3 +262,33 @@ def test_bajo_entorno_de_pre_push_no_toca_otro_repo(tmp_path, monkeypatch):
 def test_la_guardia_rechaza_repos_fuera_del_temporal():
     with pytest.raises(AssertionError):
         _guardia(RAIZ)
+
+
+def test_detecta_claves_de_r2_y_de_backup_y_no_las_referencias_a_secrets(tmp_path_factory):
+    repo = _repo_base(tmp_path_factory, "r2")
+    h32, h64 = "0123456789abcdef" * 2, "0123456789abcdef" * 4
+    malos = {
+        "id": "AWS_ACCESS_KEY_ID" + "=" + h32,
+        "secreto": "AWS_SECRET_ACCESS_KEY" + "=" + h64,
+        "backup": "BACKUP_SECRET_ACCESS_KEY" + ': "' + h64 + '"',
+        "credentials": "aws_secret_access_key" + " = " + h64,
+        "r2": "R2_SECRET_ACCESS_KEY" + "='" + h64 + "'",
+        "age": "AGE-SECRET-" + "KEY-1" + "Q" * 58,
+    }
+    buenos = {
+        "referencia": "AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_ACCESS_KEY_ID }}",
+        "nombre": "gh secret set BACKUP_SECRET_ACCESS_KEY --env backup",
+        "vacio": "AWS_SECRET_ACCESS_KEY=",
+    }
+    salida = _escanear_casos(repo, {**malos, **buenos})
+    assert salida.returncode == 1
+    for i in range(len(malos) + len(buenos)):
+        assert (f"en caso_{i}.txt" in salida.stdout) == (i < len(malos)), salida.stdout
+
+
+def test_gitignore_cubre_la_clave_de_backup_y_los_dumps(tmp_path_factory):
+    repo = _repo_base(tmp_path_factory, "ignorados")
+    (repo / ".gitignore").write_text((RAIZ / ".gitignore").read_text(encoding="utf-8"), encoding="utf-8")
+    nombres = ["clave-backup.txt", "docs/clave-backup-2.txt", "base.dump", "base-20261231.dump.age", "x.dump.gz"]
+    ignorados = _git(repo, "check-ignore", "--no-index", *nombres).splitlines()
+    assert ignorados == nombres

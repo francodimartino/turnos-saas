@@ -21,6 +21,10 @@ dist-ssr/
 !.env.example
 *.pem
 *.key
+# Backup externo: la clave privada de age y los dumps (cifrados o no) nunca entran al repo
+clave-backup*
+*.dump
+*.dump.*
 
 # Supabase local
 supabase/.branches/
