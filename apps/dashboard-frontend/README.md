@@ -39,7 +39,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 - Aprobar y enviar requieren `approve_bookings`; sin él los talones solo informan.
 - "Revisar" abre la hoja "Esperan tu OK", la misma de la Agenda (`src/compartido/turnos/`, lo que usan las dos áreas).
   Lo resuelto sale de la lista sin esperar la recarga, y si la red o el servidor fallan al actuar no se afirma que no se
-  hizo: se avisa que no se pudo confirmar y se vuelve a pedir.
+  hizo: se avisa "No sabemos si se guardó." y "Ver cómo quedó" vuelve a pedir.
 - "Avisarles", "Recordarles" y "Escribirle" abren una hoja con las personas y el mensaje de cada una, editable. El
   borrador se pide recién al abrir (`POST /mensajes/borradores/...`). "Abrir WhatsApp" abre el chat en otra pestaña y no
   anota nada; solo "Sí" a "¿Lo enviaste?" registra el envío (`POST /mensajes/envios`, con `Idempotency-Key`). Con todas
@@ -79,7 +79,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   caiga otro día (esto se ve también sin el permiso de aprobar).
 - Si al aprobar el horario pedido ya está ocupado, se dice "Ese horario ya no está libre." y queda solo rechazar. Ante un
   corte de red o un 5xx en una acción sobre un turno (aprobar, rechazar, mover, cancelar, completar, resolver un cambio)
-  no se afirma que no se hizo: se dice que no se pudo confirmar y se vuelve a pedir la agenda. Lo mismo al crear un turno,
+  no se afirma que no se hizo: se dice "No sabemos si se guardó." y "Ver cómo quedó" vuelve a pedir los datos. Lo mismo al crear un turno,
   que además conserva lo escrito y reintenta con la misma `Idempotency-Key`. "No se guardó" no se usa para estos casos; un
   rechazo (4xx) muestra su motivo.
 - Aprobar un cambio se aplica al tocar y rechazarlo pide confirmación (`POST /turnos/{id}/cambio/aprobar` y `/rechazar`).
@@ -117,7 +117,8 @@ Ante un corte de red, un 5xx o `pedido_en_curso`, ningún guardado del panel dic
 muestra "No sabemos si se guardó." con un solo botón, "Ver cómo quedó", que vuelve a pedir los datos
 (`compartido/useSinSaber.tsx`). Bloqueos y horarios semanales conservan lo escrito y, ya releído, dicen si quedó
 guardado. Servicios, profesionales, clientes, packs de la ficha e invitaciones cierran el formulario y muestran lo
-que hay en el servidor. La excepción son los cambios de "Mi cuenta" (contraseña y email).
+que hay en el servidor. En "Mi cuenta", el email relee la sesión y la contraseña, que no tiene nada que releer, vuelve con los campos
+vacíos. Aceptar la invitación a un negocio mira si ya aparece en la lista de negocios y, si está, entra.
 
 ## Clientes, equipo y Google Calendar
 
@@ -139,8 +140,8 @@ que hay en el servidor. La excepción son los cambios de "Mi cuenta" (contraseñ
     contraseña actual o un código TOTP). Después se vuelve a la lista.
   - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Sin conexión o con una falla del
     servidor, el alta, la edición y asignar pack dicen "No sabemos si se guardó." (ver abajo). Unir y
-    anonimizar no se pueden deshacer: dicen que no se pudo confirmar y, al cerrar la hoja, vuelven a pedir la ficha y la
-    lista.
+    anonimizar no se pueden deshacer: muestran "No sabemos si se guardó." y, con "Ver cómo quedó", vuelven a pedir la
+    ficha y la lista.
   - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
     queda en algo que no desaparece (buscador, nombre de la ficha o la confirmación).
 - `/equipo` (`manage_staff`): la lista y, al tocar una persona, su ficha: desactivar (con confirmación) o reactivar;

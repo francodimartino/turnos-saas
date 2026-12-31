@@ -1,10 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
+import { obtenerSesion } from "../../api/auth";
 import { solicitarCambioEmail } from "../../api/cuenta";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { incumplimientoDeEmail, LARGO_MAXIMO_EMAIL } from "./validacionEmail";
 
 type Resultado =
@@ -17,8 +19,9 @@ function textoVigencia(horas: number): string {
 }
 
 /** Pedido de cambio del propio email: el enlace de confirmación va al email nuevo y el actual no cambia hasta usarlo. */
-export function FormularioEmail() {
+export function FormularioEmail({ alCerrar }: { alCerrar: () => void }) {
   const reautenticar = useReautenticar();
+  const duda = useSinSaber();
   const [email, setEmail] = useState("");
   const [contrasena, setContrasena] = useState("");
   const [campos, setCampos] = useState<Record<string, string>>({});
@@ -57,7 +60,7 @@ export function FormularioEmail() {
     } catch (err) {
       if (esAccionCancelada(err)) {
         setResultado({ tipo: "cancelado" });
-      } else {
+      } else if (!duda.preguntar(err, obtenerSesion, alCerrar)) {
         setResultado({ tipo: "error", mensaje: mensajeDeCuenta(err, "No pudimos pedir el cambio de email. Probá de nuevo.") });
         // La contraseña no se conserva tras un rechazo; el email escrito sí, para corregir solo lo que falló.
         setContrasena("");
@@ -72,6 +75,7 @@ export function FormularioEmail() {
   return (
     <form ref={formulario} className="ajustes-tarjeta" aria-label="Cambiar email" onSubmit={(e) => void enviar(e)} noValidate>
       <AvisoDeCambios hayCambios={email !== "" || contrasena !== ""} />
+      {duda.hoja}
       <Campo etiqueta="Email nuevo" error={campos["email"]}>
         {(a) => (
           <input
