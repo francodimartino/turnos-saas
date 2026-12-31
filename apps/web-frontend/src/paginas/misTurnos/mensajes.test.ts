@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ErrorApi } from "../../api/cliente";
-import { falloDeTurno, textoDemasiadosCambios } from "./mensajes";
+import { textoDemasiadosCambios } from "../../compartido/turnos";
+import { falloDeTurno } from "./mensajes";
 
 function tope(motivo: string | null): ErrorApi {
   return new ErrorApi(409, "demasiados_cambios", "x", { motivo });

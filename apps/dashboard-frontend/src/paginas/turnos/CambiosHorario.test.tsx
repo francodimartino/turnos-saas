@@ -310,11 +310,11 @@ describe("pedido de cambio de horario", () => {
     it.each([
       ["un 500", () => error(500, "error_interno", "Falló la base.")],
       ["un corte de red", () => Promise.reject(new TypeError("Failed to fetch"))],
-    ])("ante %s dice que no se guardó y deja reintentar", async (_caso, falla) => {
+    ])("ante %s dice que no se pudo confirmar, vuelve a pedir y deja reintentar", async (_caso, falla) => {
       backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": falla });
       const { u, hoja } = await abrir();
       await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
-      expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
+      expect(await within(hoja).findByRole("alert")).toHaveTextContent("No pudimos confirmar si se guardó el cambio en el turno de");
       expect(within(hoja).getByRole("button", { name: "Aprobar cambio" })).toBeEnabled();
     });
 

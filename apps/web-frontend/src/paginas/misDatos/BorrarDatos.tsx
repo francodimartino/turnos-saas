@@ -1,6 +1,9 @@
-import { useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
+import { Boton } from "../../compartido/ui/Boton";
+import { Hoja } from "../../compartido/ui/Hoja";
 
 interface Props {
+  slug: string;
   borrando: boolean;
   /** Por qué no se pudo borrar, si falló. */
   error: string | null;
@@ -12,19 +15,10 @@ interface Props {
 }
 
 /** La confirmación del borrado: dice qué se borra y qué no, y no hace nada hasta que se la confirma. */
-export function BorrarDatos({ borrando, error, incierto, onVerificar, onConfirmar, onVolver }: Props) {
-  const titulo = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    titulo.current?.focus();
-  }, []);
-
+export function BorrarDatos({ slug, borrando, error, incierto, onVerificar, onConfirmar, onVolver }: Props) {
   return (
-    <div role="group" aria-labelledby="borrar-datos-titulo" className="borrar-datos">
-      <h3 id="borrar-datos-titulo" ref={titulo} tabIndex={-1}>
-        ¿Borrar tus datos?
-      </h3>
-      <ul>
+    <Hoja titulo="¿Borrar tus datos?" textoCerrar="Volver" bloqueada={borrando} alCerrar={onVolver}>
+      <ul className="borrar-datos">
         <li>Se borran tu nombre, tu teléfono, tu email y la política de privacidad que aceptaste.</li>
         <li>Se borran tus canales de contacto.</li>
         <li>Se cierran todas tus sesiones, en este y en otros dispositivos.</li>
@@ -39,19 +33,19 @@ export function BorrarDatos({ borrando, error, incierto, onVerificar, onConfirma
           {error}
         </p>
       )}
-      <p className="acciones">
-        <button type="button" className="boton boton-peligro" disabled={borrando} onClick={onConfirmar}>
-          {borrando ? "Borrando…" : "Sí, borrar mis datos"}
-        </button>
-        {incierto && (
-          <button type="button" className="boton" disabled={borrando} onClick={onVerificar}>
-            Verificar mis datos
-          </button>
-        )}
-        <button type="button" className="boton boton-secundario" disabled={borrando} onClick={onVolver}>
-          No, volver
-        </button>
-      </p>
-    </div>
+      <Boton variante="peligro" disabled={borrando} onClick={onConfirmar}>
+        {borrando ? "Borrando…" : "Sí, borrar mis datos"}
+      </Boton>
+      {incierto && (
+        <Boton disabled={borrando} onClick={onVerificar}>
+          Verificar mis datos
+        </Boton>
+      )}
+      {incierto && (
+        <Link to={`/${slug}/mis-turnos`} className="ui-enlace-suelto">
+          Ver mis turnos
+        </Link>
+      )}
+    </Hoja>
   );
 }

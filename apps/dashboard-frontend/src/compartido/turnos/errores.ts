@@ -1,5 +1,5 @@
 import { ErrorApi } from "../../api/cliente";
-import { erroresDeApi } from "../../compartido/errores";
+import { erroresDeApi } from "../errores";
 
 export const MENSAJE_HORARIO_OCUPADO =
   "Ese horario está ocupado: el profesional ya tiene otro turno que se superpone. Elegí otro horario.";
@@ -9,6 +9,13 @@ export const MENSAJE_HORARIO_PEDIDO_OCUPADO = "Ese horario ya no está libre.";
 
 /** Se cortó la red o falló el servidor: no hay un conflicto que explicar, solo que no se guardó. */
 export const noSeGuardo = (e: unknown): boolean => e instanceof ErrorApi && (e.codigo === "sin_conexion" || e.estado >= 500);
+
+/**
+ * No se sabe si el servidor llegó a aplicar la acción: corte de red, 5xx, respuesta ilegible o un pedido con la misma
+ * clave todavía en curso. Un 4xx, en cambio, es un rechazo seguro.
+ */
+export const esIncierto = (e: unknown): boolean =>
+  !(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500 || e.codigo === "pedido_en_curso";
 
 /** Texto único para mostrar un error de una acción sobre turnos o packs. */
 export function textoError(e: unknown): string {

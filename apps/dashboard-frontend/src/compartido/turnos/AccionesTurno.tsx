@@ -11,14 +11,15 @@ import {
   type Turno,
 } from "../../api/turnos";
 import { ErrorApi } from "../../api/cliente";
-import { isoALocal, localAIso } from "../../compartido/formato";
-import { Boton } from "../../compartido/ui/Boton";
-import { Campo } from "../../compartido/ui/Campo";
+import { isoALocal, localAIso } from "../formato";
+import { Boton } from "../ui/Boton";
+import { Campo } from "../ui/Campo";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
-import { MENSAJE_HORARIO_PEDIDO_OCUPADO, textoError } from "./errores";
+import { esIncierto, MENSAJE_HORARIO_PEDIDO_OCUPADO, textoError } from "./errores";
 import { cambioVencido, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
+import "./turnos.css";
 
 /** Conflictos tras los cuales la pantalla ya no refleja la realidad: se vuelve a pedir y el mensaje queda arriba. */
 const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido"];
@@ -52,6 +53,14 @@ function modoVigente(modo: Modo, turno: Turno, ahora: number): Modo {
   return modo;
 }
 
+/** Con un corte de red o un 5xx la acción pudo haberse aplicado: no se afirma que no se guardó. */
+function textoSinConfirmar(turno: Turno, variante: "talon" | "fila"): string {
+  const nombre = nombreDePila(turno);
+  return variante === "fila"
+    ? `No pudimos confirmar si ${nombre ? `el pedido de ${nombre}` : "el pedido"} quedó resuelto. Revisá la lista antes de probar de nuevo.`
+    : `No pudimos confirmar si se guardó el cambio en ${nombre ? `el turno de ${nombre}` : "el turno"}. Revisá cómo quedó antes de probar de nuevo.`;
+}
+
 /** Qué se dice cuando salió bien. "Le avisamos" solo si el servidor confirma que el aviso se está mandando. */
 function textoHecho(accion: Accion, turno: Turno, r: ResultadoTurno): string {
   const nombre = nombreDePila(turno);
@@ -74,15 +83,17 @@ interface PropsDeConfirmacion {
   trabajando: boolean;
   alConfirmar: () => void;
   volver: ReactNode;
+  children?: ReactNode;
 }
 
-function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver }: PropsDeConfirmacion) {
+function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver, children }: PropsDeConfirmacion) {
   return (
     <div className="turno-confirmar" role="group" aria-label={pregunta}>
       <p className="turno-pregunta" tabIndex={-1} data-foco>
         {pregunta}
       </p>
       {detalle && <p className="turno-detalle">{detalle}</p>}
+      {children}
       <Boton disabled={trabajando} onClick={alConfirmar}>
         {trabajando ? "Confirmando…" : si}
       </Boton>
@@ -97,6 +108,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
   const [dia, setDia] = useState(() => diaDe(turno.start_at));
   const [hora, setHora] = useState(() => horaDe(turno.start_at));
   const [error, setError] = useState<string | null>(null);
+  const [motivo, setMotivo] = useState("");
   // Qué acción se está mandando: su botón dice que está esperando.
   const [enCurso, setEnCurso] = useState<Accion | null>(null);
   const caja = useRef<HTMLDivElement>(null);
@@ -151,6 +163,10 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
         perdioAprobar.current = true;
         marcarSinLugar(pedido);
         if (!montado.current) alCambiar(undefined, { error: MENSAJE_HORARIO_PEDIDO_OCUPADO, turnoId: turno.id });
+      } else if (esIncierto(e)) {
+        // Se vuelve a pedir todo para mostrar cómo quedó.
+        setModo(null);
+        alCambiar(undefined, { error: textoSinConfirmar(turno, variante), turnoId: turno.id });
       } else if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
         // Ya se resolvió o venció: se refresca y el mensaje queda arriba, porque esto puede desaparecer.
         setModo(null);
@@ -268,9 +284,15 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
           detalle="Se le avisa al cliente."
           si="Sí, rechazar"
           trabajando={trabajando}
-          alConfirmar={() => void ejecutar("rechazar", () => rechazarTurno(turno.id))}
+          alConfirmar={() => void ejecutar("rechazar", () => rechazarTurno(turno.id, motivo))}
           volver={volver}
-        />
+        >
+          <label className="turno-motivo">
+            Motivo (opcional)
+            <textarea rows={2} maxLength={200} value={motivo} disabled={trabajando} onChange={(e) => setMotivo(e.target.value)} />
+          </label>
+          <p className="turno-detalle">Lo ve el cliente en el aviso y en la web.</p>
+        </Confirmacion>
       )}
       {modo === "rechazar_cambio" && (
         <Confirmacion

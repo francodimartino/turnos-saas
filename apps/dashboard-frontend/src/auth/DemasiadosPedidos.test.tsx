@@ -53,7 +53,7 @@ describe("429 al cargar la sesión", () => {
     expect(reintentar()).toHaveAttribute("aria-disabled", "false");
     await usuario.click(reintentar());
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.cuantas("GET /auth/sesion")).toBe(2);
   });
 
@@ -128,7 +128,7 @@ describe("429 al cargar la sesión", () => {
     }
     await usuario.click(reintentar());
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.cuantas("POST /auth/refrescar")).toBe(2);
   });
 

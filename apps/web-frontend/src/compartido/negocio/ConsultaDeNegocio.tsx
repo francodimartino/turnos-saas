@@ -32,7 +32,7 @@ export function ConsultaDeNegocio({ slug, rutaDe, tituloDeLaPagina, children, pa
     case "cargando":
       return (
         <Marco>
-          <div role="status" className="negocio-cargando">
+          <div role="status" aria-busy="true" className="negocio-cargando">
             <span className="solo-lectores">Cargando…</span>
             <div className="esqueleto esqueleto-encabezado" aria-hidden="true" />
             <div className="esqueleto esqueleto-opcion" aria-hidden="true" />
