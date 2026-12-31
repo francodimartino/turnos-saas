@@ -28,7 +28,7 @@ from turnos_proteccion_login import LimitadorIntentos
 
 VENTANA_SEG = 60
 LIMITE_SESION_DEFECTO = 300
-LIMITE_NEGOCIO_DEFECTO = 300
+LIMITE_NEGOCIO_DEFECTO = 900
 SESIONES_RECORDADAS = 10_000  # sesiones de las que se recuerda el negocio; al pasarse se olvida la menos usada
 CODIGO_DEMASIADOS_PEDIDOS = "demasiados_pedidos"
 MENSAJE_DEMASIADOS_PEDIDOS = "Hiciste demasiados pedidos seguidos. Esperá un momento y volvé a probar."

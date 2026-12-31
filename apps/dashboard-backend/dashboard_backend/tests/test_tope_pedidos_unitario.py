@@ -306,13 +306,26 @@ ENTORNO = {
 }
 
 
-def test_el_tope_por_defecto_es_300_por_minuto_y_se_configura_por_entorno():
+def test_el_tope_por_defecto_es_300_por_sesion_y_900_por_negocio_y_se_configura_por_entorno():
     config = Config.desde_entorno(ENTORNO)
-    assert (config.pedidos_limite_sesion, config.pedidos_limite_negocio) == (300, 300)
+    assert (config.pedidos_limite_sesion, config.pedidos_limite_negocio) == (300, 900)
     cambiado = Config.desde_entorno(
-        {**ENTORNO, "PANEL_LIMITE_PEDIDOS_SESION": "120", "PANEL_LIMITE_PEDIDOS_NEGOCIO": "900"}
+        {**ENTORNO, "PANEL_LIMITE_PEDIDOS_SESION": "120", "PANEL_LIMITE_PEDIDOS_NEGOCIO": "600"}
     )
-    assert (cambiado.pedidos_limite_sesion, cambiado.pedidos_limite_negocio) == (120, 900)
+    assert (cambiado.pedidos_limite_sesion, cambiado.pedidos_limite_negocio) == (120, 600)
+
+
+async def test_con_los_valores_por_defecto_una_sola_sesion_no_agota_el_cupo_del_negocio():
+    config = Config.desde_entorno(ENTORNO)
+    app, _, _ = _app()
+    app.state.tope_pedidos = TopePedidos(config.pedidos_limite_sesion, config.pedidos_limite_negocio, reloj=Reloj())
+    negocio = uuid.uuid4()
+    una, otra = _cabeceras(negocio=negocio), _cabeceras(negocio=negocio)
+    async with http(app) as c:
+        for _ in range(config.pedidos_limite_sesion):
+            assert (await c.get(DATOS, headers=una)).status_code == 200
+        assert _es_tope(await c.get(DATOS, headers=una))
+        assert (await c.get(DATOS, headers=otra)).status_code == 200
 
 
 @pytest.mark.parametrize("variable", ["PANEL_LIMITE_PEDIDOS_SESION", "PANEL_LIMITE_PEDIDOS_NEGOCIO"])

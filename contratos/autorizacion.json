@@ -354,6 +354,14 @@
           ],
           "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
+        "GET /hoy": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
         "GET /lista-espera": {
           "acceso": [
             "staff",
@@ -705,6 +713,41 @@
           "dependencias": [
             "almacenamiento"
           ]
+        },
+        "POST /mensajes/borradores/cambio": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/borradores/hueco": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/borradores/recordatorio": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/borradores/recuperacion": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/envios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
         },
         "POST /packs": {
           "acceso": [
