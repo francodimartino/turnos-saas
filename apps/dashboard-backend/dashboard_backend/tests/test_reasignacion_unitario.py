@@ -147,7 +147,7 @@ def test_retira_el_evento_del_calendario_anterior_y_anota_si_falla(monkeypatch, 
         yield Servicio()
 
     async def auditar(pool, sesion, accion, turno, meta):
-        anotado.append((accion, meta["event_id"]))
+        anotado.append((accion, meta["event_id"], meta["integration_id"]))
 
     monkeypatch.setattr(r, "abrir_tx", tx)
     monkeypatch.setattr(r, "auditar_aparte", auditar)
@@ -158,7 +158,7 @@ def test_retira_el_evento_del_calendario_anterior_y_anota_si_falla(monkeypatch, 
 
     assert estado == ("error" if falla else "borrado")
     assert retirados == ([] if falla else [(ANTERIOR, "evento-viejo")])
-    assert anotado == ([("calendar_scrub_failed", "evento-viejo")] if falla else [])
+    assert anotado == ([("calendar_scrub_failed", "evento-viejo", str(uuid.UUID(int=55)))] if falla else [])
 
 
 def test_el_pedido_tiene_tope():

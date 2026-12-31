@@ -187,6 +187,7 @@ async def _retirar_evento_anterior(pool: Any, sesion: Any, fabrica: FabricaCalen
     """Saca el evento del calendario de la persona anterior. Si falla queda anotado para reintentarlo; nunca lanza."""
     if pasado.evento_anterior is None:
         return None
+    integracion = None
     try:
         async with abrir_tx(pool, sesion) as conn:
             integracion = await conn.fetchval(SQL_INTEGRACION, pasado.anterior)
@@ -203,7 +204,12 @@ async def _retirar_evento_anterior(pool: Any, sesion: Any, fabrica: FabricaCalen
             sesion,
             "calendar_scrub_failed",
             pasado.cambio.fila["id"],
-            {"event_id": pasado.evento_anterior, "motivo": motivo},
+            {
+                "event_id": pasado.evento_anterior,
+                "motivo": motivo,
+                # sin esto la limpieza diaria no sabría de quién era: el turno ya no tiene ese evento
+                "integration_id": None if integracion is None else str(integracion),
+            },
         )
         return "error"
 
