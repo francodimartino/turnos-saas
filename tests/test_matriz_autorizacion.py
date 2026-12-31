@@ -51,6 +51,7 @@ from soporte_matriz_autorizacion import (
     endpoints_de_la_matriz,
     es_error_de_dominio,
     pedido_de,
+    permisos_de,
     recibe_entradas,
     sin_datos,
 )
@@ -202,7 +203,6 @@ class ServicioPanel:
         self.negocio = "A"
 
     def llamadas(self, entrada: dict) -> list[Llamada]:
-        permiso = entrada.get("permiso")
         llamadas = [
             Llamada("anonimo", "anonimo"),
             Llamada("cliente_web_de_a", "cliente_web"),
@@ -211,8 +211,9 @@ class ServicioPanel:
             Llamada("staff_con_el_permiso", "staff"),
             Llamada("owner", "owner"),
         ]
-        if permiso:
-            llamadas.append(Llamada("staff_con_todos_menos_ese", "staff", sin_el_permiso=True))
+        llamadas.extend(
+            Llamada(f"staff_con_todos_menos_{p}", "staff", sin_el_permiso=True) for p in permisos_de(entrada)
+        )
         return llamadas
 
     FALLAS = ("base", "almacenamiento", "proveedor_de_auth", "invitaciones", "email", "cambio_email")
@@ -259,14 +260,14 @@ class ServicioPanel:
                 self.supabase.rutas.pop(("POST", ruta), None)
 
     async def cabeceras_de(self, llamada: Llamada, entrada: dict) -> dict:
-        permiso = entrada.get("permiso")
+        requeridos = permisos_de(entrada)
         # Una IP distinta por pedido: los topes de intentos por IP no deben mezclar un caso con el otro.
         cabeceras = {"Origin": ORIGEN_PANEL, ENCABEZADO_IP: f"198.51.100.{secrets.randbelow(250) + 1}"}
         es_owner = llamada.rol == "owner"
-        if llamada.quien == "staff_con_todos_menos_ese":
-            permisos = frozenset(PERMISOS) - {permiso}
+        if llamada.quien.startswith("staff_con_todos_menos_"):
+            permisos = frozenset(PERMISOS) - {llamada.quien.removeprefix("staff_con_todos_menos_")}
         elif llamada.rol == "staff" and not llamada.sin_el_permiso:
-            permisos = frozenset({permiso} if permiso else ())
+            permisos = frozenset(requeridos)
         else:
             permisos = frozenset()
         self.pool.conn.permisos = permisos
@@ -751,7 +752,7 @@ def test_la_matriz_esta_bien_formada():
                 "dependencias",
             }, donde
             if "permiso" in entrada:
-                assert entrada["permiso"] in PERMISOS, donde
+                assert permisos_de(entrada) and set(permisos_de(entrada)) <= set(PERMISOS), donde
                 assert "staff" in entrada["acceso"] and "anonimo" not in entrada["acceso"], donde
             if "staff" in entrada["acceso"]:
                 assert "owner" in entrada["acceso"], f"{donde}: el owner tiene todos los permisos"
