@@ -83,3 +83,8 @@ def test_el_procedimiento_de_derechos_dice_que_las_notas_las_entrega_el_negocio_
     linea = next(f for f in DERECHOS.splitlines() if "**Notas internas:**" in f)
     assert "no las ve en la web" in linea
     assert "el negocio se las entrega a mano" in linea
+
+
+def test_la_documentacion_no_niega_las_notas_ni_arrastra_texto_reemplazado():
+    assert "no tiene un campo de notas" not in MAPA
+    assert "ni notas internas del negocio sobre terceros" not in DERECHOS
