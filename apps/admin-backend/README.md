@@ -86,6 +86,17 @@ loguea email, IP ni token. Variables (validadas al arrancar; ver `admin_backend/
 | `EMAIL_REMITENTE` | sin valor: en producción no arranca | **Obligatoria en producción**: remitente de esos avisos (`Nombre <correo@dominio>`) |
 | `TURNSTILE_SECRET_KEY` | sin valor: en producción no arranca | **Obligatoria en producción** (`RENDER` definido): sin ella el servicio no arranca. En producción el login exige un `turnstile_token` válido generado en el dominio de `ADMIN_ORIGIN` y con la action `login`. Solo en desarrollo, vacía = captcha apagado; ahí tampoco se comparan hostname ni action |
 
+## Tope de pedidos
+
+Toda ruta que exige sesión, también `/auth/mfa/*`, admite hasta `ADMIN_LIMITE_PEDIDOS_SESION` pedidos por minuto de
+cada sesión; pasado el tope responde 429 `demasiados_pedidos` con `Retry-After`, antes de tocar la base. Se cuenta con
+el token ya verificado. Quedan fuera las rutas públicas y `/auth/refrescar`, que tiene su tope por IP. El contador vive
+en la memoria del proceso (`turnos_http.tope_pedidos`, el mismo conteo que el panel).
+
+| Variable | Defecto | Efecto |
+|---|---|---|
+| `ADMIN_LIMITE_PEDIDOS_SESION` | 300 | pedidos por minuto de una sesión (entero >= 1; si no, el servicio no arranca) |
+
 ## Eventos de seguridad
 
 Cada hecho de seguridad deja un log JSON con el formato fijo de `turnos_observabilidad`, sin email, teléfono, IP ni
