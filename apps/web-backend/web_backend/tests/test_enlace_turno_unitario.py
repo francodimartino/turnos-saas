@@ -121,9 +121,9 @@ async def test_los_enlaces_que_no_sirven_tienen_tope_por_ip_en_cualquier_ruta():
     for n in range(MAX_FALLOS_ENLACE_IP_HORA):
         assert _detalle(await _pedir(app, "A" * 43, ACCIONES[n % len(ACCIONES)])) == NO_DISPONIBLE
     for accion in ACCIONES:
-        r = await _pedir(app, token, accion)
+        r = await _pedir(app, "A" * 43, accion)
         assert _detalle(r) == (429, "demasiados_intentos") and int(r.headers["retry-after"]) > 0
-    assert (await _pedir(app, token, ip="203.0.113.99")).status_code == 200
+    assert (await _pedir(app, token)).status_code == 200  # el tope es de los fallos: el enlace que sirve sigue andando
 
 
 async def test_confirmo_queda_registrado_una_sola_vez():

@@ -13,6 +13,7 @@ cancela los turnos pendientes futuros y deja la constancia en `audit_log` como a
 originales. Quien llama ya comprobó la sesión y que su verificación es reciente (`acceso.verificacion_reciente`).
 """
 
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,6 +21,7 @@ from typing import Any
 
 from platform_audit import registrar
 from turnos_dominio import encolar_sincronizacion_calendario
+from turnos_proteccion_login import LimitadorIntentos
 
 from web_backend import consultas_acceso
 from web_backend import consultas_datos as sql
@@ -105,6 +107,14 @@ async def leer_email_enmascarado(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid
 
 
 AUDIT_DATOS_EDITADOS = "web_datos_editados"
+# Cada cambio deja una constancia que no se poda. Holgado para quien corrige sus datos; corta un bucle.
+MAX_CAMBIOS_DE_DATOS_HORA = 20
+
+
+class DemasiadosCambios(Exception):
+    def __init__(self, espera_seg: int) -> None:
+        super().__init__("tope de cambios de datos propios excedido")
+        self.espera_seg = espera_seg
 
 
 async def editar(
@@ -115,12 +125,16 @@ async def editar(
     *,
     nombre: str | None,
     telefono: str | None,
+    tope: LimitadorIntentos,
 ) -> bool:
     """Cambia lo que se manda (ya validado y normalizado; `None` es "no se toca") en la ficha de la sesión.
 
     El teléfono solo se guarda: nunca se usa para buscar, unir ni rechazar contra otra ficha. La constancia de
     `audit_log` nombra los campos que cambiaron, nunca sus valores; sin diferencias no escribe nada. `False` si la
     sesión o la ficha dejaron de existir mientras tanto.
+
+    `tope` admite `MAX_CAMBIOS_DE_DATOS_HORA` cambios por ficha y por hora; el siguiente levanta `DemasiadosCambios` sin
+    escribir nada. Solo gasta lo que cambia algo. Vive en el proceso: se reinicia con él.
     """
     if await conn.fetchrow(sql.SQL_BLOQUEAR_SESION, sesion_id, tenant_id) is None:
         return False
@@ -131,6 +145,9 @@ async def editar(
     nuevos = (("name", nombre, actual["nombre"]), ("phone", telefono, actual["telefono"]))
     campos = [columna for columna, nuevo, anterior in nuevos if nuevo is not None and nuevo != anterior]
     if campos:
+        cupo = tope.intentar(f"{tenant_id}:{ficha_id}")
+        if not cupo.permitido:
+            raise DemasiadosCambios(max(1, math.ceil(cupo.espera_seg)))
         await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
         await conn.execute(sql.SQL_EDITAR_NOMBRE_TELEFONO, tenant_id, ficha_id, nombre, telefono)
         await registrar(conn, AUDIT_DATOS_EDITADOS, "end_customers", ficha_id, {"campos": campos})
