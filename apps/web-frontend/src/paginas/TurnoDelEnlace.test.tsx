@@ -276,6 +276,9 @@ describe("/<slug>/turno: confirmar", () => {
     backend({ [CONFIRMAR]: [errorDePrueba(500, "error_interno")] });
     abrir();
     await userEvent.click(await screen.findByRole("button", { name: "Confirmo" }));
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Confirmo" })).not.toBeInTheDocument();
+    await tocar("Ver cómo quedó");
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si quedó anotado que venís. Probá de nuevo en unos instantes.");
     expect(boton("Confirmo")).toBeEnabled();
   });
@@ -289,7 +292,8 @@ describe("/<slug>/turno: confirmar", () => {
     });
     abrir();
     await userEvent.click(await screen.findByRole("button", { name: "Confirmo" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si quedó anotado que venís. Revisá tu conexión y fijate cómo quedó.");
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+    expect(screen.getByText("Se cortó la conexión justo cuando tocaste. Antes de repetirlo, fijate cómo quedó.")).toBeInTheDocument();
     for (const nombre of ["Confirmo", "Cambiar", "Cancelar"]) expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
     await tocar("Ver cómo quedó");
     await relectura.llego;
@@ -355,17 +359,74 @@ describe("/<slug>/turno: cancelar", () => {
     abrir();
     await abrirHoja("Cancelar");
     await userEvent.click(hoja().getByRole("button", { name: "Sí, cancelar" }));
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu baja quedó guardada." })).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancelar" })).not.toBeInTheDocument();
+    await tocar("Ver cómo quedó");
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si se canceló. Por ahora sigue agendado. Esperá unos instantes antes de volver a intentar.");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("sin respuesta, si el enlace dejó de servir dice que puede estar cancelado", async () => {
-    backend({ [VER]: [ve(), errorDePrueba(404, "enlace_no_disponible")], [CANCELAR]: [errorDePrueba(500, "error_interno")] });
+  const MIS_TURNOS = `GET /negocios/${SLUG}/mis-turnos`;
+  const REVOCADO = errorDePrueba(404, "enlace_no_disponible");
+  const CANCELADO_EN_MIS_TURNOS: RespuestaFalsa = {
+    cuerpo: {
+      turnos: [],
+      cancelados: [{ id: MOVIDO.id, codigo: "K7M4", servicio: "Corte de pelo", profesional: "Ana", inicio: turno().inicio, fin: turno().fin, desenlace: "cancelado", motivo: null }],
+    },
+  };
+
+  /** Cancelar revoca el enlace: no saber si la baja quedó es esa pantalla, con su único botón. */
+  async function sinSaberLaBaja() {
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu baja quedó guardada." })).toHaveFocus();
+    expect(screen.getByText("Se cortó la conexión justo cuando tocaste. Antes de repetirlo, fijate cómo quedó.")).toBeInTheDocument();
+    const botones = within(document.querySelector<HTMLElement>(".no-sabemos")!).getAllByRole("button");
+    expect(botones.map((x) => x.textContent)).toEqual(["Ver cómo quedó"]);
+    for (const nombre of ["Confirmo", "Cambiar", "Cancelar", "Sí, cancelar"]) expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Este enlace no funciona." })).not.toBeInTheDocument();
+  }
+
+  async function quedaEnMisTurnos() {
+    await waitFor(() => expect(screen.getByTestId("ubicacion")).toHaveTextContent(`/${SLUG}/mis-turnos|`));
+    expect(await screen.findByRole("list", { name: "No se hicieron" })).toHaveTextContent("Corte de pelo");
+    expect(screen.queryByText("Este enlace no funciona.")).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  }
+
+  async function cancelar() {
     abrir();
     await abrirHoja("Cancelar");
     await userEvent.click(hoja().getByRole("button", { name: "Sí, cancelar" }));
-    await titulo("Este enlace no funciona.");
-    expect(screen.getByRole("alert")).toHaveTextContent("No pudimos confirmar si se canceló. Puede que el turno ya esté cancelado: revisalo en Mis turnos.");
+  }
+
+  it("sin respuesta, si la baja revocó el enlace no afirma nada y muestra el estado real en Mis turnos", async () => {
+    const b = backend({ [VER]: [ve(), REVOCADO], [CANCELAR]: [errorDePrueba(500, "error_interno")], [MIS_TURNOS]: [CANCELADO_EN_MIS_TURNOS] });
+    await cancelar();
+    await sinSaberLaBaja();
+    await tocar("Ver cómo quedó");
+    await quedaEnMisTurnos();
+    expect(b.cuantas(CANCELAR)).toBe(1);
+  });
+
+  it("sin conexión, al volver la red con el enlace ya revocado lleva al estado real", async () => {
+    let lecturas = 0;
+    const b = backend({
+      [VER]: () => {
+        lecturas += 1;
+        return lecturas === 1 ? ve() : lecturas < 4 ? CAIDA() : REVOCADO;
+      },
+      [CANCELAR]: CAIDA,
+      [MIS_TURNOS]: [CANCELADO_EN_MIS_TURNOS],
+    });
+    await cancelar();
+    await sinSaberLaBaja();
+    await tocar("Ver cómo quedó");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    expect(screen.getByRole("heading", { name: "No sabemos si tu baja quedó guardada." })).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    await tocar("Ver cómo quedó");
+    await quedaEnMisTurnos();
+    expect(b.cuantas(CANCELAR)).toBe(1);
   });
 
   it("si el plazo venció mientras miraba, pasa a fuera de plazo con el contacto de la respuesta", async () => {
@@ -438,6 +499,10 @@ describe("/<slug>/turno: cambiar de horario", () => {
     abrir();
     await elegirHorario();
     await userEvent.click(hoja().getByRole("button", { name: "Guardar cambio" }));
+    if (rol === "alert") {
+      await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." });
+      await tocar("Ver cómo quedó");
+    }
     expect(await screen.findByText(texto)).toHaveAttribute("role", rol);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
