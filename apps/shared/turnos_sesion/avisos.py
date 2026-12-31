@@ -19,7 +19,7 @@ CABECERAS_TRANSACCIONAL = {"Auto-Submitted": "auto-generated", "X-Auto-Response-
 
 CONTRASENA_CAMBIADA = "contrasena_cambiada"
 # La de quien administra la plataforma: no tiene a nadie de un negocio a quien avisar.
-CONTRASENA_CAMBIADA_ADMIN = "contrasena_cambiada_admin"
+CONTRASENA_CAMBIADA_PLATAFORMA = "contrasena_cambiada_plataforma"
 FACTOR_AGREGADO = "factor_agregado"
 FACTOR_ELIMINADO = "factor_eliminado"
 SUMADO_A_NEGOCIO = "sumado_a_negocio"
@@ -36,7 +36,7 @@ _AVISOS = {
         _CAMBIO_DE_CONTRASENA + "avisale enseguida a la persona que administra tu negocio o a soporte: alguien puede "
         "tener acceso a tu cuenta.",
     ),
-    CONTRASENA_CAMBIADA_ADMIN: (
+    CONTRASENA_CAMBIADA_PLATAFORMA: (
         "Cambió la contraseña de tu cuenta",
         _CAMBIO_DE_CONTRASENA + "avisale enseguida a soporte: alguien puede tener acceso a tu cuenta.",
     ),

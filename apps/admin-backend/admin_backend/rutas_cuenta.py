@@ -63,7 +63,7 @@ async def cambiar_contrasena(
         confirmar_actual=confirmar_actual,
         registrar=registrar,
         auditar=auditar,
-        aviso=avisos.CONTRASENA_CAMBIADA_ADMIN,
+        aviso=avisos.CONTRASENA_CAMBIADA_PLATAFORMA,
     )
     respuesta.headers["Cache-Control"] = "no-store"
     return resultado
