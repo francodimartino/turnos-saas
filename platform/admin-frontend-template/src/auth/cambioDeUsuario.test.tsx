@@ -214,12 +214,16 @@ describe("mientras se ingresa o se sale, ningún 401 renueva", () => {
   ])("con %s en el aire", async (clave, cambiar) => {
     const lenta = retenida();
     const api = backend({ [clave]: lenta.manejador, "GET /tenants": () => SIN_SESION });
-    const cambio = cambiar();
+    // Cómo termine no importa acá: se atiende desde el principio para que no quede un rechazo suelto.
+    const cambio = cambiar().then(
+      () => undefined,
+      () => undefined,
+    );
     await waitFor(() => expect(api.cuantas(clave)).toBe(1));
     await expect(solicitar("/tenants")).rejects.toMatchObject({ estado: 401 });
     expect(api.cuantas("POST /auth/refrescar")).toBe(0);
-    await lenta.responder({ status: 204 });
-    await cambio.catch(() => undefined);
+    await lenta.responder(clave === "POST /auth/logout" ? { status: 204 } : { cuerpo: {} });
+    await cambio;
   });
 });
 
