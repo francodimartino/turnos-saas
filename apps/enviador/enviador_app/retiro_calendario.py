@@ -79,6 +79,7 @@ class RetiradorCalendario:
         arriendo_seg: int = ARRIENDO_SEG,
         intervalo_seg: float = INTERVALO_SEG,
         reloj: Callable[[], float] = time.monotonic,
+        reportar: Callable[..., None] = lambda descripcion, **etiquetas: None,
     ) -> None:
         self._pool = pool
         self._google = google
@@ -87,6 +88,7 @@ class RetiradorCalendario:
         self._arriendo = arriendo_seg
         self._intervalo = intervalo_seg
         self._reloj = reloj
+        self._reportar = reportar
 
     async def correr(self, detener: asyncio.Event) -> None:
         """Atiende retiros hasta que se pida detener. No lanza: lo que falla se retoma al vencer el arriendo."""
@@ -136,6 +138,8 @@ class RetiradorCalendario:
         quedan = await self._en_tenant(tenant, _SQL_CERRAR, *clave)
         nivel = logging.WARNING if quedan else logging.INFO
         log.log(nivel, "retiro_cerrado", extra={"retiro_id": str(clave[0]), "eventos_sin_borrar": quedan})
+        if quedan:  # la credencial ya se borró: que alguien se entere de lo que quedó en Google
+            self._reportar("quedaron eventos de Calendar sin borrar tras una baja", tenant_id=tenant)
         return True
 
     async def _borrar_eventos(

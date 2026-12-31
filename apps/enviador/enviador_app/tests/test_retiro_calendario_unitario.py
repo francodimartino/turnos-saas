@@ -244,3 +244,18 @@ def test_una_pasada_no_borra_mas_alla_de_la_mitad_del_arriendo():
     reloj = iter([0.0, 0.0, 301.0])
     atender(base, opciones={"reloj": lambda: next(reloj)})
     assert base.eventos == ["bbb"] and base.reprogramado == 1
+
+
+def test_si_google_nunca_responde_al_agotarse_la_credencial_se_borra_igual_y_se_avisa():
+    avisos = []
+    base = Base(["aaa"], agotado=True)
+    opciones = {"plazo_llamada_seg": 0.01, "reportar": lambda descripcion, **etiquetas: avisos.append(etiquetas)}
+    atender(base, demora=5, opciones=opciones)
+    assert base.cerrado_con == 1 and base.diario[-1] == "cerrar"
+    assert avisos == [{"tenant_id": TENANT}]
+
+
+def test_un_retiro_completo_no_avisa():
+    avisos = []
+    atender(Base(["aaa"]), opciones={"reportar": lambda descripcion, **etiquetas: avisos.append(etiquetas)})
+    assert avisos == []

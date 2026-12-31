@@ -125,7 +125,7 @@ def crear_app(
             )
             app.state.inicio = time.monotonic()
             tarea = app.state.tarea = asyncio.ensure_future(app.state.enviador.correr(detener))
-            retirador = RetiradorCalendario(app.state.pool, google=config.google, cliente_http=http)
+            retirador = RetiradorCalendario(app.state.pool, google=config.google, cliente_http=http, reportar=reportar)
             retiros = app.state.retiros = asyncio.ensure_future(retirador.correr(detener))
             yield
         finally:
