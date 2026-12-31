@@ -17,6 +17,9 @@ sesión: ningún dato del pedido elige de quién se leen o se borran los datos. 
 si es simultáneo, es un 401, porque la sesión desapareció con la ficha. Si la base no puede
 pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se toca nada.
 `DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
+
+`PATCH` admite `datos_propios.MAX_CAMBIOS_DE_DATOS_HORA` cambios por ficha y por hora (429 `demasiados_intentos`).
+Confirmar el email tiene además el máximo de pedidos en curso por IP (`dependencias.lugar_por_ip`).
 """
 
 import logging
@@ -32,6 +35,7 @@ from turnos_proteccion_login import ip_real
 
 from web_backend import acceso, cambio_email, cookie_sesion, datos_propios, eventos, externos, reservas
 from web_backend.dependencias import (
+    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     correo_actual,
@@ -79,6 +83,12 @@ async def _sesion_con_verificacion_reciente(conn: Any, request: Request, tenant_
     if not acceso.verificacion_reciente(sesion):
         raise _sin_verificacion_reciente()
     return sesion
+
+
+def _demasiados_cambios(tope: datos_propios.DemasiadosCambios) -> HTTPException:
+    error = error_http(429, "demasiados_intentos", "Hiciste demasiados cambios. Probá de nuevo más tarde.")
+    error.headers = {"Retry-After": str(tope.espera_seg)}
+    return error
 
 
 @router.get("/negocios/{slug}/mis-datos", response_model=MisDatosOut, responses=errores(401, 403))
@@ -144,7 +154,7 @@ async def borrar_mis_datos(slug: Slug, request: Request, pool: Pool):
 @router.patch(
     "/negocios/{slug}/mis-datos",
     response_model=MisDatosOut,
-    responses=errores(401, 403, escribe=True),
+    responses=errores(401, 403, 429, escribe=True),
     openapi_extra=cuerpo_json(EditarDatosIn),
 )
 async def editar_mis_datos(slug: Slug, request: Request, pool: Pool):
@@ -161,14 +171,19 @@ async def editar_mis_datos(slug: Slug, request: Request, pool: Pool):
                 raise error_http(422, error.codigo, error.mensaje) from None
             if nombre is None and telefono is None:
                 raise error_http(422, "sin_cambios", "No mandaste ningún dato para cambiar.")
-            if not await datos_propios.editar(
-                conn,
-                resuelto.tenant_id,
-                sesion.id,
-                sesion.end_customer_id,
-                nombre=nombre,
-                telefono=telefono,
-            ):
+            try:
+                editado = await datos_propios.editar(
+                    conn,
+                    resuelto.tenant_id,
+                    sesion.id,
+                    sesion.end_customer_id,
+                    nombre=nombre,
+                    telefono=telefono,
+                    tope=request.app.state.tope_cambios_de_datos,
+                )
+            except datos_propios.DemasiadosCambios as tope:
+                raise _demasiados_cambios(tope) from None
+            if not editado:
                 raise sin_sesion(resuelto.tenant_id)
             datos = await datos_propios.leer(conn, resuelto.tenant_id, sesion.end_customer_id)
     return _salida(datos)
@@ -231,6 +246,7 @@ async def _avisar_al_anterior(correo: Any, resuelto: Any, anterior: str | None, 
 
 @router.post(
     "/negocios/{slug}/mis-datos/email",
+    dependencies=CON_LUGAR_POR_IP,
     response_model=MisDatosOut,
     responses={**errores(401, 409, 429, escribe=True), 200: {"headers": COOKIE_DE_SESION}},
     openapi_extra=cuerpo_json(ConfirmarCambioEmailIn),

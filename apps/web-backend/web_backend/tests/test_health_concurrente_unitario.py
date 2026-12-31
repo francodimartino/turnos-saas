@@ -36,6 +36,8 @@ class PoolLento(PoolFalso):
 @pytest.fixture(autouse=True)
 def _vigencia_real(monkeypatch):
     monkeypatch.setattr(salud, "VIGENCIA_SONDEO_SEG", 5.0)
+    # Con la máquina cargada, atender los cien pedidos puede demorar más que el plazo del sondeo, que acá no se prueba.
+    monkeypatch.setattr("web_backend.app.TIMEOUT_HEALTH_SEG", 60.0)
 
 
 async def test_cien_sondeos_concurrentes_usan_una_sola_conexion():

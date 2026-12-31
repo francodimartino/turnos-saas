@@ -46,7 +46,7 @@ const turnoPropio: Esquemas["TurnoPropioOut"] = {
   estado: "confirmed",
   inicio_propuesto: null,
   fin_propuesto: null,
-  cambio_vence_en: null,
+  cambio_vence_en: null, resultado_cambio: null,
 };
 const LISTA: RespuestaFalsa = { cuerpo: { turnos: [turnoPropio], cancelados: [] } };
 

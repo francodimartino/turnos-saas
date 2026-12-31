@@ -113,9 +113,9 @@ async def test_los_intentos_con_enlaces_que_no_sirven_tienen_tope_por_ip():
     app, pool, _, _, _, token = await _con_aviso()
     for _ in range(MAX_FALLOS_ENLACE_IP_HORA):
         assert _detalle(await _leer(app, "A" * 43)) == NO_DISPONIBLE
-    r = await _leer(app, token)
+    r = await _leer(app, "A" * 43)
     assert _detalle(r) == (429, "demasiados_intentos") and int(r.headers["retry-after"]) > 0
-    assert (await _leer(app, token, ip="203.0.113.99")).status_code == 200
+    assert (await _leer(app, token)).status_code == 200  # el tope es de los fallos
 
 
 async def test_el_token_no_viaja_en_la_ruta_ni_queda_en_los_logs(caplog):

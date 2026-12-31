@@ -479,7 +479,7 @@ describe("editar el nombre y el WhatsApp", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
     expect(cuerpos(b, EDITAR)).toEqual([{ telefono: "+5491155559999" }]);
     expect(campo("WhatsApp")).toHaveValue("+5491155559999");
-    expect(document.activeElement).not.toBe(document.body);
+    await waitFor(() => expect(campo("WhatsApp").closest("[data-foco-de-respaldo]")).toHaveFocus());
     expect(b.llamadas.find((l) => l.clave === EDITAR)?.credentials).toBe("include");
   });
 
@@ -509,6 +509,7 @@ describe("editar el nombre y el WhatsApp", () => {
     ["telefono_invalido", 422, "Revisá el número de WhatsApp."],
     ["sin_cambios", 422, "No se guardó. Probá de nuevo."],
     ["no_disponible", 404, "Este negocio dejó de estar disponible."],
+    ["demasiados_intentos", 429, "Probaste muchas veces. Probá de nuevo en un rato."],
   ])("el rechazo %s se explica y conserva lo escrito", async (codigo, status, mensaje) => {
     await abrirFormulario({ [EDITAR]: [errorDePrueba(status, codigo)] });
     await escribir("Nombre", "Ana María");
@@ -607,7 +608,8 @@ describe("cambiar el email", () => {
     expect(campo("Email")).toHaveValue(NUEVO);
     expect(cuerpos(b, PEDIR_EMAIL)).toEqual([{ email: NUEVO, turnstile_token: null }]);
     expect(cuerpos(b, CAMBIAR_EMAIL)).toEqual([{ email: NUEVO, codigo: "123456" }]);
-    expect(document.activeElement).not.toBe(document.body);
+    // El código ya no está: el foco queda en el contenedor del formulario, cuando corre el efecto.
+    await waitFor(() => expect(campo("Email").closest("[data-foco-de-respaldo]")).toHaveFocus());
   });
 
   it("junto con el nombre: guarda primero el nombre y avisa que quedó", async () => {
