@@ -161,25 +161,21 @@ describe("fecha, titular y onda", () => {
     expect(onda.querySelector(".hoy-hora-final")).toHaveTextContent("11");
   });
 
-  it("cerrado y sin turnos: 'Hoy no abrís.', sin onda; y sin tareas, 'Todo al día.'", async () => {
-    montar({
-      "GET /hoy": [
-        {
-          cuerpo: resumen({
-            cerrado: true,
-            apertura: null,
-            cierre: null,
-            onda: [],
-            hueco: null,
-            titular: { situacion: "sin_turnos", linea1: "Agenda en blanco.", linea2: "Compartí tu link.", hora: null, turnos: 0 },
-          }),
-        },
-      ],
-    });
-    expect(await screen.findByText("Hoy no abrís.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Agenda en blanco. Compartí tu link." })).toBeInTheDocument();
+  it.each([
+    [false, "sin_turnos", "Agenda en blanco.", "Todavía no entró nadie."],
+    [true, "cerrado", "Hoy no abrís.", "A descansar."],
+  ] as const)("sin turnos (cerrado: %s): el titular lo dice, sin onda; y sin tareas, 'Todo al día.'", async (cerrado, situacion, linea1, linea2) => {
+    const titular = { situacion, linea1, linea2, hora: null, turnos: 0 };
+    montar({ "GET /hoy": [{ cuerpo: resumen({ cerrado, onda: [], hueco: null, titular }) }] });
+    expect(await screen.findByRole("heading", { level: 1, name: `${linea1} ${linea2}` })).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.getByText("Todo al día.")).toBeInTheDocument();
+  });
+
+  it("cerrado pero con turnos cargados se ve como cualquier día", async () => {
+    montar({ "GET /hoy": [{ cuerpo: resumen({ cerrado: true }) }] });
+    expect(await screen.findByRole("heading", { level: 1, name: "Tranqui hasta las 2. Después, a full." })).toBeInTheDocument();
+    expect(screen.queryByText("Hoy no abrís.")).not.toBeInTheDocument();
   });
 });
 
@@ -417,19 +413,24 @@ describe("hoja de mensajes", () => {
   it.each([
     ["se corta la red", sinRed],
     ["responde 503", (() => CAIDA) as ManejadorFalso],
-  ])("si al anotar %s no afirma que no se guardó y reintenta con la misma clave", async (_caso, falla) => {
-    const { usuario, llamadas, dialogo, cuantas } = await hoja({ "POST /mensajes/envios": enOrden(falla, ENVIADO) });
+  ])("si al anotar %s no ofrece repetir: deja ver cómo quedó, y anotarlo después lleva la misma clave", async (_caso, falla) => {
+    const { usuario, llamadas, dialogo, origen, cuantas } = await hoja({ "POST /mensajes/envios": enOrden(falla, ENVIADO) });
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
     await usuario.click(screen.getByRole("button", { name: "Sí" }));
-    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("No pudimos confirmar si quedó guardado. Probá de nuevo: no se anota dos veces.");
-    expect(dialogo).not.toHaveTextContent("No se guardó");
-    expect(screen.getByRole("button", { name: "Sí" })).toHaveFocus();
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    expect(within(aviso).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Sí" })).toBeNull();
     expect(within(dialogo).getByRole("button", { name: /Juana/ })).not.toHaveTextContent("Enviado");
-    await waitFor(() => expect(cuantas("GET /hoy")).toBe(2));
+    await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(origen).toHaveFocus();
+    await waitFor(() => expect(cuantas("GET /hoy")).toBeGreaterThan(1));
+    await usuario.click(origen);
+    await usuario.click(await screen.findByRole("button", { name: "Abrir WhatsApp" }));
     await usuario.click(screen.getByRole("button", { name: "Sí" }));
-    await within(dialogo).findByDisplayValue("Recordatorio de t-2.");
+    await waitFor(() => expect(cuantas("POST /mensajes/envios")).toBe(2));
     const claves = llamadas.filter((l) => l.clave === "POST /mensajes/envios").map((l) => l.claveIdempotencia);
-    expect(claves).toHaveLength(2);
     expect(claves[0]).toBeTruthy();
     expect(claves[1]).toBe(claves[0]);
   });
@@ -612,16 +613,19 @@ describe("Revisar: la hoja 'Esperan tu OK'", () => {
     await waitFor(() => expect(cuantas("GET /hoy")).toBe(2));
   });
 
-  it("si se corta la red al aprobar no afirma que no se hizo, y vuelve a pedir las listas y Hoy", async () => {
+  it("si se corta la red al aprobar no afirma nada y recién al ver cómo quedó vuelve a pedir las listas y Hoy", async () => {
     const { usuario, cuantas, dialogo } = await revisar({ "POST /turnos/t-1/aprobar": sinRed });
     await screen.findByRole("listitem", { name: "Lucía Inventada" });
     await usuario.click(within(fila("Lucía Inventada")).getByRole("button", { name: "Aprobar" }));
-    expect(await within(dialogo).findByRole("alert")).toHaveTextContent(
-      "No pudimos confirmar si el pedido de Lucía quedó resuelto. Revisá la lista antes de probar de nuevo.",
-    );
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    expect(aviso).toHaveAccessibleDescription("Se cortó la conexión justo cuando tocaste. Antes de repetirlo, fijate cómo quedó.");
     expect(dialogo).not.toHaveTextContent("No se guardó");
+    expect(cuantas("GET /hoy")).toBe(1);
+    await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
     await waitFor(() => expect(cuantas("GET /hoy")).toBe(2));
-    expect(cuantas("GET /turnos")).toBe(4);
+    await waitFor(() => expect(cuantas("GET /turnos")).toBe(4));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(dialogo);
   });
 
   it("al cerrar, el foco vuelve a 'Revisar'; si la tarea ya no está, queda en la pantalla", async () => {

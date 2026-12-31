@@ -1046,6 +1046,8 @@ el motivo de cada reversión.
 
 **Estado actual: el workflow está deshabilitado** (fallaba todas las noches porque todavía no está configurado el
 almacenamiento) y no hay ninguna copia externa hasta que se complete el alta de abajo, antes de abrir a clientes.
+Si la base se pierde y no hay ningún respaldo utilizable, ver
+[el runbook de incidentes](seguridad/runbook-incidentes.md#sin-ningún-respaldo-utilizable).
 
 Además de los backups de Supabase (§3.7 de `ARCHITECTURE.md`), el workflow `.github/workflows/backup.yml`, una vez
 habilitado, saca todas las

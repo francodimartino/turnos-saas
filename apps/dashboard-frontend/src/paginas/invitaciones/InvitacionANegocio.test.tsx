@@ -9,6 +9,7 @@ import { invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPe
 import { ProveedorReautenticacion } from "../../auth/Reautenticacion";
 import { ProveedorSesion } from "../../auth/SesionContext";
 import { instalarBackend, retenida, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 const ID = "cccccccc-0000-4000-8000-000000000003";
 const NEGOCIO = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
@@ -263,5 +264,97 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     const antes = backend.cuantas(ACEPTAR);
     await userEvent.setup().click(boton);
     await waitFor(() => expect(backend.cuantas(ACEPTAR)).toBe(antes + 1));
+  });
+
+  /** Con la sesión de `u-1` leída; `quien` dice de quién son las cookies de ahí en más. */
+  function aceptarCon401({ despues, refresco }: { despues: string; refresco: RespuestaFalsa }) {
+    let quien = "u-1";
+    return cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        "GET /auth/sesion": () => ({
+          cuerpo: { user_id: quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+        }),
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+        [ACEPTAR]: () => ((quien = despues), SIN_SESION),
+        "POST /auth/refrescar": () => refresco,
+      },
+    });
+  }
+
+  it("el 401 de aceptar renueva y la sesión es de otra persona: no la anota ni va al ingreso", async () => {
+    const backend = aceptarCon401({ despues: "u-2", refresco: { cuerpo: { expira_en: 3600 } } });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    await waitFor(() => expect(backend.cuantas("POST /auth/refrescar")).toBe(1));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    expect(backend.cuantas(ACEPTAR)).toBe(1);
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("el 401 de aceptar llega después de que ingresó otra persona: no la anota ni va al ingreso", async () => {
+    const lenta = retenida();
+    cuentaSinNegocios({ conSesion: true, extra: { [ACEPTAR]: lenta.manejador } });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await lenta.responder(SIN_SESION);
+
+    expect(await screen.findByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("con la sesión leída y vencida de verdad: la anota y va al ingreso", async () => {
+    aceptarCon401({ despues: "u-1", refresco: SIN_SESION });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+
+    await waitFor(() => expect(invitacionPendiente()).toBe(ID));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument());
+  });
+});
+
+describe("aceptar sin saber si quedó", () => {
+  /** El pedido llega (o no) al servidor y la respuesta se pierde; la lista de negocios dice lo que pasó. */
+  function sinRespuesta(llego: boolean) {
+    let aceptada = false;
+    return cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        [ACEPTAR]: () => {
+          aceptada = llego;
+          return { status: 500 };
+        },
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: aceptada ? [NEGOCIO] : [] } }),
+        "GET /auth/sesion": () =>
+          aceptada ? { cuerpo: { user_id: "u-1", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] } } : SIN_SESION,
+      },
+    });
+  }
+
+  it("si quedó aceptada, ver cómo quedó sigue el camino normal sin aceptar de nuevo", async () => {
+    const backend = sinRespuesta(true);
+    // Con la sesión sin negocios todavía: la lista de antes es la vacía.
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await usuario.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    await waitFor(() => expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(1));
+    expect(backend.cuantas(ACEPTAR)).toBe(1);
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("si no quedó, vuelve a la invitación sin afirmar que falló", async () => {
+    const backend = sinRespuesta(false);
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await mirarComoQuedo(usuario);
+    expect(await botonAceptar()).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(backend.cuantas(ACEPTAR)).toBe(1);
   });
 });

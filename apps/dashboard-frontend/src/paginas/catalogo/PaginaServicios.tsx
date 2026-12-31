@@ -9,7 +9,7 @@ import {
 } from "../../api/catalogo";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
-import { erroresAlGuardar, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { CargaDeSeccion, SinPermiso } from "../../compartido/EstadosDeSeccion";
 import { formatearDinero } from "../../compartido/formato";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
@@ -19,6 +19,7 @@ import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { useListaYFormulario } from "../../compartido/useListaYFormulario";
 import { usePermiso } from "../../compartido/usePermiso";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import "../../compartido/ajustes.css";
 import "../../compartido/listas.css";
 
@@ -60,6 +61,11 @@ function FormularioServicio({ inicial, alCambiar, alBorrar, alVolver }: PropsFor
   const [guardado, setGuardado] = useState(false);
   const [borrando, setBorrando] = useState(false);
   const [formulario, enfocar] = useFocoEnError<HTMLFormElement>();
+  const duda = useSinSaber();
+  const verLaLista = () => {
+    alCambiar();
+    alBorrar();
+  };
   // Una respuesta que llega con el formulario ya cerrado no mueve nada en la pantalla.
   const abierto = useRef(true);
   useEffect(() => {
@@ -104,7 +110,9 @@ function FormularioServicio({ inicial, alCambiar, alBorrar, alVolver }: PropsFor
       setGuardado(true);
       alCambiar();
     } catch (err) {
-      setErrores(erroresAlGuardar(err, { reglas: REGLAS_ERROR }));
+      setEnviando(false);
+      if (duda.preguntar(err, listarServicios, verLaLista)) return;
+      setErrores(erroresDeApi(err, { reglas: REGLAS_ERROR }));
     }
     setEnviando(false);
     enfocar();
@@ -114,7 +122,9 @@ function FormularioServicio({ inicial, alCambiar, alBorrar, alVolver }: PropsFor
     try {
       await borrarServicio(id);
     } catch (err) {
-      return erroresAlGuardar(err).general;
+      if (!duda.preguntar(err, listarServicios, verLaLista)) return erroresDeApi(err).general;
+      setBorrando(false);
+      return null;
     }
     alCambiar();
     if (abierto.current) alBorrar();
@@ -159,6 +169,7 @@ function FormularioServicio({ inicial, alCambiar, alBorrar, alVolver }: PropsFor
           Eliminar servicio
         </button>
       )}
+      {duda.hoja}
       {borrando && registro && (
         <HojaDeConfirmacion
           titulo={`¿Eliminar ${registro.name}?`}

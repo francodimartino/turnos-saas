@@ -273,7 +273,23 @@ def app(dashboard):  # noqa: F811
     return app_clientes(pool=_PoolDeUnaConexion(dashboard))[0]
 
 
-async def test_hoy_sale_de_la_base_con_el_rol_del_panel_y_cada_negocio_ve_lo_suyo(app, escenario, base):  # noqa: F811
+async def test_hoy_sale_de_la_base_con_el_rol_del_panel_y_cada_negocio_ve_lo_suyo(
+    app,
+    db_superuser,
+    escenario,  # noqa: F811
+    base,
+):
+    s, _ = base
+    # A atiende los siete días, así hoy tiene horario corra cuando corra; B no tiene ningún horario cargado.
+    async with db_superuser.transaction():
+        await db_superuser.execute("set local session_replication_role = replica")
+        await db_superuser.execute(
+            "insert into public.availability_rules (tenant_id, professional_id, day_of_week, start_time, end_time) "
+            "select $1, $2, d, '09:00', '18:00' from generate_series(0, 6) as d",
+            escenario["a"],
+            s.id("ana"),
+        )
+
     lectura = await http(app).get("/hoy", headers=_h(escenario, "lectura", escribe=False))
     ajeno = await http(app).get("/hoy", headers=_h(escenario, "b_owner", "b", escribe=False))
     sin_permiso = await http(app).get("/hoy", headers=_h(escenario, "sin", escribe=False))
@@ -281,13 +297,16 @@ async def test_hoy_sale_de_la_base_con_el_rol_del_panel_y_cada_negocio_ve_lo_suy
     assert lectura.status_code == 200, lectura.text
     assert ajeno.status_code == 200, ajeno.text
     assert sin_permiso.status_code == 403
-    s, _ = base
-    # Los turnos de la siembra son de dentro de diez días: hoy ninguno de los dos negocios tiene turnos, y por aprobar
-    # cada uno ve solo lo suyo.
-    for respuesta, turnos_nuevos in ((lectura, 2), (ajeno, 1)):
-        aprobar = next(t for t in respuesta.json()["tareas"] if t["tipo"] == "aprobar")
+    # La siembra no tiene turnos en la fecha de hoy: con horario es un día sin turnos y sin horario, uno cerrado. Por
+    # aprobar, cada uno ve solo lo suyo.
+    for respuesta, turnos_nuevos, cerrado, situacion in (
+        (lectura, 2, False, "sin_turnos"),
+        (ajeno, 1, True, "cerrado"),
+    ):
+        cuerpo = respuesta.json()
+        aprobar = next(t for t in cuerpo["tareas"] if t["tipo"] == "aprobar")
         assert aprobar["turnos_nuevos"] == turnos_nuevos
-        assert respuesta.json()["titular"]["situacion"] == "sin_turnos"
+        assert (cuerpo["cerrado"], cuerpo["titular"]["situacion"], cuerpo["onda"]) == (cerrado, situacion, [])
     assert str(s.id("frecuente")) not in ajeno.text
 
 

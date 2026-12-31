@@ -16,7 +16,8 @@ import { PanelCalendar } from "../calendar/PanelCalendar";
 import { avisoDeResultado, type AvisoCalendar } from "../calendar/resultados";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
-import { erroresAlGuardar, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { CargaDeSeccion, SinPermiso } from "../../compartido/EstadosDeSeccion";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
@@ -152,6 +153,11 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
   const [guardado, setGuardado] = useState(false);
   const [borrando, setBorrando] = useState(false);
   const [formulario, enfocar] = useFocoEnError<HTMLFormElement>();
+  const duda = useSinSaber();
+  const verLaLista = () => {
+    alCambiar();
+    alBorrar();
+  };
   // Vincular una cuenta de staff es solo del owner (el backend responde 403 `no_es_owner` a cualquier otro).
   const soyOwner = useEsOwner();
   // Una respuesta que llega con el formulario ya cerrado no mueve nada en la pantalla.
@@ -239,7 +245,11 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
       }
       setGuardado(true);
     } catch (err) {
-      setErrores(erroresAlGuardar(err, { reglas: [[/cuenta de staff/i, "tenant_user_id"]] }));
+      if (duda.preguntar(err, listarProfesionales, verLaLista)) {
+        setEnviando(false);
+        return;
+      }
+      setErrores(erroresDeApi(err, { reglas: [[/cuenta de staff/i, "tenant_user_id"]] }));
     }
     setEnviando(false);
     alCambiar();
@@ -250,7 +260,9 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
     try {
       await borrarProfesional(id);
     } catch (err) {
-      return erroresAlGuardar(err).general;
+      if (!duda.preguntar(err, listarProfesionales, verLaLista)) return erroresDeApi(err).general;
+      setBorrando(false);
+      return null;
     }
     alCambiar();
     if (abierto.current) alBorrar();
@@ -313,6 +325,7 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
           Eliminar profesional
         </button>
       )}
+      {duda.hoja}
       {borrando && registro && (
         <HojaDeConfirmacion
           titulo={`¿Eliminar ${registro.name}?`}

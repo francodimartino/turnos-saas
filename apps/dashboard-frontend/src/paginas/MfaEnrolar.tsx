@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
-import { enrolarMfa, verificarMfa, type EnrolamientoMfa } from "../api/auth";
+import { Navigate, useNavigate } from "react-router-dom";
+import { enrolarMfa, obtenerSesion, verificarMfa, type EnrolamientoMfa } from "../api/auth";
 import { ErrorApi } from "../api/cliente";
 import { SalidaDeMfa } from "../auth/SalidaDeMfa";
 import { useSesion } from "../auth/SesionContext";
@@ -8,10 +8,13 @@ import { useTerminarMfa } from "../auth/useTerminarMfa";
 import { Entrada } from "../compartido/Entrada";
 import { Boton } from "../compartido/ui/Boton";
 import { Campo } from "../compartido/ui/Campo";
+import { useSinSaber } from "../compartido/useSinSaber";
 
 /** Alta del factor TOTP de un owner sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
 export function MfaEnrolar() {
-  const { pasoMfa, recordarFactorMfa } = useSesion();
+  const { pasoMfa, recordarFactorMfa, recargar } = useSesion();
+  const navegar = useNavigate();
+  const duda = useSinSaber();
   const terminar = useTerminarMfa();
   const [factor, setFactor] = useState<EnrolamientoMfa | null>(null);
   const [codigo, setCodigo] = useState("");
@@ -39,7 +42,7 @@ export function MfaEnrolar() {
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (!factor) return;
+    if (!factor || duda.hoja) return;
     setError(null);
     setCodigoMal(false);
     setEnviando(true);
@@ -56,7 +59,13 @@ export function MfaEnrolar() {
         setCodigoMal(true);
         campoCodigo.current?.focus();
         campoCodigo.current?.select();
-      } else setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
+      } else {
+        // Pudo haber quedado activada: con sesión se entra; sin ella, al ingresar se ve si pide el código.
+        const comprobar = () => void recargar().then((s) => navegar(s ? "/" : "/login", { replace: true }));
+        if (!duda.preguntar(err, obtenerSesion, comprobar)) {
+          setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
+        }
+      }
       setEnviando(false);
     }
   }
@@ -95,8 +104,9 @@ export function MfaEnrolar() {
           onChange={(e) => setCodigo(e.target.value.trim())}
           error={codigoMal ? "Ese código no es. Probá con el nuevo." : undefined}
         />
+        {duda.hoja}
         {error && <p role="alert">{error}</p>}
-        <Boton type="submit" disabled={!factor || enviando}>
+        <Boton type="submit" disabled={!factor || enviando || duda.hoja !== null}>
           {enviando ? "Confirmando…" : "Activar"}
         </Boton>
       </form>

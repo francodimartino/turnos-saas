@@ -43,6 +43,38 @@
   white-space: pre-wrap;
 }
 
+/* Choque con lo que guardó otra persona: el aviso, lo guardado (sin editar) y lo propio. */
+.notas p.notas-choque {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.notas-rotulo,
+.notas label.notas-rotulo {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.notas-otra {
+  display: grid;
+  gap: var(--ui-e2);
+}
+
+.notas p.notas-guardadas {
+  min-height: 4.5rem;
+  padding: var(--ui-e3) var(--ui-e4);
+  border: 1.5px dashed var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+}
+
+.notas-elegir {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
 .notas-fallo {
   display: grid;
   gap: var(--ui-e2);

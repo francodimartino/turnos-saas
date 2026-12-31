@@ -81,7 +81,6 @@ function Hoy() {
           <h1 className="hoy-titular">
             <span className="hoy-linea1">{datos.titular.linea1}</span> <span className="hoy-linea2">{datos.titular.linea2}</span>
           </h1>
-          {datos.cerrado && <p className="hoy-cerrado">Hoy no abrís.</p>}
           {datos.onda.length > 0 && <Onda onda={datos.onda} hueco={datos.hueco} />}
           {datos.tareas.length === 0 ? (
             <p className="hoy-al-dia">Todo al día.</p>

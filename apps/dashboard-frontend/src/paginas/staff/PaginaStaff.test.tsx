@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mirarComoQuedo } from "../../test/sinSaber";
 import { instalarBackend, retenida, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { CATALOGO_PERMISOS } from "./catalogoPermisos";
@@ -348,6 +349,11 @@ describe("PaginaStaff", () => {
     await abrir(u, "Beto Gómez");
     await u.click(screen.getByRole("switch", { name: "Editar precios" }));
     await u.click(screen.getByRole("button", { name: "Guardar" }));
+    if (texto === "No se guardó. Probá de nuevo.") {
+      await mirarComoQuedo(u);
+      expect(screen.getByRole("switch", { name: "Editar precios" })).not.toBeChecked();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
     expect(alerta).toHaveFocus();
@@ -512,6 +518,11 @@ describe("PaginaStaff", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaStaff />);
     await invitar(u);
+    if (texto === "No se guardó. Probá de nuevo.") {
+      await mirarComoQuedo(u);
+      expect(screen.getByRole("heading", { name: "Equipo" })).toBeInTheDocument();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
     await waitFor(() => expect(alerta).toHaveFocus());
@@ -522,7 +533,7 @@ describe("PaginaStaff", () => {
   it.each([
     ["dar el rol de owner", "PUT /staff/u-2/owner", "Beto Gómez", "Hacer owner a Beto Gómez"],
     ["reactivar", "POST /staff/u-3/reactivar", "Carla Ruiz", "Reactivar a Carla Ruiz"],
-  ])("%s: mientras va no se puede tocar nada, y si falla lo dice con el foco", async (_caso, pedido, persona, boton) => {
+  ])("%s: mientras va no se puede tocar nada, y si no se sabe cómo salió se mira", async (_caso, pedido, persona, boton) => {
     const lenta = retenida();
     instalarBackend({
       "GET /auth/sesion": [OWNER],
@@ -536,9 +547,7 @@ describe("PaginaStaff", () => {
     expect(screen.getByRole("button", { name: boton })).toBeDisabled();
     for (const interruptor of screen.getAllByRole("switch")) expect(interruptor).toBeDisabled();
     await lenta.responder({ status: 500 });
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("No se guardó. Probá de nuevo.");
-    await waitFor(() => expect(alerta).toHaveFocus());
+    await mirarComoQuedo(u);
     expect(screen.getByRole("button", { name: boton })).toBeEnabled();
   });
 

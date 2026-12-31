@@ -1,19 +1,29 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { anotarCambios } from "./salidas";
+import { anotarCambios, anotarPreguntaAlCerrar } from "./salidas";
 import "./avisoDeCambios.css";
+
+interface PropsAviso {
+  hayCambios: boolean;
+  propia?: PreguntaPropia | undefined;
+  /** Decide qué pasa al cerrar lo que contiene lo escrito: `cerrar`, esperar o `preguntar`. */
+  antesDeCerrar?: (cerrar: () => void, preguntar: (salir: () => void) => void) => void;
+}
 
 /**
  * Avisa antes de perder lo escrito: al tocar un enlace a otra pantalla del panel, al ir Atrás o Adelante, al cerrar
  * sesión o cambiar de negocio pregunta si seguir editando o salir; al cerrar o recargar la pestaña deja que pregunte
- * el navegador.
+ * el navegador. Con `alSalir` pregunta con las palabras dadas, y además cuando se cierra lo que contiene lo escrito
+ * (`pedirCierre`).
  */
-export function AvisoDeCambios({ hayCambios }: { hayCambios: boolean }) {
+export function AvisoDeCambios({ hayCambios, propia, antesDeCerrar }: PropsAviso) {
   const { pathname } = useLocation();
   const navegar = useNavigate();
   // Lo que se hace si la persona elige salir; `null` mientras no se está preguntando.
   const [salida, setSalida] = useState<(() => void) | null>(null);
+
+  const conPreguntaPropia = propia !== undefined;
 
   useEffect(() => {
     if (!hayCambios) return;
@@ -31,26 +41,44 @@ export function AvisoDeCambios({ hayCambios }: { hayCambios: boolean }) {
       e.preventDefault();
       e.returnValue = "";
     }
-    const olvidar = anotarCambios((salir) => setSalida(() => salir));
+    const preguntar = (salir: () => void) => setSalida(() => salir);
+    const olvidar = anotarCambios(preguntar);
+    const alPedirCierre = antesDeCerrar
+      ? (cerrar: () => void) => antesDeCerrar(cerrar, preguntar)
+      : conPreguntaPropia
+        ? preguntar
+        : undefined;
+    const olvidarCierre = alPedirCierre && anotarPreguntaAlCerrar(alPedirCierre);
     document.addEventListener("click", alTocar, true);
     window.addEventListener("beforeunload", alCerrar);
     return () => {
       olvidar();
+      olvidarCierre?.();
       document.removeEventListener("click", alTocar, true);
       window.removeEventListener("beforeunload", alCerrar);
     };
-  }, [hayCambios, pathname, navegar]);
+  }, [hayCambios, conPreguntaPropia, antesDeCerrar, pathname, navegar]);
 
   if (salida === null) return null;
   return (
     <HojaDePregunta
+      {...(propia && { titulo: propia.titulo, confirmar: propia.confirmar, volver: propia.volver })}
       seguir={() => setSalida(null)}
       salir={() => {
         setSalida(null);
+        propia?.alSalir();
         salida();
       }}
     />
   );
+}
+
+interface PreguntaPropia {
+  titulo: string;
+  confirmar: string;
+  volver: string;
+  /** Se eligió salir: lo escrito se descarta. */
+  alSalir: () => void;
 }
 
 interface Pregunta {
@@ -61,32 +89,56 @@ interface Pregunta {
   volver?: string;
   /** Mientras se espera al servidor no responde ni se cierra. */
   ocupado?: boolean;
-  seguir: () => void;
+  /** Sin esto no hay nada que volver atrás: queda un solo botón, que Escape también toca. */
+  seguir?: (() => void) | undefined;
   salir: () => void;
+  /** Lo que se explica debajo de la pregunta. */
+  children?: ReactNode;
 }
 
 /**
  * Una pregunta de dos respuestas sobre lo que se está haciendo. Sin más datos es la de los cambios sin guardar:
  * "Seguir editando" primero y "Salir igual". Con `confirmar` y `volver` pregunta por otra acción, con la de confirmar
- * arriba y el foco en la de volver.
+ * arriba y el foco en la de volver. Sin `seguir` es un aviso con un solo botón.
  */
-export function HojaDePregunta({ titulo = "Tenés cambios sin guardar.", confirmar, volver, ocupado = false, seguir, salir }: Pregunta) {
+export function HojaDePregunta({
+  titulo = "Tenés cambios sin guardar.",
+  confirmar,
+  volver,
+  ocupado = false,
+  seguir,
+  salir,
+  children,
+}: Pregunta) {
   const id = useId();
+  const idTexto = useId();
   const caja = useRef<HTMLDivElement>(null);
   const botonVolver = useRef<HTMLButtonElement>(null);
   const botonSalir = useRef<HTMLButtonElement>(null);
   const esAccion = confirmar !== undefined;
 
-  // El foco entra al abrir y vuelve a donde estaba al cerrar.
+  // El foco entra al abrir y vuelve a donde estaba al cerrar, salvo que quien la abrió ya lo haya llevado a otro lado.
+  // Si aquello ya no está, queda en la hoja de abajo o en lo que la pantalla marca como respaldo, nunca en la página.
   useEffect(() => {
     const anterior = document.activeElement as HTMLElement | null;
-    botonVolver.current?.focus();
-    return () => anterior?.focus();
+    const propia = caja.current;
+    (botonVolver.current ?? botonSalir.current)?.focus();
+    return () => {
+      const actual = document.activeElement;
+      // La hoja de abajo toma el foco apenas se queda sin él: si tiene a quien abrió la pregunta, no es un destino elegido.
+      const laTomoLaHoja = actual?.matches(".ui-hoja") === true && actual.contains(anterior);
+      if (actual !== document.body && !propia?.contains(actual) && !laTomoLaHoja) return;
+      if (anterior?.isConnected) anterior.focus();
+      if (document.activeElement !== document.body) return;
+      const hoja = [...document.querySelectorAll<HTMLElement>(".ui-hoja")].at(-1);
+      (hoja ?? document.querySelector<HTMLElement>("[data-foco-de-respaldo]") ?? document.querySelector("main"))?.focus();
+    };
   }, []);
 
   // Sin botones que tomar, el foco queda en la pregunta y no en la página.
   useEffect(() => {
     if (ocupado) caja.current?.focus();
+    else if (document.activeElement === caja.current) (botonVolver.current ?? botonSalir.current)?.focus();
   }, [ocupado]);
 
   function alPulsar(e: KeyboardEvent) {
@@ -94,21 +146,23 @@ export function HojaDePregunta({ titulo = "Tenés cambios sin guardar.", confirm
       e.preventDefault();
       // Que no lo atienda además la hoja que haya debajo.
       e.stopPropagation();
-      if (!ocupado) seguir();
+      if (!ocupado) (seguir ?? salir)();
     } else if (e.key === "Tab") {
       // Hay dos botones: el foco va de uno al otro y no sale de la hoja.
       e.preventDefault();
-      if (!ocupado) (document.activeElement === botonVolver.current ? botonSalir : botonVolver).current?.focus();
+      const otro = document.activeElement === botonVolver.current ? botonSalir : botonVolver;
+      if (!ocupado) (otro.current ?? botonSalir.current)?.focus();
     }
   }
 
-  const deVolver = (
+  const primarioAlConfirmar = esAccion || seguir === undefined;
+  const deVolver = seguir && (
     <button ref={botonVolver} type="button" className={`ui-boton ui-boton-${esAccion ? "secundario" : "primario"}`} disabled={ocupado} onClick={seguir}>
       {volver ?? "Seguir editando"}
     </button>
   );
   const deSalir = (
-    <button ref={botonSalir} type="button" className={`ui-boton ui-boton-${esAccion ? "primario" : "secundario"}`} disabled={ocupado} onClick={salir}>
+    <button ref={botonSalir} type="button" className={`ui-boton ui-boton-${primarioAlConfirmar ? "primario" : "secundario"}`} disabled={ocupado} onClick={salir}>
       {confirmar ?? "Salir igual"}
     </button>
   );
@@ -116,8 +170,21 @@ export function HojaDePregunta({ titulo = "Tenés cambios sin guardar.", confirm
   return createPortal(
     <div className="aviso-cambios" onKeyDown={alPulsar}>
       <div className="aviso-cambios-velo" aria-hidden="true" onClick={ocupado ? undefined : seguir} />
-      <div ref={caja} tabIndex={-1} className="aviso-cambios-hoja" role="alertdialog" aria-modal="true" aria-labelledby={id}>
+      <div
+        ref={caja}
+        tabIndex={-1}
+        className="aviso-cambios-hoja"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        aria-describedby={children ? idTexto : undefined}
+      >
         <h2 id={id}>{titulo}</h2>
+        {children && (
+          <div id={idTexto} className="aviso-cambios-texto">
+            {children}
+          </div>
+        )}
         {esAccion ? deSalir : deVolver}
         {esAccion ? deVolver : deSalir}
       </div>

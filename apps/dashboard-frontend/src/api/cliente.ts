@@ -118,6 +118,13 @@ export function contarSesiones(): number {
 }
 
 /** Ingresos y salidas en curso: mientras haya alguno no se sabe de quién son las cookies. */
+let reemplazos = 0;
+
+/** Sube cuando la sesión se reemplaza (ingresar, salir u otra persona), no cuando vence. */
+export function contarReemplazos(): number {
+  return reemplazos;
+}
+
 let cambiosEnCurso = 0;
 /** La persona de la sesión de esta pestaña, según la última vez que se le preguntó al servidor. */
 let persona: string | null = null;
@@ -229,6 +236,7 @@ async function antesDeEnviar(sesion: number): Promise<void> {
 /** Lo anterior ya no es de quien esté en la pantalla: ni se renueva por él ni vale el refresco que haya en curso. */
 export function cambiarDeSesion(): void {
   sesiones += 1;
+  reemplazos += 1;
   persona = null;
   sinComprobar = false;
   refreshEnCurso = null;

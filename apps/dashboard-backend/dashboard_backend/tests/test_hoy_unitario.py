@@ -49,19 +49,11 @@ async def test_dia_vacio():
     assert cuerpo["titular"] == {
         "situacion": "sin_turnos",
         "linea1": "Agenda en blanco.",
-        "linea2": "Compartí tu link.",
+        "linea2": "Todavía no entró nadie.",
         "hora": None,
         "turnos": 0,
     }
-    assert cuerpo["onda"][0] == {
-        "start_at": hora(9),
-        "end_at": hora(9, 30),
-        "ocupados": 0,
-        "activos": 2,
-        "nivel": "baja",
-        "hueco": False,
-    }
-    assert len(cuerpo["onda"]) == 2
+    assert cuerpo["onda"] == []  # sin turnos no hay barras
     assert (cuerpo["hueco"], cuerpo["tareas"]) == (None, [])
 
 
@@ -75,7 +67,12 @@ async def test_dia_sin_horarios_o_todo_bloqueado_esta_cerrado_y_sin_onda():
     for conn in (sin_horarios, feriado):
         cuerpo = await _ver(conn)
         assert (cuerpo["cerrado"], cuerpo["apertura"], cuerpo["cierre"], cuerpo["onda"]) == (True, None, None, [])
-        assert cuerpo["titular"]["situacion"] == "sin_turnos"
+        titular = cuerpo["titular"]
+        assert (titular["situacion"], titular["linea1"], titular["linea2"]) == (
+            "cerrado",
+            "Hoy no abrís.",
+            "A descansar.",
+        )
 
 
 async def test_cerrado_con_un_turno_forzado_lo_muestra_en_la_onda():
@@ -165,6 +162,8 @@ async def test_se_destaca_el_hueco_ofrecible_mas_proximo_desde_ahora():
 async def test_de_un_hueco_que_ya_empezo_solo_se_marca_lo_que_queda():
     conn = ConnHoy()
     conn.profesional("Ana", (9, 12))
+    beto = conn.profesional("Beto", (9, 12))
+    conn.turno(beto, hora(9), hora(9, 30))  # sin turnos no hay barras que marcar
     conn.en_espera()
 
     cuerpo = await _ver(conn, hora(10, 40))
