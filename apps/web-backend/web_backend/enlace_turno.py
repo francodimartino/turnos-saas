@@ -31,7 +31,7 @@ from turnos_negocio import ZONA_HORARIA
 from web_backend import cambios_turno, huecos
 from web_backend import consultas_enlace as sql
 from web_backend import consultas_espera as sql_espera
-from web_backend.tope_enlaces import anotar_fallo, exigir_cupo
+from web_backend.tope_enlaces import anotar_fallo
 
 CANAL: Literal["enlace"] = "enlace"
 AUDIT_TURNO_CONFIRMADO = "web_turno_confirmado_por_enlace"
@@ -68,10 +68,9 @@ async def abrir(
     conn: Any, *, tenant_id: uuid.UUID, token: str, ip: str, clave: str, ahora: datetime
 ) -> EnlaceVigente | None:
     """El turno del enlace, o `None` (y el intento anotado) si no sirve. Si sirve no se escribe nada."""
-    ip_hash = await exigir_cupo(conn, tenant_id, clave, ip, "turno")
     enlace = await buscar_enlace_vigente(conn, tenant_id=tenant_id, token=token, ahora=ahora)
     if enlace is None:
-        await anotar_fallo(conn, tenant_id, clave, ip_hash, "turno")
+        await anotar_fallo(conn, tenant_id, clave, ip, "turno")
     return enlace
 
 
@@ -82,7 +81,6 @@ async def tomar(
 
     El enlace se vuelve a leer con la ficha tomada: lo que anonimizó, unió o canceló mientras tanto ya se ve.
     """
-    ip_hash = await exigir_cupo(conn, tenant_id, clave, ip, "turno")
     enlace = await buscar_enlace_vigente(conn, tenant_id=tenant_id, token=token, ahora=ahora)
     if enlace is not None:
         ficha = await conn.fetchrow(sql_espera.SQL_BLOQUEAR_FICHA, tenant_id, enlace.end_customer_id)
@@ -90,7 +88,7 @@ async def tomar(
         if ficha is not None:
             enlace = await buscar_enlace_vigente(conn, tenant_id=tenant_id, token=token, ahora=ahora)
     if enlace is None:
-        await anotar_fallo(conn, tenant_id, clave, ip_hash, "turno")
+        await anotar_fallo(conn, tenant_id, clave, ip, "turno")
     return enlace
 
 
