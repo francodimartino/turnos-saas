@@ -31,7 +31,8 @@ async def escenario(db_superuser):
         f"bruno-{s}@ejemplo.invalid",
     )
     await db_superuser.execute(
-        "insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner) values ($1, $2, $3, true)",
+        "insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, aceptada_at) "
+        "values ($1, $2, $3, true, now())",
         tu_a,
         a,
         cuenta_a,
@@ -45,7 +46,8 @@ async def escenario(db_superuser):
         f"Pendiente {s}",
     )
     await db_superuser.execute(
-        "insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner) values ($1, $2, $3, true)",
+        "insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, aceptada_at) "
+        "values ($1, $2, $3, true, now())",
         tu_b,
         b,
         cuenta_b,
@@ -132,3 +134,58 @@ async def test_la_misma_cuenta_en_dos_negocios_muestra_en_cada_uno_solo_su_nombr
     en_b = [f["nombre"] for f in await _llamar(conn, escenario["b"], escenario["b"])]
     assert "Ana en A" in en_a and "Ana en B" not in en_a and "Ana Prueba" not in en_a
     assert "Ana en B" in en_b and "Ana en A" not in en_b and "Ana Prueba" not in en_b
+
+
+@pytest.mark.parametrize("estado", ["sin_aceptar", "dada_de_baja"])
+async def test_el_negocio_no_ve_los_datos_nuevos_y_soporte_si(conectar_como, db_superuser, escenario, estado):
+    s = escenario["s"]
+    fila, cuenta = uuid.uuid4(), uuid.uuid4()
+    viejo, nuevo = f"viejo-{s}@ejemplo.invalid", f"nuevo-{s}@ejemplo.invalid"
+    await db_superuser.execute(
+        'insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, \'{"full_name": "Viejo"}\'::jsonb)',
+        cuenta,
+        viejo,
+    )
+    try:
+        await db_superuser.execute(
+            "insert into public.tenant_users (id, tenant_id, auth_user_id, aceptada_at) "
+            "values ($1, $2, $3, case when $4 then now() end)",
+            fila,
+            escenario["a"],
+            cuenta,
+            estado == "dada_de_baja",
+        )
+        if estado == "dada_de_baja":
+            # La baja la hace el panel, con su rol: el disparador guarda lo que el negocio veía.
+            panel = await conectar_como("dashboard_service")
+            async with panel.transaction():
+                await panel.execute("select set_config('app.current_tenant_id', $1, true)", str(escenario["a"]))
+                await panel.execute("update public.tenant_users set is_active = false where id = $1", fila)
+        await db_superuser.execute(
+            'update auth.users set email = $2, raw_user_meta_data = \'{"full_name": "Nuevo"}\'::jsonb where id = $1',
+            cuenta,
+            nuevo,
+        )
+
+        panel = await conectar_como("dashboard_service")
+        vista = {f["tenant_user_id"]: f for f in await _llamar(panel, escenario["a"], escenario["a"])}[fila]
+        assert vista["email"] == viejo
+        assert vista["nombre"] == ("Viejo" if estado == "dada_de_baja" else None)
+
+        if estado == "dada_de_baja":
+            # Reactivar y volver a dar de baja desde el panel no descongela lo conocido.
+            for activo in (True, False, True):
+                async with panel.transaction():
+                    await panel.execute("select set_config('app.current_tenant_id', $1, true)", str(escenario["a"]))
+                    await panel.execute("update public.tenant_users set is_active = $2 where id = $1", fila, activo)
+                vista = {f["tenant_user_id"]: f for f in await _llamar(panel, escenario["a"], escenario["a"])}[fila]
+                assert (vista["email"], vista["nombre"]) == (viejo, "Viejo")
+
+        soporte = await conectar_como("platform_admin")
+        vista = {f["tenant_user_id"]: f for f in await _llamar(soporte, escenario["a"])}[fila]
+        assert (vista["email"], vista["nombre"]) == (nuevo, "Nuevo")
+    finally:
+        async with db_superuser.transaction():
+            await db_superuser.execute("set local session_replication_role = replica")
+            await db_superuser.execute("delete from public.tenant_users where id = $1", fila)
+            await db_superuser.execute("delete from auth.users where id = $1", cuenta)

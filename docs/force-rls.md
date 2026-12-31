@@ -140,6 +140,7 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `professionals_baja_secret_calendar` | Disparador sobre un profesional: opera sobre su negocio. |
 | `pseudonymize_channel_user` | No lee tablas de negocios: solo calcula un hash con la clave de Vault. |
 | `revoke_user_sessions` | Cierra las sesiones de una sola cuenta de owner (schema auth): no recorre negocios. |
+| `tenant_users_conocer_identidad` | Disparador sobre una pertenencia: lee de Auth solo la cuenta de esa fila y la guarda en ella. |
 | `unir_end_customers` | Delega en el núcleo, que exige el contexto del negocio. |
 
 ## Qué hay que saber al tocar esto
