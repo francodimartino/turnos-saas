@@ -3,6 +3,7 @@ import { ProveedorReautenticacion } from "./auth/Reautenticacion";
 import { RutaProtegida } from "./auth/RutaProtegida";
 import { Layout } from "./layout/Layout";
 import { Auditoria } from "./paginas/Auditoria";
+import { CambiarContrasena } from "./paginas/cuenta/CambiarContrasena";
 import { Impersonacion } from "./paginas/impersonacion/Impersonacion";
 import { Inicio } from "./paginas/Inicio";
 import { Login } from "./paginas/Login";
@@ -33,6 +34,7 @@ export function App() {
             <Route path="/avisos-con-fallas" element={<Notificaciones />} />
             <Route path="/notificaciones" element={<Navigate to="/avisos-con-fallas" replace />} />
             <Route path="/configuracion" element={<Settings />} />
+            <Route path="/configuracion/contrasena" element={<CambiarContrasena />} />
             <Route path="*" element={<NoEncontrada />} />
           </Route>
         </Route>

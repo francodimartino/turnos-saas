@@ -1,10 +1,14 @@
 import { ErrorApi } from "../api/cliente";
+import { MENSAJES_DE_CONTRASENA } from "./contrasena/useCambioContrasena";
 
 /**
  * Mensajes propios del panel, por código de error del backend. El texto que manda el servidor nunca se muestra: usa
  * nombres internos ("tenant", "owner_email"…) que la persona no conoce. Un código sin mensaje usa el de la pantalla.
  */
 const MENSAJES: Readonly<Record<string, string>> = {
+  ...MENSAJES_DE_CONTRASENA,
+  contrasena_debil:
+    "La contraseña nueva no sirve: usá al menos 12 caracteres, mejor una frase larga, y evitá las contraseñas comunes, las repetidas, las secuencias como 123456789012 y las que contienen tu email o el nombre del producto.",
   sin_conexion: "No se pudo conectar con el servidor",
   no_autenticado: "La sesión venció o no es válida. Volvé a ingresar.",
   sesion_vencida: "La sesión venció. Volvé a ingresar.",
