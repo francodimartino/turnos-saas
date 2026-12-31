@@ -26,7 +26,7 @@ from turnos_negocio import ZONA_HORARIA
 from web_backend import consultas_espera as sql
 from web_backend import consultas_reservas, reservas
 from web_backend.negocio import MODOS_RESERVABLES
-from web_backend.tope_enlaces import anotar_fallo, exigir_cupo
+from web_backend.tope_enlaces import anotar_fallo
 
 AUDIT_HUECO_TOMADO = "web_hueco_tomado"
 
@@ -80,7 +80,6 @@ def _ofrecible(aviso: Any) -> bool:
 
 async def leer(conn: Any, *, tenant_id: uuid.UUID, token: str, ip: str, clave: str) -> HuecoOfrecido | None:
     """El hueco del enlace, o `None` (y el intento anotado) si no sirve. Si sirve no se escribe nada."""
-    ip_hash = await exigir_cupo(conn, tenant_id, clave, ip, "hueco")
     aviso = await _buscar(conn, tenant_id, token)
     datos = None
     if _ofrecible(aviso) and not aviso["usado"] and aviso["estado"] == "activo":
@@ -92,7 +91,7 @@ async def leer(conn: Any, *, tenant_id: uuid.UUID, token: str, ip: str, clave: s
             list(MODOS_RESERVABLES),
         )
     if datos is None:
-        await anotar_fallo(conn, tenant_id, clave, ip_hash, "hueco")
+        await anotar_fallo(conn, tenant_id, clave, ip, "hueco")
         return None
     inicio = aviso["inicio"].astimezone(ZONA_HORARIA)
     return HuecoOfrecido(
@@ -130,10 +129,9 @@ async def confirmar(
     Si el horario ya se tomó (o este enlace ya se usó), `reservas.HorarioOcupado` con los horarios cercanos; todo error
     deshace la transacción entera: el aviso queda sin usar y el pedido activo.
     """
-    ip_hash = await exigir_cupo(conn, tenant_id, clave, ip_del_enlace, "hueco")
     aviso = await _buscar(conn, tenant_id, token)
     if not _ofrecible(aviso):
-        await anotar_fallo(conn, tenant_id, clave, ip_hash, "hueco")
+        await anotar_fallo(conn, tenant_id, clave, ip_del_enlace, "hueco")
         return None
     if aviso["end_customer_id"] != ficha_id:
         raise HuecoDeOtroEmail

@@ -217,6 +217,7 @@ insert into definer_sin_cruce values
   ('borrar_sesiones_web_de_ficha_anonimizada', 'Disparador sobre una ficha: borra las sesiones de esa ficha y de su negocio.'),
   ('borrar_claves_idempotencia_panel_de_ficha_anonimizada', 'Disparador sobre una ficha: borra las claves de idempotencia del panel que la mencionan, en su negocio.'),
   ('borrar_rechazos_de_ficha_anonimizada', 'Disparador sobre una ficha: borra los motivos de rechazo de sus turnos, en su negocio.'),
+  ('borrar_resultados_de_cambio_de_ficha_anonimizada', 'Disparador sobre una ficha: borra el resultado de los pedidos de cambio de sus turnos, en su negocio.'),
   ('calendar_registrar_fallo', 'La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto.'),
   ('calendar_turno_a_limpiar', 'Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista.'),
   ('cerrar_acceso_de_ficha_con_email_cambiado', 'Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio.'),
@@ -225,6 +226,7 @@ insert into definer_sin_cruce values
   ('podar_fallos_codigo_web_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
   ('podar_reservas_web_ip_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
   ('professionals_baja_secret_calendar', 'Disparador sobre un profesional: opera sobre su negocio.'),
+  ('tenant_users_conocer_identidad', 'Disparador sobre una pertenencia: lee de Auth solo la cuenta de esa fila y la guarda en ella.'),
   ('pseudonymize_channel_user', 'No lee tablas de negocios: solo calcula un hash con la clave de Vault.'),
   ('revoke_user_sessions', 'Cierra las sesiones de una sola cuenta de owner (schema auth): no recorre negocios.'),
   ('unir_end_customers', 'Delega en el núcleo, que exige el contexto del negocio.');
@@ -361,6 +363,8 @@ begin
     select p.oid::regprocedure::text as f
       from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
+       -- Lee auth.users, que el rol de prueba no puede leer, y no cruza negocios: solo toca la fila que la dispara
+       and p.proname <> 'tenant_users_conocer_identidad'
        and not exists (select 1 from pg_depend d
                         where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')
   loop
@@ -420,7 +424,7 @@ select pg_temp.cambiar_dueno('zz_dueno');
 select is((select relowner::regrole::text from pg_class where oid = 'public.tenants'::regclass), 'zz_dueno',
   'las tablas de public pasaron al rol de prueba, que no tiene BYPASSRLS');  -- 12
 select is((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
-            and p.proowner <> 'zz_dueno'::regrole and not exists (
+            and p.proowner <> 'zz_dueno'::regrole and p.proname <> 'tenant_users_conocer_identidad' and not exists (
               select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')),
   0, 'las funciones SECURITY DEFINER de public también');  -- 13
 

@@ -37,6 +37,8 @@ class TurnoPropioOut(BaseModel):
     inicio_propuesto: datetime | None  # el horario pedido, solo si espera la aprobación del negocio y no venció
     fin_propuesto: datetime | None
     cambio_vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio
+    # qué pasó con el último pedido de cambio (7 días desde el resultado); `inicio` es el horario que vale
+    resultado_cambio: Literal["aprobado", "rechazado", "vencido"] | None
 
 
 class TurnoCanceladoOut(BaseModel):

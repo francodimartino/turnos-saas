@@ -130,6 +130,7 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `borrar_sesiones_web_de_ficha_anonimizada` | Disparador sobre una ficha: borra las sesiones de esa ficha y de su negocio. |
 | `borrar_claves_idempotencia_panel_de_ficha_anonimizada` | Disparador sobre una ficha: borra las claves de idempotencia del panel que la mencionan, en su negocio. |
 | `borrar_rechazos_de_ficha_anonimizada` | Disparador sobre una ficha: borra los motivos de rechazo de sus turnos, en su negocio. |
+| `borrar_resultados_de_cambio_de_ficha_anonimizada` | Disparador sobre una ficha: borra el resultado de los pedidos de cambio de sus turnos, en su negocio. |
 | `calendar_registrar_fallo` | La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto. |
 | `calendar_turno_a_limpiar` | Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista. |
 | `cerrar_acceso_de_ficha_con_email_cambiado` | Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio. |
@@ -140,6 +141,7 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `professionals_baja_secret_calendar` | Disparador sobre un profesional: opera sobre su negocio. |
 | `pseudonymize_channel_user` | No lee tablas de negocios: solo calcula un hash con la clave de Vault. |
 | `revoke_user_sessions` | Cierra las sesiones de una sola cuenta de owner (schema auth): no recorre negocios. |
+| `tenant_users_conocer_identidad` | Disparador sobre una pertenencia: lee de Auth solo la cuenta de esa fila y la guarda en ella. |
 | `unir_end_customers` | Delega en el núcleo, que exige el contexto del negocio. |
 
 ## Qué hay que saber al tocar esto

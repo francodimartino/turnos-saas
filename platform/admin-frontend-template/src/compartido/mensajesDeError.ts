@@ -1,10 +1,13 @@
 import { ErrorApi } from "../api/cliente";
+import { MENSAJES_DE_CONTRASENA, textoContrasenaDebil } from "./contrasena/useCambioContrasena";
 
 /**
  * Mensajes propios del panel, por código de error del backend. El texto que manda el servidor nunca se muestra: usa
  * nombres internos ("tenant", "owner_email"…) que la persona no conoce. Un código sin mensaje usa el de la pantalla.
  */
 const MENSAJES: Readonly<Record<string, string>> = {
+  ...MENSAJES_DE_CONTRASENA,
+  contrasena_debil: textoContrasenaDebil("tu email"),
   sin_conexion: "No se pudo conectar con el servidor",
   no_autenticado: "La sesión venció o no es válida. Volvé a ingresar.",
   sesion_vencida: "La sesión venció. Volvé a ingresar.",
