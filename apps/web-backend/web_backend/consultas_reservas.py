@@ -71,15 +71,19 @@ returning id
 """
 
 # Datos mínimos de los turnos de una ficha: los que siguen vigentes (pendientes o confirmados que todavía no
-# terminaron), con el cambio de horario que espera al negocio (nulo si no hay o si ya venció). `$3` es el tope de filas
-# y `$4` el instante actual.
+# terminaron), con el cambio de horario que espera al negocio (nulo si no hay o si ya venció) y qué pasó con el último
+# pedido de cambio (lo escribe la base; se informa `DIAS_RESULTADO_VISIBLE` días). `$3` es el tope de filas, `$4` el
+# instante actual y `$5` esos días.
 TOPE_MIS_TURNOS = 50
+DIAS_RESULTADO_VISIBLE = 7
 SQL_MIS_TURNOS = """
 select b.id, b.codigo, s.name as servicio, p.name as profesional,
        lower(b.time_range) as inicio, upper(b.time_range) as fin, b.status as estado,
        case when vigente.si then b.starts_at_propuesto end as inicio_propuesto,
        case when vigente.si then b.ends_at_propuesto end as fin_propuesto,
-       case when vigente.si then b.cambio_pendiente_expira_at end as cambio_vence_en
+       case when vigente.si then b.cambio_pendiente_expira_at end as cambio_vence_en,
+       case when b.cambio_resuelto_at > $4::timestamptz - make_interval(days => $5)
+            then b.cambio_resultado end as resultado_cambio
 from public.bookings b
 join public.services s on s.id = b.service_id
 join public.professionals p on p.id = b.professional_id

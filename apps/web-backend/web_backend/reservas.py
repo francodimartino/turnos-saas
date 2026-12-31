@@ -201,6 +201,13 @@ class ReintentarReserva(ErrorReserva):
     mensaje = "No se pudo decidir la reserva por la carga del servicio. Reintentá con la misma clave."
 
 
+class OtraReservaEnCurso(ReintentarReserva):
+    """Otra reserva de la misma red se está tomando en este negocio. No se escribió nada: se reintenta enseguida."""
+
+    estado = 429
+    espera_seg = 1
+
+
 class ReservaNoCompletada(ErrorReserva):
     estado = 409
     codigo = "reserva_no_completada"
@@ -246,6 +253,8 @@ class TurnoPropio:
     fin_propuesto: datetime | None
     cambio_vence_en: datetime | None
     codigo: str
+    # qué pasó con el último pedido de cambio, mientras se informa (el horario de arriba es el que vale)
+    resultado_cambio: Literal["aprobado", "rechazado", "vencido"] | None = None
 
 
 @dataclass(frozen=True)
@@ -408,10 +417,12 @@ def _datos_que_faltan(ficha: Any, pedido: PedidoDeReserva) -> tuple[str | None, 
 
 
 async def _exigir_tope_por_ip(conn: Any, tenant_id: uuid.UUID, ip_hash: str | None, limite: int) -> None:
-    """Lock por (negocio, IP) y conteo de la última hora, los dos en la base: valen con varias instancias."""
+    """Lock por (negocio, IP) y conteo de la última hora, los dos en la base: valen con varias instancias. El lock se
+    intenta sin esperar, para no hacer fila con la conexión tomada: ocupado, `OtraReservaEnCurso`."""
     if ip_hash is None:
         return  # una IP desconocida no es una persona: no se cuenta como si lo fuera
-    await conn.fetchval(sql_acceso.SQL_BLOQUEAR_PEDIDOS, f"reserva_ip:{tenant_id}:{ip_hash}")
+    if not await conn.fetchval(sql_acceso.SQL_INTENTAR_BLOQUEO, f"reserva_ip:{tenant_id}:{ip_hash}"):
+        raise OtraReservaEnCurso
     fila = await conn.fetchrow(sql.SQL_ESPERA_TOPE_IP, tenant_id, ip_hash, limite)
     if fila is not None:
         raise DemasiadasReservas(int(fila["espera_seg"]))
@@ -775,7 +786,9 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora
 
     Cada uno informa el cambio de horario que espera al negocio; uno ya vencido (a `ahora`) no se informa como vigente.
     """
-    filas = await conn.fetch(sql.SQL_MIS_TURNOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS, ahora)
+    filas = await conn.fetch(
+        sql.SQL_MIS_TURNOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS, ahora, sql.DIAS_RESULTADO_VISIBLE
+    )
     return [
         TurnoPropio(
             f["id"],
@@ -788,6 +801,7 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora
             _local(f["fin_propuesto"]),
             _local(f["cambio_vence_en"]),
             f["codigo"],
+            f["resultado_cambio"],
         )
         for f in filas
     ]

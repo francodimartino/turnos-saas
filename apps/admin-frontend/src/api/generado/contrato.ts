@@ -105,6 +105,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cuenta/contrasena": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cambiar Contrasena */
+        post: operations["cambiar_contrasena_cuenta_contrasena_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -720,6 +737,18 @@ export interface components {
             integra: boolean;
             /** Tenant Id */
             tenant_id: string | null;
+        };
+        /** CambiarContrasenaIn */
+        CambiarContrasenaIn: {
+            /** Contrasena Actual */
+            contrasena_actual: string;
+            /** Contrasena Nueva */
+            contrasena_nueva: string;
+        };
+        /** CambiarContrasenaOut */
+        CambiarContrasenaOut: {
+            /** Otras Sesiones Cerradas */
+            otras_sesiones_cerradas: boolean;
         };
         /** CambioSlugIn */
         CambioSlugIn: {
@@ -1350,6 +1379,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SesionOut"];
+                };
+            };
+        };
+    };
+    cambiar_contrasena_cuenta_contrasena_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CambiarContrasenaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CambiarContrasenaOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

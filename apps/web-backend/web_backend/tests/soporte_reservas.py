@@ -767,7 +767,7 @@ class EstadoReservas(EnlaceEnMemoria, EsperaEnMemoria):
             )
         return resultado
 
-    def _mis_turnos(self, tenant, ficha_id, tope, ahora):
+    def _mis_turnos(self, tenant, ficha_id, tope, ahora, dias):
         if not self._visible(tenant):
             return []
         filas = sorted(
@@ -785,8 +785,11 @@ class EstadoReservas(EnlaceEnMemoria, EsperaEnMemoria):
         for b in filas[:tope]:
             pareja = self.catalogo[(tenant, b["professional_id"], b["service_id"])]
             vigente = b["starts_at_propuesto"] is not None and b["cambio_pendiente_expira_at"] > ahora
+            resuelto = b.get("cambio_resuelto_at")
+            visible = resuelto is not None and resuelto > ahora - timedelta(days=dias)
             resultado.append(
                 {
+                    "resultado_cambio": b.get("cambio_resultado") if visible else None,
                     "id": b["id"],
                     "codigo": b["codigo"],
                     "servicio": pareja["servicio"],

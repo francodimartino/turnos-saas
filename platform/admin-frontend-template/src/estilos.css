@@ -297,6 +297,41 @@ button.peligro:disabled {
   text-decoration: none;
 }
 
+.ui-enlace-suelto.fila-de-cuenta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  min-height: var(--ui-alto);
+  padding: var(--ui-e3) var(--ui-e4);
+  border: 1.5px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  color: var(--ui-tinta);
+  text-decoration: none;
+}
+
+.fila-de-cuenta strong,
+.fila-de-cuenta small {
+  display: block;
+}
+
+.fila-de-cuenta small {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+/* El botón que está guardando se ve apagado sin deshabilitarse: no pierde el foco. */
+.ui-boton[aria-disabled="true"] {
+  border-color: var(--ui-relleno);
+  background: var(--ui-relleno);
+  color: var(--ui-tinta-2);
+  cursor: progress;
+}
+
+.pantalla form > [data-resultado] {
+  margin-bottom: var(--ui-e3);
+}
+
 .boton-ancho {
   width: 100%;
   margin-bottom: var(--ui-e2);
