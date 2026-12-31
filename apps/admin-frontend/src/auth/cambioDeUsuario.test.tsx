@@ -7,7 +7,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cerrarSesion, login, obtenerSesion } from "../api/auth";
-import { ErrorApi, registrarAlCambiarDePersona, registrarAlPerderSesion, solicitar } from "../api/cliente";
+import {
+  ErrorApi,
+  registrarAlCambiarDePersona,
+  registrarAlPerderSesion,
+  solicitar,
+  cambiarDeSesion,
+  cambiandoDeSesion,
+} from "../api/cliente";
 import { mensajeDeError } from "../compartido/mensajesDeError";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 import { RutaProtegida } from "./RutaProtegida";
@@ -479,5 +486,304 @@ describe("tras renovar, no se puede averiguar de quién es la sesión", () => {
       expect(api.cuantas("GET /clientes") + api.cuantas("GET /agenda")).toBe(2);
       expect(api.cuantas("POST /auth/refrescar")).toBe(1);
     });
+  });
+});
+
+describe("cada protección de la comprobación de la persona", () => {
+  const R = (status: number, cuerpo: unknown = {}) => new Response(JSON.stringify(cuerpo), { status });
+  const de = (userId: string) => R(200, { user_id: userId, aal: "aal2" });
+  const caida = (): Response => {
+    throw new TypeError("Failed to fetch");
+  };
+  type Respuesta_ = () => Response | Promise<Response>;
+
+  /** La pestaña es de `u-1` y su acceso venció; `s` dice qué contesta el servidor de ahí en más. */
+  async function pestana() {
+    const llamadas: string[] = [];
+    const s: { sesion: Respuesta_; refresco: Respuesta_; vencido: boolean } = {
+      sesion: () => de("u-1"),
+      refresco: () => R(200),
+      vencido: false,
+    };
+    vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      const clave = `${init?.method ?? "GET"} ${new URL(String(entrada), "http://localhost").pathname}`;
+      llamadas.push(clave);
+      if (clave === "GET /auth/sesion") return s.sesion();
+      if (clave === "POST /auth/refrescar") {
+        const r = await s.refresco();
+        if (r.ok) s.vencido = false;
+        return r;
+      }
+      if (clave.startsWith("POST /auth/")) return R(200);
+      return s.vencido ? R(401, { detail: { codigo: "no_autenticado" } }) : R(200);
+    });
+    await obtenerSesion();
+    s.vencido = true;
+    const cambio = vi.fn();
+    const perdida = vi.fn();
+    registrarAlCambiarDePersona(cambio);
+    registrarAlPerderSesion(perdida);
+    return { s, cambio, perdida, cuantas: (clave: string) => llamadas.filter((l) => l === clave).length };
+  }
+  const guardar = () => solicitar("/turnos", { metodo: "POST", cuerpo: {} });
+  /** Refresco bien y `/auth/sesion` caído: queda sin saberse de quién son las cookies. */
+  async function pendiente() {
+    const p = await pestana();
+    p.s.sesion = () => R(503);
+    await expect(guardar()).rejects.toMatchObject({ estado: 503 });
+    return p;
+  }
+  function suelta() {
+    let responder: (r: Response) => void = () => undefined;
+    const promesa = new Promise<Response>((ok) => (responder = ok));
+    return { manejador: () => promesa, responder: (r: Response) => responder(r) };
+  }
+
+  it("un pedido nuevo con el refresco de un 401 en el aire espera a saber de quién es", async () => {
+    const p = await pestana();
+    const refresco = suelta();
+    p.s.refresco = refresco.manejador;
+    p.s.sesion = () => de("u-2");
+    const primero = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(1));
+    const nuevo = solicitar("/clientes").catch((e: unknown) => e);
+    expect(p.cuantas("GET /clientes")).toBe(0);
+    refresco.responder(R(200));
+    await Promise.all([primero, nuevo]);
+    expect(p.cuantas("GET /clientes")).toBe(0);
+    expect(p.cuantas("POST /turnos")).toBe(1);
+  });
+
+  it("verificar el segundo factor espera la comprobación pendiente", async () => {
+    const p = await pendiente();
+    const verificar = () => solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: {} });
+    await expect(verificar()).rejects.toMatchObject({ estado: 503 });
+    expect(p.cuantas("POST /auth/mfa/verificar")).toBe(0);
+    p.s.sesion = () => de("u-1");
+    await verificar();
+    expect(p.cuantas("POST /auth/mfa/verificar")).toBe(1);
+  });
+
+  it("un 403 al comprobar: no se reenvía y la pestaña cambia", async () => {
+    const p = await pestana();
+    p.s.sesion = () => R(403, { detail: { codigo: "sin_acceso_admin" } });
+    await expect(guardar()).rejects.toMatchObject({ estado: 401 });
+    expect(p.cuantas("POST /turnos")).toBe(1);
+    expect(p.cambio).toHaveBeenCalledTimes(1);
+    // La pestaña ya es otra: no queda nada por comprobar contra la persona anterior.
+    const preguntas = p.cuantas("GET /auth/sesion");
+    p.s.vencido = false;
+    await solicitar("/clientes");
+    expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
+  });
+
+  it("un 401 con la comprobación pendiente renueva una vez y vuelve a preguntar", async () => {
+    const p = await pendiente();
+    let preguntas = 0;
+    p.s.sesion = () => (++preguntas === 1 ? R(401) : de("u-1"));
+    await guardar();
+    expect(p.cuantas("POST /auth/refrescar")).toBe(2);
+    expect(p.cambio).not.toHaveBeenCalled();
+  });
+
+  it("si sigue en 401 tras renovar, no renueva otra vez y la pestaña cambia", async () => {
+    const p = await pendiente();
+    let veces = 0;
+    // Un tope, para que un bucle de refrescos haga fallar la prueba en vez de colgarla.
+    p.s.sesion = () => (++veces < 5 ? R(401) : de("u-1"));
+    await expect(guardar()).rejects.toMatchObject({ codigo: "sesion_cambiada" });
+    expect(p.cuantas("POST /auth/refrescar")).toBe(2);
+    expect(p.cambio).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["un 429", () => R(429)],
+    ["un 503", () => R(503)],
+    ["la red caída", caida],
+  ])("si ese refresco da %s, sigue pendiente y no se pierde la sesión", async (_n, falla) => {
+    const p = await pendiente();
+    p.s.sesion = () => R(401);
+    p.s.refresco = falla;
+    await expect(guardar()).rejects.toBeInstanceOf(ErrorApi);
+    await expect(guardar()).rejects.toBeInstanceOf(ErrorApi);
+    expect(p.cuantas("POST /turnos")).toBe(1);
+    expect(p.perdida).not.toHaveBeenCalled();
+    p.s.sesion = () => de("u-1");
+    await guardar();
+  });
+
+  it("si ese refresco da 401, la sesión se da por perdida", async () => {
+    const p = await pendiente();
+    p.s.sesion = () => R(401);
+    p.s.refresco = () => R(401);
+    await expect(guardar()).rejects.toBeInstanceOf(ErrorApi);
+    expect(p.perdida).toHaveBeenCalledTimes(1);
+    expect(p.cambio).not.toHaveBeenCalled();
+    // Ya no hay nada pendiente: lo siguiente sale sin volver a preguntar.
+    const preguntas = p.cuantas("GET /auth/sesion");
+    p.s.refresco = () => R(200);
+    p.s.sesion = () => de("u-2");
+    p.s.vencido = false;
+    await solicitar("/clientes");
+    p.s.vencido = true;
+    await guardar();
+    expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
+    await obtenerSesion();
+    await solicitar("/clientes");
+    expect(p.cuantas("GET /auth/sesion")).toBe(preguntas + 1);
+  });
+
+  it("si la sesión cambia mientras se renueva, no se pregunta ni se avisa", async () => {
+    const p = await pestana();
+    const refresco = suelta();
+    p.s.refresco = refresco.manejador;
+    const pedido = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(1));
+    cambiarDeSesion();
+    refresco.responder(R(401));
+    await pedido;
+    expect(p.perdida).not.toHaveBeenCalled();
+    expect(p.cuantas("GET /auth/sesion")).toBe(1);
+  });
+
+  it.each([
+    ["otra persona", () => de("u-2")],
+    ["un 503", () => R(503)],
+    ["un 401", () => R(401)],
+  ])("si la sesión cambia mientras se comprueba, %s ya no cuenta", async (_n, respuesta) => {
+    const p = await pestana();
+    const sesion = suelta();
+    p.s.sesion = sesion.manejador;
+    const pedido = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("GET /auth/sesion")).toBe(2));
+    cambiarDeSesion();
+    sesion.responder(respuesta());
+    expect(await pedido).toMatchObject({ estado: 401 });
+    expect(p.cambio).not.toHaveBeenCalled();
+    expect(p.cuantas("POST /auth/refrescar")).toBe(1);
+  });
+
+  it("si la sesión cambia mientras llega el cuerpo de la comprobación, no cuenta", async () => {
+    const p = await pestana();
+    p.s.sesion = () => {
+      const r = de("u-2");
+      const leer = r.json.bind(r);
+      r.json = async () => {
+        cambiarDeSesion();
+        return leer();
+      };
+      return r;
+    };
+    await expect(guardar()).rejects.toMatchObject({ estado: 401 });
+    expect(p.cambio).not.toHaveBeenCalled();
+  });
+
+  it("si la sesión cambia en el segundo refresco, no se da por perdida la nueva", async () => {
+    const p = await pendiente();
+    const refresco = suelta();
+    p.s.sesion = () => R(401);
+    p.s.refresco = refresco.manejador;
+    const pedido = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(2));
+    cambiarDeSesion();
+    refresco.responder(R(401));
+    await pedido;
+    expect(p.perdida).not.toHaveBeenCalled();
+  });
+
+  it("al salir o ingresar no queda nada de la sesión anterior contra qué comparar", async () => {
+    const p = await pendiente();
+    await cerrarSesion();
+    const preguntas = p.cuantas("GET /auth/sesion");
+    p.s.sesion = () => de("u-2");
+    p.s.vencido = true;
+    await guardar();
+    expect(p.cambio).not.toHaveBeenCalled();
+    expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
+    await obtenerSesion();
+    await solicitar("/clientes");
+    expect(p.cuantas("GET /auth/sesion")).toBe(preguntas + 1);
+  });
+
+  it("al cambiar de sesión no queda enganchado el refresco de la anterior", async () => {
+    const p = await pestana();
+    const refresco = suelta();
+    p.s.refresco = refresco.manejador;
+    const viejo = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(1));
+    cambiarDeSesion();
+    p.s.refresco = () => R(200);
+    await guardar();
+    expect(p.cuantas("POST /auth/refrescar")).toBe(2);
+    refresco.responder(R(200));
+    await viejo;
+  });
+
+  it("el refresco viejo que termina tarde no suelta al de la sesión nueva", async () => {
+    const p = await pestana();
+    const viejo = suelta();
+    const nuevo = suelta();
+    p.s.refresco = viejo.manejador;
+    const primero = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(1));
+    cambiarDeSesion();
+    p.s.refresco = nuevo.manejador;
+    const segundo = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(2));
+    viejo.responder(R(401));
+    await primero;
+    const tercero = guardar().catch((e: unknown) => e);
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(p.cuantas("POST /auth/refrescar")).toBe(2);
+    nuevo.responder(R(200));
+    await Promise.all([segundo, tercero]);
+  });
+
+  it("sin persona leída no hay con quién comparar: el pedido no se retiene", async () => {
+    const p = await pestana();
+    cambiarDeSesion();
+    const refresco = suelta();
+    p.s.refresco = refresco.manejador;
+    const primero = guardar().catch((e: unknown) => e);
+    await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(1));
+    const segundo = solicitar("/clientes").catch((e: unknown) => e);
+    expect(p.cuantas("GET /clientes")).toBe(1);
+    refresco.responder(R(200));
+    await Promise.all([primero, segundo]);
+  });
+
+  it("con la comprobación pendiente, lo que no usa la sesión sale igual", async () => {
+    const p = await pendiente();
+    await solicitar("/auth/login", { metodo: "POST", cuerpo: {} });
+    expect(p.cuantas("POST /auth/login")).toBe(1);
+  });
+
+  it("si la sesión cambia justo al terminar de renovar, no se reenvía", async () => {
+    const p = await pestana();
+    cambiarDeSesion();
+    let lecturas = 0;
+    p.s.refresco = () => {
+      const r = R(200);
+      Object.defineProperty(r, "ok", {
+        get: () => {
+          // La primera lectura es la del doble; la segunda, la del cliente.
+          if (++lecturas === 2) queueMicrotask(cambiarDeSesion);
+          return true;
+        },
+      });
+      return r;
+    };
+    await expect(guardar()).rejects.toMatchObject({ estado: 401 });
+    expect(p.cuantas("POST /turnos")).toBe(1);
+  });
+
+  it("con un ingreso en curso, lo pendiente ni se comprueba ni sale", async () => {
+    const p = await pendiente();
+    const preguntas = p.cuantas("GET /auth/sesion");
+    const ingreso = cambiandoDeSesion(() => new Promise((ok) => setTimeout(ok, 20)));
+    await expect(solicitar("/clientes")).rejects.toMatchObject({ codigo: "sesion_cambiada" });
+    expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
+    expect(p.cuantas("GET /clientes")).toBe(0);
+    await ingreso;
   });
 });
