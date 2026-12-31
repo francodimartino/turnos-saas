@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { Permiso } from "../../api/generado/permisos";
-import { cambiarOwner, cambiarPermisos, desactivarStaff, reactivarStaff, type MiembroStaff } from "../../api/staff";
+import { cambiarOwner, cambiarPermisos, desactivarStaff, listarStaff, reactivarStaff, type MiembroStaff } from "../../api/staff";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
-import { erroresAlGuardar } from "../../compartido/errores";
+import { erroresDeApi } from "../../compartido/errores";
 import { formatearFechaHora } from "../../compartido/formato";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { esPermisoConocido, etiquetaDePermiso } from "./catalogoPermisos";
 import { SelectorPermisos } from "./SelectorPermisos";
 
@@ -44,6 +45,23 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [desactivando, setDesactivando] = useState(false);
   const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
+  const duda = useSinSaber();
+  const leida = useRef<MiembroStaff | undefined>(undefined);
+
+  async function releer() {
+    leida.current = (await listarStaff()).staff.find((m) => m.id === miembro.id);
+  }
+
+  /** La ficha queda con lo que hay guardado. */
+  function verComoQuedo() {
+    const m = leida.current;
+    if (m) {
+      setBase(clavesDe(m));
+      setSeleccion(clavesDe(m));
+    }
+    alCambiar(m ?? {});
+    enfocar("h2");
+  }
 
   const edita = soyOwner && !miembro.is_owner;
   const puedeTocar = !miembro.is_owner || soyOwner;
@@ -60,9 +78,9 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
       setEnCurso(null);
       // Cancelar el código no es un error: no se guardó nada.
       if (esAccionCancelada(e)) enfocar(origen);
-      else {
+      else if (!duda.preguntar(e, releer, verComoQuedo)) {
         // Un 409 `ultimo_owner` trae su propio mensaje: explica qué hacer antes.
-        setResultado({ esError: true, texto: erroresAlGuardar(e).general ?? "No se pudo completar la operación" });
+        setResultado({ esError: true, texto: erroresDeApi(e).general ?? "No se pudo completar la operación" });
         enfocar("[data-resultado]");
       }
       return false;
@@ -85,9 +103,10 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
     try {
       await reautenticar(() => desactivarStaff(miembro.id));
     } catch (e) {
-      if (!esAccionCancelada(e)) return erroresAlGuardar(e).general;
+      const cancelada = esAccionCancelada(e);
+      if (!cancelada && !duda.preguntar(e, releer, verComoQuedo)) return erroresDeApi(e).general;
       setDesactivando(false);
-      enfocar("[data-desactivar]");
+      if (cancelada) enfocar("[data-desactivar]");
       return null;
     }
     setDesactivando(false);
@@ -212,6 +231,7 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
             </button>
           ))}
       </div>
+      {duda.hoja}
       {desactivando && (
         <HojaDeConfirmacion
           titulo={`¿Desactivar a ${nombre}?`}

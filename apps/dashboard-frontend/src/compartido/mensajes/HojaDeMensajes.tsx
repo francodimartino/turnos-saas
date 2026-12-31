@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { TrasUnMomento } from "../TrasUnMomento";
-import { borradoresDeHueco, borradorDeRecordatorio, borradorDeRecuperacion, confirmarEnvio } from "../../api/hoy";
+import { borradoresDeHueco, borradorDeRecordatorio, borradorDeRecuperacion, confirmarEnvio, leerHoy } from "../../api/hoy";
 import type { Borrador, Hueco, PedidoDeEnvio, TareaDeHoy } from "../../api/tiposDeHoy";
 import { AvisoDeCambios, HojaDePregunta } from "../AvisoDeCambios";
 import { erroresDeApi } from "../errores";
+import { NoSabemosSiSeGuardo } from "../NoSabemosSiSeGuardo";
 import { abrirWhatsapp } from "../navegacion";
 import { horaDe } from "../turnos/fechas";
 import { Boton } from "../ui/Boton";
@@ -29,7 +30,6 @@ interface Fallo {
 const TITULOS = { hueco: "Avisarles", confirmar: "Recordarles", recuperar: "Escribirle" } as const;
 /** La clave del pedido de borradores del hueco, que es uno solo para toda la lista. */
 const TODO_EL_HUECO = "hueco";
-const SIN_CONFIRMAR = "No pudimos confirmar si quedó guardado. Probá de nuevo: no se anota dos veces.";
 
 /** No se sabe si el servidor llegó a hacerlo. */
 const incierto = (e: unknown) => !(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500 || e.codigo === "pedido_en_curso";
@@ -85,6 +85,8 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
   const [enviando, setEnviando] = useState<string | null>(null);
   const [recienEnviado, setRecienEnviado] = useState<string | null>(null);
   const [descartando, setDescartando] = useState(false);
+  // A quién se le anotaba el envío cuando se cortó.
+  const [sinSaber, setSinSaber] = useState<string | null>(null);
   const pedidos = useRef(new Set<string>());
   const tomado = useRef(false);
   const botonAbrir = useRef<HTMLButtonElement>(null);
@@ -180,9 +182,14 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
       alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length + restantes);
       alCambiar();
     } catch (e) {
-      const mensaje = incierto(e) ? SIN_CONFIRMAR : falloDe(e).mensaje;
-      setFallosDeEnvio((f) => ({ ...f, [clave]: mensaje }));
-      alCambiar();
+      // Pudo haberse anotado: se saca la pregunta, que ofrecería repetirlo.
+      if (incierto(e)) {
+        setPreguntando((p) => ({ ...p, [clave]: false }));
+        setSinSaber(clave);
+      } else {
+        setFallosDeEnvio((f) => ({ ...f, [clave]: falloDe(e).mensaje }));
+        alCambiar();
+      }
     } finally {
       tomado.current = false;
       setEnviando(null);
@@ -190,6 +197,15 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
   }
 
   const ocupado = enviando !== null;
+
+  /** Lo que quedó anotado se ve en la pantalla de abajo: la hoja se cierra, salvo que haya otros textos a medias. */
+  function verComoQuedo(clave: string) {
+    setSinSaber(null);
+    alCambiar();
+    const otros = Object.entries(textos).some(([k, t]) => k !== clave && escribible(k) && t !== borradores[k]?.texto);
+    if (otros) setDescartando(true);
+    else alCerrar();
+  }
 
   return (
     <Hoja titulo={titulo ?? TITULOS[tarea.tipo]} alCerrar={cerrar} bloqueada={ocupado}>
@@ -290,6 +306,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
           {errorDeEnvio && <p role="alert">{errorDeEnvio}</p>}
         </div>
       )}
+      {sinSaber !== null && <NoSabemosSiSeGuardo alVer={leerHoy} alVisto={() => verComoQuedo(sinSaber)} />}
       {descartando && <HojaDePregunta seguir={() => setDescartando(false)} salir={alCerrar} />}
     </Hoja>
   );

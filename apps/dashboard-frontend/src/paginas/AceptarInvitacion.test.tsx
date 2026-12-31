@@ -7,6 +7,8 @@ import { AceptarInvitacion } from "./AceptarInvitacion";
 
 vi.mock("../auth/useContinuarTrasLogin", () => ({ useContinuarTrasLogin: () => vi.fn() }));
 
+vi.mock("../auth/SesionContext", () => ({ useSesion: () => ({ recargar: vi.fn() }) }));
+
 vi.mock("../api/auth", () => ({ aceptarInvitacion: vi.fn().mockResolvedValue({}) }));
 
 afterEach(() => {

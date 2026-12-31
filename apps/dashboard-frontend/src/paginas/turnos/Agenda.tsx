@@ -8,6 +8,7 @@ import type { Hueco } from "../../api/tiposDeHoy";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { Chip } from "../../compartido/ui/Pastilla";
+import { pedirCierre } from "../../compartido/salidas";
 import { useCarga } from "../../compartido/useCarga";
 import type { Accion } from "../../compartido/turnos/AccionesTurno";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
@@ -173,19 +174,21 @@ export function Agenda(props: Props) {
   // Si lo tocado dejó de estar (turno cancelado o movido, hueco ocupado), se olvida.
   if (elegido !== null && turnos !== null && pedidos.carga === "lista" && !tocado && !huecoTocado) setElegido(null);
 
-  function elegir(turno: Turno) {
+  function mostrar(clave: string) {
     alOlvidarAviso();
     porElegir.current = true;
-    setElegido(turno.id);
-    if (turno.id === elegido) panel.current?.focus();
+    setElegido(clave);
+    if (clave === elegido) panel.current?.focus();
   }
 
-  function elegirHueco(hueco: HuecoDeAgenda) {
-    alOlvidarAviso();
-    porElegir.current = true;
-    setElegido(hueco.clave);
-    if (hueco.clave === elegido) panel.current?.focus();
+  /** Lo que ya está a la vista no se cierra: no hay nada que preguntar. */
+  function abrir(clave: string) {
+    if (clave === (huecoVisto?.clave ?? detalle?.id)) mostrar(clave);
+    else pedirCierre(() => mostrar(clave));
   }
+
+  const elegir = (turno: Turno) => abrir(turno.id);
+  const elegirHueco = (hueco: HuecoDeAgenda) => abrir(hueco.clave);
 
   /** La clave del ofrecimiento cambia si se suma gente: se puede volver a ofrecer. */
   const marcaDeHueco = (h: HuecoDeAgenda) => `${h.clave}|${h.personas_en_espera}`;
@@ -238,7 +241,10 @@ export function Agenda(props: Props) {
     if (enPanel && detalle) setElegido(detalle.id);
   }
 
-  function cambiarVista(nueva: VistaAgenda) {
+  const cambiarVista = (nueva: VistaAgenda) => pedirCierre(() => verVista(nueva));
+  const irA = (nuevo: string) => pedirCierre(() => verDia(nuevo));
+
+  function verVista(nueva: VistaAgenda) {
     alOlvidarAviso();
     setVista(nueva);
     guardarVistaAgenda(nueva);
@@ -246,7 +252,7 @@ export function Agenda(props: Props) {
     setEnviados(new Set());
   }
 
-  function irA(nuevo: string) {
+  function verDia(nuevo: string) {
     alOlvidarAviso();
     setDia(nuevo);
     setElegido(null);
@@ -325,10 +331,12 @@ export function Agenda(props: Props) {
           color={color}
           enColumnas={enColumnas}
           alElegirTurno={elegir}
-          alElegirDia={(d) => {
-            irA(d);
-            cambiarVista("dia");
-          }}
+          alElegirDia={(d) =>
+            pedirCierre(() => {
+              verDia(d);
+              verVista("dia");
+            })
+          }
         />
       );
     }
@@ -438,8 +446,11 @@ export function Agenda(props: Props) {
             <label>
               Profesional
               <select value={profesionalId} onChange={(e) => {
-                alOlvidarAviso();
-                setProfesionalId(e.target.value);
+                const elegido = e.target.value;
+                pedirCierre(() => {
+                  alOlvidarAviso();
+                  setProfesionalId(elegido);
+                });
               }}>
                 <option value="">Todos</option>
                 {profesionales.map((p) => (
@@ -452,8 +463,11 @@ export function Agenda(props: Props) {
             <label>
               Estado
               <select value={estado} onChange={(e) => {
-                alOlvidarAviso();
-                setEstado(e.target.value as EstadoTurno | "");
+                const elegido = e.target.value as EstadoTurno | "";
+                pedirCierre(() => {
+                  alOlvidarAviso();
+                  setEstado(elegido);
+                });
               }}>
                 <option value="">Todos menos cancelados</option>
                 {ESTADOS_TURNO.map((e) => (
@@ -470,10 +484,12 @@ export function Agenda(props: Props) {
         <div className="agenda-opciones" role="group" aria-label="Equipo">
           <Chip
             seleccionado={profesionalId === ""}
-            onClick={() => {
-              alOlvidarAviso();
-              setProfesionalId("");
-            }}
+            onClick={() =>
+              pedirCierre(() => {
+                alOlvidarAviso();
+                setProfesionalId("");
+              })
+            }
           >
             Todo el equipo
           </Chip>
@@ -483,10 +499,12 @@ export function Agenda(props: Props) {
               <Chip
                 key={p.id}
                 seleccionado={profesionalId === p.id}
-                onClick={() => {
-                  alOlvidarAviso();
-                  setProfesionalId(p.id);
-                }}
+                onClick={() =>
+                  pedirCierre(() => {
+                    alOlvidarAviso();
+                    setProfesionalId(p.id);
+                  })
+                }
               >
                 {p.name}
               </Chip>
@@ -531,10 +549,12 @@ export function Agenda(props: Props) {
               : `Hueco libre de ${horaDe(huecoVisto!.start_at)} a ${horaDe(huecoVisto!.end_at)} con ${huecoVisto!.professional_name}`
           }
           lateral
-          alCerrar={() => {
-            if (detalle) alOlvidarAviso(detalle.id);
-            setElegido(null);
-          }}
+          alCerrar={() =>
+            pedirCierre(() => {
+              if (detalle) alOlvidarAviso(detalle.id);
+              setElegido(null);
+            })
+          }
         >
           {avisoEnHoja && aviso}
           {talon}

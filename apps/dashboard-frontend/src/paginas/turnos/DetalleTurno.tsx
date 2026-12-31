@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Turno } from "../../api/turnos";
 import { Boton } from "../../compartido/ui/Boton";
 import { Sello } from "../../compartido/ui/Sello";
@@ -24,6 +25,8 @@ interface Props {
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
 export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas }: Props) {
+  // Mientras no se elige qué nota queda, las acciones del turno no se ven (siguen montadas: no pierden lo suyo).
+  const [notaEnChoque, setNotaEnChoque] = useState(false);
   const cambio = pideCambio(turno);
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
@@ -31,7 +34,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
   // Se recuerda antes de la hora, a un turno confirmado y con alguien a quien escribirle.
   const seRecuerda = turno.status === "confirmed" && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
   const pie = conAcciones && (
-    <>
+    <div className="turno-pie" hidden={notaEnChoque}>
       {seRecuerda && (
         // Ya enviado sigue pudiendo tomar el foco: al cerrar la hoja vuelve acá.
         <Boton
@@ -60,7 +63,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
         {...(alActuar ? { alActuar } : {})}
         {...(alHacer ? { alHacer } : {})}
       />
-    </>
+    </div>
   );
 
   return (
@@ -114,6 +117,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           clienteId={turno.end_customer_id}
           nombre={nombreCompleto(turno)}
           alFallarAfuera={alFallarNotas}
+          alChocar={setNotaEnChoque}
           {...(alActuar ? { alEditar: alActuar } : {})}
         />
       )}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
-import { anonimizarCliente, type Cliente, type ResultadoAnonimizar } from "../../api/clientes";
+import { anonimizarCliente, detalleCliente, type Cliente, type ResultadoAnonimizar } from "../../api/clientes";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
+import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { fallaAlGuardar } from "./estadosClientes";
 import { useFocoEnElError } from "./useFocoEnElError";
@@ -11,14 +12,10 @@ import { useFocoEnElError } from "./useFocoEnElError";
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
 export const PALABRA_CONFIRMACION = "ANONIMIZAR";
 
-/** Sin respuesta o con una falla del servidor no se sabe si se aplicó: repetirlo no hace daño (es idempotente). */
-export const MENSAJE_ANONIMIZAR_SIN_CONFIRMAR =
-  "No pudimos confirmar si la ficha se anonimizó. Revisá la lista antes de probar de nuevo.";
-
 interface Props {
   cliente: Cliente;
   alAnonimizar: (resultado: ResultadoAnonimizar) => void;
-  /** Al cerrar tras un intento sin confirmar: hay que volver a pedir la ficha y la lista. */
+  /** Tras un intento sin respuesta: hay que volver a pedir la ficha y la lista. */
   alDudar: () => void;
 }
 
@@ -49,7 +46,7 @@ export function AvisoAnonimizado({ resultado }: { resultado: ResultadoAnonimizar
 /** Derecho al olvido: explica qué pasa, exige escribir una palabra y recién ahí llama al backend. */
 export function AnonimizarCliente({ cliente, alAnonimizar, alDudar }: Props) {
   const [abierto, setAbierto] = useState(false);
-  const dudoso = useRef(false);
+  const [sinSaber, setSinSaber] = useState(false);
   const [texto, setTexto] = useState("");
   const [contrasena, setContrasena] = useState("");
   const { estado } = useSesion();
@@ -70,17 +67,14 @@ export function AnonimizarCliente({ cliente, alAnonimizar, alDudar }: Props) {
       setContrasena("");
       setTexto("");
       setAbierto(false);
-      dudoso.current = false;
       alAnonimizar(r);
     } catch (e) {
       // Cancelar el código no es un error: no se anonimizó nada y la confirmación sigue abierta.
       if (esAccionCancelada(e)) setError(null);
       else if (e instanceof ErrorApi && e.codigo === "contrasena_actual_incorrecta") {
         setErrorDeContrasena({ texto: "La contraseña actual no es correcta." });
-      } else if (fallaAlGuardar(e)) {
-        dudoso.current = true;
-        setError(MENSAJE_ANONIMIZAR_SIN_CONFIRMAR);
-      } else setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
+      } else if (fallaAlGuardar(e)) setSinSaber(true);
+      else setError(erroresDeApi(e).general ?? "No se pudo anonimizar");
     }
     setTrabajando(false);
   }
@@ -92,8 +86,6 @@ export function AnonimizarCliente({ cliente, alAnonimizar, alDudar }: Props) {
     setError(null);
     setErrorDeContrasena(null);
     setAbierto(false);
-    if (dudoso.current) alDudar();
-    dudoso.current = false;
   }
 
   const coincide = texto.trim() === PALABRA_CONFIRMACION && (!pideContrasena || contrasena !== "");
@@ -165,6 +157,16 @@ export function AnonimizarCliente({ cliente, alAnonimizar, alDudar }: Props) {
             </form>
           </div>
         </Hoja>
+      )}
+      {sinSaber && (
+        <NoSabemosSiSeGuardo
+          alVer={() => detalleCliente(cliente.id)}
+          alVisto={() => {
+            setSinSaber(false);
+            cancelar();
+            alDudar();
+          }}
+        />
       )}
     </>
   );
