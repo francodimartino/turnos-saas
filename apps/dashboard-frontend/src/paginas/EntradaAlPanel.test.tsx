@@ -777,7 +777,7 @@ describe("sin saber si el envío sin sesión se guardó", () => {
     const backend = instalarBackend({
       "GET /auth/sesion": [SIN_SESION],
       "POST /auth/login": [{ cuerpo: { siguiente_paso: "enrolar_mfa", expira_en: 3600 } }],
-      "POST /auth/mfa/enrolar": [{ cuerpo: { factor_id: "f-1", qr_code: "data:,", secret: "ABC" } }],
+      "POST /auth/mfa/enrolar": [{ cuerpo: { factor_id: "factor-totp", qr_code: "data:,", secret: "ABC" } }],
       "POST /auth/mfa/verificar": respuesta,
     });
     montar("/login");
