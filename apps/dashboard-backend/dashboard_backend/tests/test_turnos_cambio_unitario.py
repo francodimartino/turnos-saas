@@ -79,14 +79,14 @@ async def test_sin_approve_bookings_es_403_y_no_toca_nada(accion):
 
 
 @pytest.mark.parametrize("accion", RUTAS)
-async def test_con_exactamente_approve_bookings_alcanza_aunque_no_sea_owner(accion):
+async def test_con_ver_y_aprobar_turnos_alcanza_aunque_no_sea_owner(accion):
     app, conn, _, _ = app_turnos()
     fila = _con_cambio(conn)
     conn.estado_staff.update({"is_owner": False, "tiene": True})
     r = await http(app).post(f"/turnos/{fila['id']}/cambio/{accion}", headers=_h())
     assert r.status_code == 200, r.text
     permisos = [args[2] for sql, args in conn.ejecutado if "tenant_user_permissions" in sql]
-    assert permisos[0] == "approve_bookings"
+    assert set(permisos) == {"view_bookings", "approve_bookings"}
 
 
 @pytest.mark.parametrize("accion", RUTAS)

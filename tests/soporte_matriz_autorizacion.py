@@ -11,7 +11,8 @@ roles son cuatro:
   - `admin_aal2`   administrador de la plataforma con el segundo factor verificado.
   - `con_secreto`  quien llama a un webhook con el secreto de la integración; sin secreto o con otro es `anonimo`.
 
-Un endpoint puede declarar además `permiso` (una clave de `platform_auth.Permiso`) y `nota`. Quien no está en `acceso`
+Un endpoint puede declarar además `permiso` (una clave de `platform_auth.Permiso`, o la lista de las que se exigen
+juntas) y `nota`. Quien no está en `acceso`
 tiene que recibir 401, 403 o 404 y un cuerpo sin datos. Un servicio nuevo se agrega a `contratos/autorizacion.json` y a
 `SERVICIOS` de `tests/test_matriz_autorizacion.py` (una clase que arma su app de prueba y sabe llamar como cada
 rol); los tests parametrizados lo recorren sin más cambios.
@@ -30,6 +31,12 @@ ROLES = ("anonimo", "cliente_web", "staff", "owner", "admin_aal1", "admin_aal2",
 CODIGOS_DE_RECHAZO = (401, 403, 404)
 CLAVES_DEL_ERROR_DE_DOMINIO = {"detail"}
 _METODOS = ("get", "post", "put", "patch", "delete")
+
+
+def permisos_de(entrada: dict) -> tuple[str, ...]:
+    """Los permisos que exige un endpoint: `permiso` es una clave o la lista de claves que se piden juntas."""
+    valor = entrada.get("permiso") or []
+    return (valor,) if isinstance(valor, str) else tuple(valor)
 
 
 def cargar_matriz() -> dict[str, Any]:
