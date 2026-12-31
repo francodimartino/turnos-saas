@@ -20,6 +20,7 @@ Rutas:
 - `/<slug>/mis-turnos`: los turnos de la persona en ese negocio (ver "Mis turnos"). Mismas reglas de slug que `/<slug>`.
 - `/<slug>/mis-datos`: ver, cambiar y borrar los datos propios (ver "Mis datos"). Mismas reglas de slug.
 - `/<slug>/turno#<token>`: un turno desde su enlace privado, sin sesión (ver "Turno desde el enlace"). Mismas reglas de slug.
+- `/<slug>/hueco#<token>`: tomar el horario que ofrece un aviso de hueco (ver "Hueco desde el aviso"). Mismas reglas de slug.
 
 ## Página del negocio
 
@@ -173,6 +174,22 @@ con las rutas `POST /negocios/{slug}/enlace-turno` y sus `confirmar`, `cancelar`
 - **Respuesta incierta**: como en "Mis turnos", se relee el turno antes de afirmar nada.
 - Esta pantalla solo atiende enlaces ya emitidos: la web no emite ninguno.
 
+## Hueco desde el aviso
+
+`/<slug>/hueco#<token>` (`src/paginas/HuecoDelEnlace.tsx` y `src/paginas/negocio/enlace/PanelDelHueco.tsx`) muestra el horario
+que ofrece un aviso de lista de espera (`POST /negocios/{slug}/aviso-hueco`: servicio, profesional y horario) y lo toma con
+`POST .../aviso-hueco/confirmar`. El token se maneja igual que en el enlace de un turno (`RutaDeEnlace`).
+
+- **Ingreso.** Tomarlo exige la sesión del email con el que la persona se anotó: sin sesión se pide el código (los mismos
+  pasos de la reserva) y con el código se toma. Con sesión, se confirma con un botón. Si el servidor pide datos o la
+  política, aparece el formulario de la reserva.
+- **Lo toma quien confirma primero.** Con 409 `horario_ocupado` se dice que ya no está libre y se ofrece elegir otro.
+- **Enlace que no sirve** (404 `hueco_no_disponible`): vencido, usado, revocado e inválido responden igual, así que se
+  explica con un solo texto.
+- **Otro email** (403): se puede ingresar con otro. **Sesión vencida** (401): se pide un código nuevo.
+- **Sin respuesta o 5xx al confirmar.** La ruta no tiene `Idempotency-Key`: se busca el turno en `mis-turnos`; si no figura,
+  no se afirma que no se tomó y se puede reintentar (un horario ya tomado no se duplica).
+
 ## Mis datos
 
 `src/paginas/misDatos/` (`PanelDeMisDatos.tsx`) muestra lo que el negocio guarda de la persona y deja cambiarlo o borrarlo:
@@ -211,7 +228,7 @@ con las rutas `POST /negocios/{slug}/enlace-turno` y sus `confirmar`, `cancelar`
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
 - `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion`,
-  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos`, `editarMisDatos`, `pedirCodigoDeEmail`, `cambiarEmail` y `borrarMisDatos`. `enlace.ts`: las cinco llamadas del enlace privado. `reservas.ts`: `reservar` (con la clave de idempotencia). `reportes.ts`: `denunciarNegocio`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos`, `editarMisDatos`, `pedirCodigoDeEmail`, `cambiarEmail` y `borrarMisDatos`. `enlace.ts`: las cinco llamadas del enlace privado y las dos del aviso de hueco (`verHueco`, `tomarHueco`). `reservas.ts`: `reservar` (con la clave de idempotencia). `reportes.ts`: `denunciarNegocio`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 - `relojDelServidor.ts`: la diferencia entre la hora del servidor (cabecera `Date` de cualquier respuesta, `cliente.ts` la

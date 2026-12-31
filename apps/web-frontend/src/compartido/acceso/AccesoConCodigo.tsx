@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { CampoEmail, ID_CAMPO_EMAIL } from "./CampoEmail";
 import { normalizarEmail } from "./codigo";
 import { PasoCodigo } from "./PasoCodigo";
@@ -12,19 +12,24 @@ interface Props {
   /** Aviso de por qué hay que ingresar (por ejemplo, que la sesión venció). */
   aviso: string | null;
   /** El código se canjeó bien. */
-  onSesion: () => void;
+  onSesion: () => void | Promise<void>;
+  /** Clase del botón que pide el código. */
+  claseBoton?: string;
+  /** Cómo se dibuja el paso del código, si la pantalla tiene el suyo. */
+  pasoDeCodigo?: (acceso: ReturnType<typeof useAccesoPorCodigo>, email: string, vigenciaMin: number) => ReactNode;
   /** Cómo se canjea el código; por defecto abre la sesión (ver `useAccesoPorCodigo`). */
   canjear?: (slug: string, email: string, codigo: string, senal: AbortSignal) => Promise<unknown>;
 }
 
 /** Ingreso por código de las pantallas con sesión (mis turnos, mis datos): email, verificación anti-bots y código, los mismos pasos que al reservar. */
-export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear }: Props) {
+export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear, claseBoton, pasoDeCodigo }: Props) {
   const [email, setEmail] = useState("");
   const [errorEmail, setErrorEmail] = useState<string | undefined>(undefined);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(), canjear });
 
   if (acceso.fase.tipo === "codigo") {
+    if (pasoDeCodigo !== undefined) return pasoDeCodigo(acceso, acceso.fase.email, acceso.fase.vigenciaMin);
     return (
       <PasoCodigo
         email={acceso.fase.email}
@@ -39,6 +44,7 @@ export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear }
   return (
     <FormularioDeIngreso
       introduccion={introduccion}
+      claseBoton={claseBoton}
       email={email}
       onEmail={setEmail}
       error={errorEmail}
@@ -67,6 +73,7 @@ export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear }
 /** El widget vive solo mientras este paso está en pantalla (el token es de un solo uso). */
 function FormularioDeIngreso({
   introduccion,
+  claseBoton = "ui-boton ui-boton-primario",
   email,
   onEmail,
   error,
@@ -75,6 +82,7 @@ function FormularioDeIngreso({
   onEnviar,
 }: {
   introduccion: string;
+  claseBoton: string | undefined;
   email: string;
   onEmail: (v: string) => void;
   error: string | undefined;
@@ -103,7 +111,7 @@ function FormularioDeIngreso({
       )}
       <CampoEmail valor={email} onCambio={onEmail} error={error} ayuda="" />
       {turnstile.widget}
-      <button type="submit" className="ui-boton ui-boton-primario" disabled={enviando || (turnstile.activo && turnstile.token === null)}>
+      <button type="submit" className={claseBoton} disabled={enviando || (turnstile.activo && turnstile.token === null)}>
         {enviando ? "Mandando…" : "Mandame el código"}
       </button>
     </form>

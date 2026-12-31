@@ -1,6 +1,7 @@
 import { solicitar } from "./cliente";
 import type { Cancelacion, Movimiento } from "./turnos";
 import type { HuecosParaMover } from "./negocios";
+import type { Reserva } from "./reservas";
 import type { Esquemas } from "./tipos";
 
 /**
@@ -32,4 +33,19 @@ export function horariosDelEnlace(slug: string, token: string, rango: { desde: s
 
 export function moverPorEnlace(slug: string, token: string, inicio: string, senal?: AbortSignal): Promise<Movimiento> {
   return solicitar<Movimiento>(ruta(slug, "/mover"), { metodo: "POST", cuerpo: { token, inicio }, senal });
+}
+
+export type HuecoOfrecido = Esquemas["HuecoOfrecidoOut"];
+export type TomarHueco = Esquemas["TomarHuecoIn"];
+
+const rutaDelHueco = (slug: string, accion = "") => `/negocios/${encodeURIComponent(slug)}/aviso-hueco${accion}`;
+
+/** Lo que ofrece el enlace de un aviso de hueco. Sin sesión y sin escribir nada. */
+export function verHueco(slug: string, token: string, senal?: AbortSignal): Promise<HuecoOfrecido> {
+  return solicitar<HuecoOfrecido>(rutaDelHueco(slug), { metodo: "POST", cuerpo: { token }, senal });
+}
+
+/** Toma el hueco (crea el turno). Exige la sesión de la misma persona que se anotó en la lista de espera. */
+export function tomarHueco(slug: string, pedido: TomarHueco, senal?: AbortSignal): Promise<Reserva> {
+  return solicitar<Reserva>(rutaDelHueco(slug, "/confirmar"), { metodo: "POST", cuerpo: pedido, senal });
 }

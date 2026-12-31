@@ -11,14 +11,14 @@ export function esEnlaceInvalido(e: unknown): boolean {
 }
 
 /** Por qué no se pudo mostrar el turno. */
-export function mensajeAlVerElTurno(e: unknown): string {
+export function mensajeAlVerElTurno(e: unknown, que = "tu turno"): string {
   if (e instanceof ErrorRed && e.causa === "sin_conexion") return "Sin conexión. Revisá internet y probá de nuevo.";
   if (e instanceof ErrorApi && e.codigo === "demasiados_intentos") {
     const espera = e.reintentarEnSeg === null ? "en un rato" : `en ${textoEspera(e.reintentarEnSeg)}`;
     return `Probaste muchas veces. Probá de nuevo ${espera}.`;
   }
   if (e instanceof ErrorApi && e.estado === 503) return conEspera("El servicio no está disponible en este momento.", e);
-  return "No pudimos cargar tu turno. Probá de nuevo en unos instantes.";
+  return `No pudimos cargar ${que}. Probá de nuevo en unos instantes.`;
 }
 
 const SIN_CONFIRMAR: Record<AccionDelEnlace, string> = {
@@ -40,4 +40,8 @@ export function hastaCuando(limite: Date, ahora: Date, zona: string): string {
   if (dia === hoy) return `${hora} de hoy`;
   if (dia === sumarDias(hoy, 1)) return `${hora} de mañana`;
   return `${hora} del ${fechaLarga(dia)}`;
+}
+
+export function esHuecoNoDisponible(e: unknown): boolean {
+  return e instanceof ErrorApi && e.codigo === "hueco_no_disponible";
 }

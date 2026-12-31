@@ -12,6 +12,7 @@ import { Boton } from "../../../compartido/ui/Boton";
 import { Hoja } from "../../../compartido/ui/Hoja";
 import { cuandoEs, descripcion, resultadoIncierto, textoDemasiadosCambios } from "../../../compartido/turnos";
 import { CambioDeHorario } from "./CambioDeHorario";
+import { CargandoEnlace, NoSePudoCargar, SinSalidaPorElEnlace } from "./Estados";
 import { esEnlaceInvalido, hastaCuando, mensajeAlVerElTurno, sinConfirmar, type AccionDelEnlace } from "./mensajes";
 import { TalonDelEnlace } from "./TalonDelEnlace";
 import "../../../compartido/negocio/negocio.css";
@@ -293,37 +294,20 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
     <div className="pagina-negocio">
       {encabezado}
 
-      {vista.tipo === "cargando" && (
-        <div role="status" aria-busy="true" className="enlace-cargando">
-          <span className="solo-lectores">Cargando tu turno…</span>
-          <div className="esqueleto enlace-esqueleto" aria-hidden="true" />
-        </div>
-      )}
+      {vista.tipo === "cargando" && <CargandoEnlace texto="Cargando tu turno…" />}
 
       {vista.tipo === "error" && (
-        <section className="reserva-paso">
-          <h2 className="reserva-titulo">Algo se trabó.</h2>
-          <p role="alert" className="mensaje-error">
-            {vista.mensaje}
-          </p>
-          <button
-            type="button"
-            className="reserva-principal"
-            onClick={() => {
-              setVista({ tipo: "cargando" });
-              setIntento((n) => n + 1);
-            }}
-          >
-            Reintentar
-          </button>
-        </section>
+        <NoSePudoCargar
+          mensaje={vista.mensaje}
+          onReintentar={() => {
+            setVista({ tipo: "cargando" });
+            setIntento((n) => n + 1);
+          }}
+        />
       )}
 
       {vista.tipo === "invalido" && (
-        <section className="reserva-paso">
-          <h2 ref={titulo} tabIndex={-1} className="reserva-titulo">
-            Este enlace no funciona.
-          </h2>
+        <SinSalidaPorElEnlace titulo="Este enlace no funciona." refTitulo={titulo}>
           {vista.nota !== null && (
             <p role="alert" className="mensaje-error">
               {vista.nota}
@@ -332,7 +316,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
           <Link to={`/${slug}/mis-turnos`} className="reserva-principal ui-enlace-suelto">
             Ver mis turnos
           </Link>
-        </section>
+        </SinSalidaPorElEnlace>
       )}
 
       {vista.tipo === "cancelado" && (
