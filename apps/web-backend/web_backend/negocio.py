@@ -29,7 +29,8 @@ PATRON_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 MAX_LARGO_SLUG = 100
 
 # Lo único de `tenants.settings` que sale por la API pública. Cualquier otra clave (límites de reserva, contacto,
-# horarios, campos extra, notas) queda adentro.
+# horarios, campos extra, notas) queda adentro; `local_contacto` lo muestra solo el enlace privado de un turno, a quien
+# ya no está en plazo para cambiarlo (`enlace_turno`).
 CLAVE_DIRECCION = "local_direccion"
 CLAVES_PUBLICAS_DE_SETTINGS = (CLAVE_DIRECCION, *CLAVES_COLOR, CLAVE_LOGO)
 

@@ -3,6 +3,10 @@
   cancelar              cancela el turno de la ficha de la sesión
   mover                 lo mueve a otro horario: directo, o pidiéndole el cambio al negocio
   horarios_para_mover   los horarios libres donde se lo puede mover
+  ventana_para_mover    los mismos, para un pedido con `desde` y `hasta` y con el límite de anticipación del negocio
+
+La usan las rutas con sesión y las del enlace privado del turno (`enlace_turno`), que además pasan su `canal`: solo se
+cambian día y hora, y las respuestas traen el código corto del turno.
 
 `conn` es la conexión de la transacción del negocio ya abierta (`app.current_tenant_id` fijado). La persona es la ficha
 de la sesión: el turno se busca siempre por negocio y por esa ficha, así que uno de otra persona, de otro negocio o que
@@ -27,13 +31,14 @@ del turno al procesarla y deja el evento como corresponde. Un turno pendiente nu
 que espera la aprobación del negocio no lo mueve (el evento sigue en el horario original), así que ninguno de los dos
 la encola.
 
-Cada cambio deja su fila en `audit_log` con el canal `web` y como actor a la ficha (la fija `fijar_actor`).
+Cada cambio deja su fila en `audit_log` con el canal (`web`, o `enlace`) y como actor a la ficha (la fija
+`fijar_actor`).
 """
 
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from turnos_dominio import (
@@ -59,6 +64,7 @@ from turnos_dominio import (
     horarios_para_mover as dominio_horarios_para_mover,
 )
 from turnos_dominio import limites as lim
+from turnos_dominio.cambios import CanalDelCambio
 from turnos_dominio.mover import alternativas_para_mover
 from turnos_negocio import (
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
@@ -70,11 +76,12 @@ from turnos_negocio import (
 )
 
 from web_backend import consultas_acceso as sql_acceso
+from web_backend import consultas_enlace, huecos
 from web_backend.alternativas import Ofrecidas, con_nombres
 from web_backend.esquemas_reservas import PATRON_UUID
 from web_backend.huecos import ErrorHuecos, anticipacion_del_negocio
 
-CANAL: Literal["web"] = "web"
+CANAL: Literal["web"] = "web"  # el de las rutas con sesión
 RESULTADO_MOVIDO = "movido"
 RESULTADO_PENDIENTE = "pendiente_de_aprobacion"
 ESPERA_REINTENTO_SEG = 1
@@ -204,6 +211,7 @@ class TurnoCanceladoPropio:
     id: uuid.UUID
     inicio: datetime
     fin: datetime
+    codigo: str
 
 
 @dataclass(frozen=True)
@@ -215,6 +223,7 @@ class TurnoMovidoPropio:
     inicio_propuesto: datetime | None
     fin_propuesto: datetime | None
     vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio
+    codigo: str
 
 
 def parsear_id(texto: str) -> uuid.UUID:
@@ -270,13 +279,19 @@ def _traducir(error: Exception) -> ErrorCambio:
 
 
 async def cancelar(
-    conn: Any, *, tenant_id: uuid.UUID, ficha_id: uuid.UUID, turno_id: uuid.UUID, ahora: datetime
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    turno_id: uuid.UUID,
+    ahora: datetime,
+    canal: CanalDelCambio = CANAL,
 ) -> TurnoCanceladoPropio:
     """Cancela el turno de la ficha si falta al menos el plazo del negocio, y avisa al cliente y al negocio."""
     await fijar_actor(conn, ficha_id)
     try:
         cancelado: TurnoCancelado = await cancelar_turno_cliente(
-            conn, tenant_id=tenant_id, end_customer_id=ficha_id, booking_id=turno_id, canal=CANAL, ahora=ahora
+            conn, tenant_id=tenant_id, end_customer_id=ficha_id, booking_id=turno_id, canal=canal, ahora=ahora
         )
     except (ErrorDeTurno, ReservaRechazada) as error:
         raise _traducir(error) from None
@@ -294,7 +309,10 @@ async def cancelar(
     if cancelado.estado_previo == "confirmed":  # un pendiente nunca estuvo en el calendario
         await encolar_sincronizacion_calendario(conn, booking_id=turno_id)
     return TurnoCanceladoPropio(
-        turno_id, cancelado.inicio.astimezone(ZONA_HORARIA), cancelado.fin.astimezone(ZONA_HORARIA)
+        turno_id,
+        cancelado.inicio.astimezone(ZONA_HORARIA),
+        cancelado.fin.astimezone(ZONA_HORARIA),
+        await _codigo(conn, tenant_id, turno_id),
     )
 
 
@@ -306,6 +324,7 @@ async def mover(
     turno_id: uuid.UUID,
     nuevo_inicio: datetime,
     ahora: datetime,
+    canal: CanalDelCambio = CANAL,
 ) -> TurnoMovidoPropio:
     """Mueve el turno de la ficha a `nuevo_inicio` (misma duración y profesional), directo o pidiendo aprobación."""
     dias = await exigir_fecha_en_rango(conn, tenant_id, nuevo_inicio, ahora)
@@ -317,7 +336,7 @@ async def mover(
             end_customer_id=ficha_id,
             booking_id=turno_id,
             nuevo_inicio=nuevo_inicio,
-            canal=CANAL,
+            canal=canal,
             ahora=ahora,
         )
     except _HorarioOcupadoDelDominio:
@@ -361,7 +380,12 @@ async def mover(
         inicio_propuesto=_local(movido.inicio_propuesto),
         fin_propuesto=_local(movido.fin_propuesto),
         vence_en=_local(movido.cambio_pendiente_expira_at),
+        codigo=await _codigo(conn, tenant_id, turno_id),
     )
+
+
+async def _codigo(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> str:
+    return await conn.fetchval(consultas_enlace.SQL_CODIGO, tenant_id, turno_id)
 
 
 def _local(instante: datetime | None) -> datetime | None:
@@ -383,3 +407,29 @@ async def horarios_para_mover(
         )
     except (ErrorDeTurno, ReservaRechazada) as error:
         raise _traducir(error) from None
+
+
+async def ventana_para_mover(
+    conn: Any,
+    *,
+    tenant_id: uuid.UUID,
+    ficha_id: uuid.UUID,
+    turno_id: uuid.UUID,
+    desde: date,
+    hasta: date,
+    ahora: datetime,
+) -> tuple[list[Ventana], huecos.RangoAcotado]:
+    """`horarios_para_mover` de las fechas pedidas, recortadas al límite del negocio (`huecos.ErrorHuecos` si no van).
+
+    Si el pedido empieza después del último día consultable no hay nada que ofrecer, pero el turno se valida igual
+    (propio, vigente, dentro del plazo) mirando ese último día: la respuesta no cambia según el turno sea o no de la
+    persona.
+    """
+    hoy = huecos.validar_rango(desde, hasta, ahora)
+    dias = await huecos.anticipacion_del_negocio(conn, tenant_id)
+    acotado = huecos.acotar_rango(desde, hasta, hoy, dias)
+    rango: Ventana = acotado.rango or huecos.ventana_del_dia(acotado.ultima_fecha)
+    libres = await horarios_para_mover(
+        conn, tenant_id=tenant_id, ficha_id=ficha_id, turno_id=turno_id, rango=rango, ahora=ahora
+    )
+    return ([] if acotado.rango is None else libres), acotado
