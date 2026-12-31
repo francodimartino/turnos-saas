@@ -73,6 +73,7 @@ from dashboard_backend.errores_db import (
 )
 from dashboard_backend.idempotencia import configurar_secreto as configurar_secreto_idempotencia
 from dashboard_backend.idempotencia_http import instalar as instalar_idempotencia
+from dashboard_backend.rutas_agenda import router as router_agenda
 from dashboard_backend.rutas_auth import router as router_auth
 from dashboard_backend.rutas_auth import servicios_auth
 from dashboard_backend.rutas_avisos import router as router_avisos
@@ -81,6 +82,7 @@ from dashboard_backend.rutas_catalogo import router as router_catalogo
 from dashboard_backend.rutas_clientes import router as router_clientes
 from dashboard_backend.rutas_cuenta import router as router_cuenta
 from dashboard_backend.rutas_disponibilidad import router as router_disponibilidad
+from dashboard_backend.rutas_lista_espera import router as router_lista_espera
 from dashboard_backend.rutas_marca import router as router_marca
 from dashboard_backend.rutas_recuperacion import router as router_recuperacion
 from dashboard_backend.rutas_settings import router as router_settings
@@ -376,6 +378,8 @@ def crear_app(
     app.include_router(router_recuperacion)
     app.include_router(router_catalogo)
     app.include_router(router_disponibilidad)
+    app.include_router(router_agenda)
+    app.include_router(router_lista_espera)
     app.include_router(router_settings)
     app.include_router(router_avisos)
     app.include_router(router_marca)

@@ -210,7 +210,7 @@ def archivos_de(frontend: str) -> list[Path]:
         ruta
         for ruta in sorted((RAIZ / "apps" / frontend / "src").rglob("*.ts*"))
         if ruta.suffix in {".ts", ".tsx"}
-        and not ({"generado", "test"} & set(ruta.parts))
+        and not ({"generado", "test"} & set(ruta.relative_to(RAIZ).parts))
         and not re.search(r"\.(test|spec)\.", ruta.name)
     ]
 

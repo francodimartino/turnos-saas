@@ -1194,3 +1194,83 @@ async def test_el_aviso_al_liberado_de_un_movimiento_del_panel_lleva_origen_pane
     assert r.status_code == 200, r.text
     ((_, args),) = _avisos_de_vencimiento(conn)
     assert args[5] == "panel"
+
+
+# --- recordatorio, confirmación del cliente y notas ---------------------------------------------------------------
+
+
+def _con_turnos_listados(conn, cantidad):
+    conn.listado = [fila_turno(TENANT, status="confirmed") for _ in range(cantidad)]
+    return [f["id"] for f in conn.listado]
+
+
+async def _listar(app):
+    r = await http(app).get("/turnos?desde=2030-03-01T00:00:00Z&hasta=2030-03-31T00:00:00Z", headers=_h(escribe=False))
+    assert r.status_code == 200, r.text
+    return r.json()["turnos"]
+
+
+async def test_el_listado_dice_si_hay_recordatorio_y_si_el_cliente_confirmo_y_nunca_trae_notas():
+    app, conn, _, _ = app_turnos()
+    primero, segundo = _con_turnos_listados(conn, 2)
+    conn.seguimiento = {primero: (True, False), segundo: (False, True)}
+
+    turnos = await _listar(app)
+
+    assert [(x["recordatorio_enviado"], x["cliente_confirmo"]) for x in turnos] == [(True, False), (False, True)]
+    assert all("notas" not in x for x in turnos)
+    assert conn.ejecuciones(t.SQL_SEGUIMIENTO) == [(TENANT, [primero, segundo])]
+    assert not conn.ejecuciones(t.SQL_NOTAS)
+
+
+async def test_el_seguimiento_del_listado_es_una_sola_consulta_para_toda_la_pagina():
+    consultas = []
+    for cantidad in (1, 20):
+        app, conn, _, _ = app_turnos()
+        _con_turnos_listados(conn, cantidad)
+        await _listar(app)
+        consultas.append(len(conn.ejecutado))
+    assert consultas[0] == consultas[1]
+
+
+async def test_el_detalle_trae_las_notas_de_la_ficha_y_el_seguimiento():
+    app, conn, _, _ = app_turnos()
+    turno_id = uuid.uuid4()
+    conn.detalle = fila_turno(TENANT, id=turno_id, status="confirmed")
+    conn.seguimiento = {turno_id: (True, True)}
+    conn.notas = {conn.detalle["end_customer_id"]: "Prefiere que no le hablen"}
+
+    cuerpo = (await http(app).get(f"/turnos/{turno_id}", headers=_h(escribe=False))).json()
+
+    assert cuerpo["notas"] == "Prefiere que no le hablen"
+    assert (cuerpo["recordatorio_enviado"], cuerpo["cliente_confirmo"]) == (True, True)
+    assert conn.ejecuciones(t.SQL_NOTAS) == [(TENANT, conn.detalle["end_customer_id"])]
+
+
+async def test_el_detalle_sin_notas_las_da_en_null():
+    app, conn, _, _ = app_turnos()
+    turno_id = uuid.uuid4()
+    conn.detalle = fila_turno(TENANT, id=turno_id, status="confirmed")
+    cuerpo = (await http(app).get(f"/turnos/{turno_id}", headers=_h(escribe=False))).json()
+    assert cuerpo["notas"] is None
+    assert (cuerpo["recordatorio_enviado"], cuerpo["cliente_confirmo"]) == (False, False)
+
+
+async def test_reprogramar_desde_el_panel_no_cambia_servicio_ni_profesional():
+    app, conn, _, _ = app_turnos()
+    fila = fila_turno(TENANT, status="confirmed", pending_expires_at=None)
+    conn.turnos[fila["id"]] = fila
+    antes = (fila["service_id"], fila["professional_id"])
+
+    r = await http(app).post(
+        f"/turnos/{fila['id']}/mover",
+        json={
+            "start_at": "2030-03-05T10:00:00-03:00",
+            "service_id": str(uuid.uuid4()),
+            "professional_id": str(uuid.uuid4()),
+        },
+        headers=_h(escribe=True),
+    )
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["service_id"], r.json()["professional_id"]) == tuple(str(x) for x in antes)

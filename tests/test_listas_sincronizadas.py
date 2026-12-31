@@ -50,7 +50,7 @@ def _raices_reales(raiz: Path) -> set[str]:
         c.relative_to(raiz).as_posix()
         for c in candidatas
         if c.is_dir()
-        and "node_modules" not in c.parts
+        and "node_modules" not in c.relative_to(raiz).parts
         and any(h.is_dir() and (h / "__init__.py").exists() for h in c.iterdir())
     }
 

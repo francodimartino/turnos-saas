@@ -479,7 +479,7 @@ def test_solo_el_admin_backend_activa_la_alerta_de_ingresos():
     quienes = sorted(
         str(p.relative_to(apps).parts[0])
         for p in apps.rglob("*.py")
-        if "tests" not in p.parts
+        if "tests" not in p.relative_to(apps).parts
         and p.name != "alertas_seguridad.py"
         and "alertar_ingresos_plataforma=True" in p.read_text(encoding="utf-8")
     )

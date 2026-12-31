@@ -362,3 +362,57 @@ async def test_clientes_offset_desmedido_es_422_y_uno_valido_es_200():
     assert r.status_code == 422
     r = await http(app).get("/clientes?offset=10", headers=h)
     assert r.status_code == 200, r.text
+
+
+# --- notas internas -----------------------------------------------------------------------------------------------
+
+
+def _ficha(conn, **kw):
+    fila = conn._fila(tenant_id=TENANT, phone=TEL_E164, name="Cliente", **kw)
+    conn.clientes[fila["id"]] = fila
+    return fila
+
+
+async def _patch(app, fila, cuerpo, **kw):
+    return await http(app).patch(f"/clientes/{fila['id']}", json=cuerpo, headers=_h(escribe=True), **kw)
+
+
+async def test_el_patch_guarda_las_notas_recortadas_y_la_auditoria_solo_nombra_el_campo():
+    app, conn, _ = app_clientes()
+    fila = _ficha(conn)
+
+    r = await _patch(app, fila, {"notas": "  Alérgica a un producto  "})
+
+    assert r.status_code == 200, r.text
+    assert r.json()["notas"] == "Alérgica a un producto"
+    assert [json.loads(a[3]) for a in conn.auditoria] == [{"campos": ["notas"]}]
+    assert "Alérgica" not in repr(conn.auditoria)
+
+
+async def test_las_notas_se_borran_con_null_o_vacio_y_sin_enviarlas_no_se_tocan():
+    app, conn, _ = app_clientes()
+    fila = _ficha(conn, notas="Algo")
+
+    assert (await _patch(app, fila, {"name": "Otro"})).json()["notas"] == "Algo"
+    assert (await _patch(app, fila, {"notas": None})).json()["notas"] is None
+    fila["notas"] = "Algo"
+    assert (await _patch(app, fila, {"notas": "   "})).json()["notas"] is None
+
+
+async def test_las_notas_tienen_tope_y_no_admiten_nul():
+    app, conn, _ = app_clientes()
+    fila = _ficha(conn)
+    assert (await _patch(app, fila, {"notas": "a" * 1000})).status_code == 200
+    assert (await _patch(app, fila, {"notas": "a" * 1001})).status_code == 422
+    r = await _patch(app, fila, {"notas": "a\x00b"})
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (422, "notas_invalidas")
+    assert fila["notas"] == "a" * 1000
+
+
+async def test_la_ficha_trae_las_notas_y_el_listado_no():
+    app, conn, _ = app_clientes()
+    fila = _ficha(conn, notas="Algo")
+    ficha = await http(app).get(f"/clientes/{fila['id']}", headers=_h(escribe=False))
+    assert ficha.json()["notas"] == "Algo"
+    listado = await http(app).get("/clientes", headers=_h(escribe=False))
+    assert listado.json()["clientes"] and all("notas" not in c for c in listado.json()["clientes"])

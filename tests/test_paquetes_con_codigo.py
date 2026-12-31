@@ -19,7 +19,7 @@ def paquetes_sin_codigo(raiz: Path) -> list[str]:
     """Nombres de los paquetes de `raiz` cuyo único módulo es un `__init__.py` de hasta una línea."""
     vacios = []
     for carpeta in sorted(p for p in raiz.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))):
-        modulos = [m for m in carpeta.rglob("*.py") if "__pycache__" not in m.parts]
+        modulos = [m for m in carpeta.rglob("*.py") if "__pycache__" not in m.relative_to(carpeta).parts]
         otros = [m for m in modulos if m.name != "__init__.py"]
         inits = [m for m in modulos if m.name == "__init__.py"]
         if not otros and all(_lineas_con_contenido(i) <= 1 for i in inits):

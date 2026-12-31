@@ -68,9 +68,12 @@ BASE_TURNO = {
     "professional_name": "str",
     "sin_cliente_identificable": "bool",
 }
-FORMA_ITEM_LISTADO = {**BASE_TURNO, "created_at": "str"}
+SEGUIMIENTO = {"recordatorio_enviado": "bool", "cliente_confirmo": "bool"}
+FORMA_ITEM_LISTADO = {**BASE_TURNO, "created_at": "str", **SEGUIMIENTO}
 FORMA_DETALLE = {
     **BASE_TURNO,
+    **SEGUIMIENTO,
+    "notas": "null",
     "created_at": "str",
     "google_calendar_event_id": "null",
     "customer_phone": "str",
@@ -253,16 +256,22 @@ async def test_forma_de_los_endpoints_de_clientes():
     assert forma(r.json()["clientes"][0]) == FILA_CLIENTE  # el listado no trae extra_data
 
     r = await cliente.get(f"/clientes/{ID}", headers=_h(False))
-    assert forma(r.json()) == {**FILA_CLIENTE, "extra_data": "dict", "visitas": "int", "intervalo_dias": "null"}
+    assert forma(r.json()) == {
+        **FILA_CLIENTE,
+        "notas": "null",
+        "extra_data": "dict",
+        "visitas": "int",
+        "intervalo_dias": "null",
+    }
     assert r.json()["extra_data"] == {"a": 1}
 
     r = await cliente.post("/clientes", json={"phone": "+54 9 11 5550-0101", "name": "Ana"}, headers=_h())
     assert r.status_code == 201, r.text
-    assert forma(r.json()) == {**BASE_CLIENTE, "extra_data": "dict"}
+    assert forma(r.json()) == {**BASE_CLIENTE, "notas": "null", "extra_data": "dict"}
 
     r = await cliente.patch(f"/clientes/{ID}", json={"name": "Bea"}, headers=_h())
     assert r.status_code == 200, r.text
-    assert forma(r.json()) == {**BASE_CLIENTE, "extra_data": "dict"}
+    assert forma(r.json()) == {**BASE_CLIENTE, "notas": "null", "extra_data": "dict"}
     assert "tenant_id" not in r.json()
 
 

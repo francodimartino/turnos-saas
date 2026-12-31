@@ -114,13 +114,50 @@ describe("solicitar: renovación ante 401", () => {
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
   });
 
-  it("un 429 del refresh no se reintenta", async () => {
+  const TOPE_DE_REFRESCO = {
+    status: 429,
+    cuerpo: { detail: { codigo: "demasiados_intentos" } },
+    headers: { "Retry-After": "30" },
+  };
+
+  it("un 429 del refresh sale como 429, no se reintenta y no da la sesión por perdida", async () => {
+    const backend = instalarBackend({
+      "GET /a": [SIN_SESION, SIN_SESION, { cuerpo: {} }],
+      "POST /auth/refrescar": [TOPE_DE_REFRESCO, {}],
+    });
+    const alPerder = vi.fn();
+    registrarAlPerderSesion(alPerder);
+    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 429, reintentarEnSeg: 30 });
+    expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
+    expect(backend.cuantas("GET /a")).toBe(1);
+    expect(alPerder).not.toHaveBeenCalled();
+    // La petición siguiente vuelve a refrescar.
+    await expect(solicitar("/a")).resolves.toEqual({});
+    expect(backend.cuantas("POST /auth/refrescar")).toBe(2);
+  });
+
+  it("las peticiones que comparten la renovación reciben todas el 429", async () => {
     const backend = instalarBackend({
       "GET /a": [SIN_SESION],
-      "POST /auth/refrescar": [{ status: 429, cuerpo: { detail: { codigo: "demasiados_intentos" } } }],
+      "GET /b": [SIN_SESION],
+      "GET /c": [SIN_SESION],
+      "POST /auth/refrescar": [TOPE_DE_REFRESCO],
     });
-    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 401 });
+    const alPerder = vi.fn();
+    registrarAlPerderSesion(alPerder);
+    const resultados = await Promise.allSettled([solicitar("/a"), solicitar("/b"), solicitar("/c")]);
+    for (const r of resultados) expect(r).toMatchObject({ status: "rejected", reason: { estado: 429, reintentarEnSeg: 30 } });
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
+    expect(alPerder).not.toHaveBeenCalled();
+  });
+
+  it("después de un 429, un 401 del refresh sí cierra la sesión", async () => {
+    instalarBackend({ "GET /a": [SIN_SESION], "POST /auth/refrescar": [TOPE_DE_REFRESCO, SIN_SESION] });
+    const alPerder = vi.fn();
+    registrarAlPerderSesion(alPerder);
+    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 429 });
+    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 401 });
+    expect(alPerder).toHaveBeenCalledTimes(1);
   });
 
   it("si el segundo intento también da 401 no vuelve a refrescar", async () => {

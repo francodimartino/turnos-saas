@@ -102,6 +102,9 @@ class ConnTurnos(ConnFalsa):
         self.fichas: dict[uuid.UUID, dict | None] = {}
         # Email normalizado -> ficha del negocio que lo tiene (la consulta de la cancelación en bloque).
         self.fichas_por_email: dict[str, uuid.UUID] = {}
+        # Turno -> (hay recordatorio enviado, el cliente confirmó); ficha -> sus notas.
+        self.seguimiento: dict[uuid.UUID, tuple[bool, bool]] = {}
+        self.notas: dict[uuid.UUID, str] = {}
 
     def _ficha(self, cliente):
         if cliente in self.fichas:
@@ -212,6 +215,9 @@ class ConnTurnos(ConnFalsa):
                 "expires_at": args[4],
                 "created_at": INICIO,
             }
+        if sql == t.SQL_NOTAS:
+            self.ejecutado.append((sql, args))
+            return {"notas": self.notas.get(args[1])}
         if sql == q.SQL_DETALLE_BOOKING:
             self.ejecutado.append((sql, args))
             return self.detalle
@@ -244,6 +250,12 @@ class ConnTurnos(ConnFalsa):
         return await super().fetchval(sql, *args)
 
     async def fetch(self, sql, *args):
+        if sql == t.SQL_SEGUIMIENTO:
+            self.ejecutado.append((sql, args))
+            return [
+                {"id": i, "recordatorio_enviado": r, "cliente_confirmo": c}
+                for i, (r, c) in ((i, self.seguimiento.get(i, (False, False))) for i in args[1])
+            ]
         self.ejecutado.append((sql, args))
         if sql == dominio.SQL_LIBERAR_VENCIDOS:
             return self.vencidos_liberables

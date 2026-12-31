@@ -18,7 +18,7 @@ async function enviarCon(password: string, repetida = password) {
   montarPantalla(<AceptarInvitacion />, ENLACE);
   await u.type(screen.getByLabelText("Contraseña nueva"), password);
   await u.type(screen.getByLabelText("Repetí la contraseña"), repetida);
-  await u.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  await u.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
 }
 
 describe("AceptarInvitacion: política de contraseñas", () => {

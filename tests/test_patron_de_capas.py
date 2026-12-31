@@ -52,7 +52,8 @@ MODULOS_DE_DOMINIO_CONVERTIDOS = {
 
 
 def _archivos_rutas() -> list[Path]:
-    return sorted(p for p in (RAIZ / "apps").rglob("rutas_*.py") if "node_modules" not in p.parts)
+    rutas = (RAIZ / "apps").rglob("rutas_*.py")
+    return sorted(p for p in rutas if "node_modules" not in p.relative_to(RAIZ).parts)
 
 
 def _rel(p: Path) -> str:

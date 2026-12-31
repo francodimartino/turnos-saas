@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { seccionesVisibles } from "../../layout/permisos";
 import { SECCIONES } from "../../layout/secciones";
 import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaAvisos } from "./PaginaAvisos";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -413,7 +413,7 @@ describe("permisos", () => {
 
   it("quien tiene otros permisos pero no manage_staff no ve la pantalla ni se piden los datos", async () => {
     const backend = base({ "GET /auth/sesion": [OTROS_PERMISOS] });
-    montarPantalla(<PaginaAvisos />);
+    montarConSesion(<PaginaAvisos />);
     expect(await screen.findByText(/No tenés permiso para configurar los avisos del negocio/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Recibe avisos/)).not.toBeInTheDocument();
