@@ -25,3 +25,9 @@ class PermisosCuerpo(_Entrada):
 
 class OwnerCuerpo(_Entrada):
     is_owner: StrictBool
+
+
+class BajaStaff(_Entrada):
+    """Cuerpo opcional de la baja: con `deja_de_atender` se desactiva además su perfil de profesional."""
+
+    deja_de_atender: StrictBool = False

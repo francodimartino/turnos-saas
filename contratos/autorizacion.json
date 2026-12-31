@@ -403,6 +403,36 @@
             "owner"
           ]
         },
+        "GET /profesionales/{profesional_id}/turnos-futuros": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ],
+          "nota": "Solo turnos y personas del negocio de la sesion."
+        },
+        "POST /profesionales/{profesional_id}/turnos-futuros/pasar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ],
+          "nota": "Solo turnos y personas del negocio de la sesion; lo ajeno se responde como inexistente.",
+          "cuerpo": {
+            "asignaciones": [
+              {
+                "turno_id": "00000000-0000-0000-0000-000000000001",
+                "profesional_id": "00000000-0000-0000-0000-000000000002"
+              }
+            ]
+          }
+        },
         "GET /profesionales/{profesional_id}/servicios": {
           "acceso": [
             "staff",

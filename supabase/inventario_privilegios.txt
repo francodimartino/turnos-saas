@@ -102,6 +102,7 @@ enviador | funcion | public.get_integration_secret(p_integration_id uuid) | EXEC
 enviador | funcion | public.guardar_evento_calendar(p_outbox_id uuid, p_reclamo integer, p_evento_id text, p_evento_previo text) | EXECUTE
 enviador | funcion | public.leer_turno_calendar(p_outbox_id uuid) | EXECUTE
 enviador | funcion | public.motivo_rechazo_outbox(p_outbox_id uuid) | EXECUTE
+enviador | funcion | public.reasignacion_de_outbox(p_outbox_id uuid, p_token_hash text) | EXECUTE
 enviador | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
 enviador | funcion | public.registrar_entrega_outbox(p_id uuid, p_clave text, p_estado text, p_error text) | EXECUTE
 enviador | funcion | public.registrar_entrega_reclamada(p_id uuid, p_reclamo integer, p_clave text, p_estado text, p_error text) | EXECUTE

@@ -81,6 +81,8 @@ Se protege: la información de los clientes de cada negocio.
 | D | Un proveedor externo (o quien lo suplante) responde con un cuerpo enorme o una bomba de compresión y agota la memoria del servicio | Todo cliente HTTP saliente corta la respuesta al superar 2 MiB, recibidos o descomprimidos, leyéndola de a partes (`turnos_seguridad_http.tope_respuesta`), y lo trata como falla del proveedor |
 | E | Una ruta nueva sin control de acceso | Una prueba exige que cada ruta esté en la matriz de autorización y que cada entrada de la matriz sea una ruta |
 
+**Pasar turnos a otra persona.** Riesgos y controles: mover turnos o personas de otro negocio (la sesión fija el negocio, RLS y filtro explícito; lo ajeno es inexistente); doble reserva por dos pedidos a la vez (candado por profesional, revalidación y restricción de exclusión); avisos repetidos o viejos (idempotencia y `reasignacion_de_outbox`, que decide al enviar); enlace privado en el outbox (no se guarda: el enviador genera el token y la base recibe solo su huella); pedidos enormes (tope de 20). La función es `security definer`, solo para `enviador`.
+
 ## 5. Panel de administración de plataforma
 
 Se protege: todos los negocios.

@@ -106,6 +106,7 @@ insert into fn_esperado values
   ('enviador', ('public.registrar_entrega_reclamada(uuid, integer, text, text, text)'::regprocedure)::text),
   ('enviador', ('public.consultar_entregas_outbox(uuid)'::regprocedure)::text),
   ('enviador', ('public.motivo_rechazo_outbox(uuid)'::regprocedure)::text),
+  ('enviador', ('public.reasignacion_de_outbox(uuid,text)'::regprocedure)::text),
   ('enviador', ('public.leer_turno_calendar(uuid)'::regprocedure)::text),
   ('enviador', ('public.guardar_evento_calendar(uuid, integer, text, text)'::regprocedure)::text),
   ('enviador', ('public.registrar_fallo_calendar(uuid, integer, text, text, boolean)'::regprocedure)::text),

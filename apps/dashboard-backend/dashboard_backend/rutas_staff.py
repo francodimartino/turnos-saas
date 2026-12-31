@@ -72,6 +72,7 @@ from platform_tenancy import tenant_tx
 from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
 from dashboard_backend import eventos, idempotencia, staff
+from dashboard_backend.baja_de_atencion import dejar_de_atender
 from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
@@ -81,7 +82,8 @@ from dashboard_backend.dependencias import (
     transaccion_con_permiso,
     transaccion_solo_owner,
 )
-from dashboard_backend.esquemas_staff import Invitacion, OwnerCuerpo, PermisosCuerpo
+from dashboard_backend.errores_db import traducir_errores_db
+from dashboard_backend.esquemas_staff import BajaStaff, Invitacion, OwnerCuerpo, PermisosCuerpo
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
 from dashboard_backend.reautenticacion import exigir_totp_de_la_identidad, requiere_totp, totp_reciente
 from dashboard_backend.respuestas_staff import (
@@ -325,8 +327,14 @@ async def _cambiar_activo(
 
 
 @router.post("/staff/{staff_id}/desactivar", response_model=EstadoStaffOut)
-async def desactivar(staff_id: uuid.UUID, request: Request, tx: GestionaPersonal) -> Any:
-    return await _cambiar_activo(request, tx, staff_id, False)
+async def desactivar(
+    staff_id: uuid.UUID, request: Request, tx: GestionaPersonal, datos: BajaStaff | None = None
+) -> Any:
+    with traducir_errores_db():
+        estado = await _cambiar_activo(request, tx, staff_id, False)
+        if datos is not None and datos.deja_de_atender:  # misma transacción que la baja
+            await dejar_de_atender(tx.conn, tx.sesion.tenant_id, staff_id)
+    return estado
 
 
 @router.post("/staff/{staff_id}/reactivar", response_model=EstadoStaffOut)

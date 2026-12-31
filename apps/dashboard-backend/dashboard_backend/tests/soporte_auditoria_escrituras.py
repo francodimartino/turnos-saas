@@ -667,6 +667,18 @@ async def _mover(e: Escritura) -> Envio:
     return e.en_b("POST", f"/turnos/{await e.turno('confirmed')}/mover", json=cuerpo)
 
 
+@caso("POST", "/profesionales/{profesional_id}/turnos-futuros/pasar", "booking_reassigned")
+async def _pasar_turnos(e: Escritura) -> Envio:
+    otra = (await e.antes("POST", "/profesionales", json={"name": f"Otra {e.sufijo}"}))["id"]
+    await e.antes("PUT", f"/profesionales/{otra}/servicios/{e.datos['servicio']}", json={"confirmation_mode": "auto"})
+    for dia in range(7):
+        regla = {"professional_id": otra, "day_of_week": dia, "start_time": "00:00", "end_time": "23:59"}
+        await e.antes("POST", "/reglas-disponibilidad", json=regla)
+    asignaciones = [{"turno_id": str(await e.turno("confirmed")), "profesional_id": otra}]
+    ruta = f"/profesionales/{e.datos['profesional']}/turnos-futuros/pasar"
+    return e.en_b("POST", ruta, json={"asignaciones": asignaciones})
+
+
 @caso("POST", "/packs", "booking_pack_granted")
 async def _asignar_pack(e: Escritura) -> Envio:
     cuerpo = {

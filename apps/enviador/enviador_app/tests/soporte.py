@@ -104,6 +104,8 @@ class Mundo:
         self.cierres_perdidos = set()  # ids de filas que otro proceso ya cerró
         self.falla_resolver = False
         self.motivos = {}  # id de la fila -> lo que devuelve `motivo_rechazo_outbox`
+        self.reasignaciones = {}  # id de la fila -> lo que devuelve `reasignacion_de_outbox`
+        self.huellas_de_enlace = []
         self.lecturas_de_motivo = []  # (contexto de tenant, id de la fila)
         self.falla_registrar_entrega = None
         self.registro_rechazado = False  # la base devuelve `false` al registrar: la fila ya no es de esta instancia
@@ -197,6 +199,9 @@ class Conexion(TransaccionPorExecute):
             self.contexto = args[0]
 
     async def fetchrow(self, sql, *args):
+        if "reasignacion_de_outbox" in sql:
+            self.m.huellas_de_enlace.append(args[1])
+            return self.m.reasignaciones.get(args[0])
         filas = await self.fetch(sql, *args)
         return filas[0] if filas else None
 

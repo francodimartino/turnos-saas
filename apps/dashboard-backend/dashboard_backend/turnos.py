@@ -165,7 +165,7 @@ def evento_para_calendario(fila: Any, inicio: datetime, fin: datetime) -> Evento
         fin=fin,
         id_externo=fila["google_calendar_event_id"],
         id_a_crear=id_evento_de_turno(
-            fila["id"]
+            fila["id"], fila.get("evento_reemplazado")
         ),  # el mismo id que usan el bot y el enviador: crear dos veces no duplica
     )
 
