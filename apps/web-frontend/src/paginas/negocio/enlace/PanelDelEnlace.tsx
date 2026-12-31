@@ -385,7 +385,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
                   })
                 }
               >
-                {ocupado === "releer" ? "Confirmando…" : "Ver cómo quedó"}
+                {ocupado === "releer" ? "Revisando…" : "Ver cómo quedó"}
               </button>
             )}
             {editable && !listo.confirmado && (

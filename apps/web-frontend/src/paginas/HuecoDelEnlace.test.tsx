@@ -399,6 +399,21 @@ describe("/<slug>/hueco: nada de la persona anterior", () => {
     sinRastros();
   });
 
+  it("al vencer la sesión la pantalla se monta de cero, con el mismo horario y el foco en el título", async () => {
+    const b = backend({ [TOMAR]: [error(401, "sesion_invalida")] });
+    abrir();
+    const antes = await titulo("¿Lo confirmamos?");
+    await tocar("Confirmar turno");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció.");
+    const despues = await titulo("¿Lo confirmamos?");
+    expect(despues).not.toBe(antes);
+    await waitFor(() => expect(despues).toHaveFocus());
+    expect(screen.getByLabelText("Email")).toHaveValue("");
+    expect(screen.getByRole("article", { name: "El horario que se liberó" })).toHaveTextContent("con Ana");
+    expect(b.cuantas(VER)).toBe(1);
+    expect(b.cuantas(SESION)).toBe(1);
+  });
+
   it("si lo de la otra persona falla con un 500, tampoco aparece nada de la anterior", async () => {
     const deLaOtra = retenida();
     let pedidos = 0;

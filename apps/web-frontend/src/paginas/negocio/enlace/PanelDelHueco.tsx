@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router-dom";
 import { ErrorApi } from "../../../api/cliente";
 import { verMisDatos, type MisDatos } from "../../../api/datos";
@@ -43,23 +43,49 @@ const INCIERTO = "No pudimos confirmar si el turno quedó a tu nombre. Reintent�
 
 const nombreDePila = (nombre: string | null | undefined) => nombre?.trim().split(/\s+/)[0] || null;
 
+/** Con qué empieza la pantalla después de un cambio de persona: el horario ofrecido (no es de nadie) y el aviso. */
+interface Entrada {
+  vuelta: number;
+  hueco: HuecoOfrecido;
+  aviso: string | null;
+}
+
+interface PropsDeUnaPersona {
+  negocio: Negocio;
+  token: string;
+  /** `null` la primera vez. Si no, ya se sabe que no hay sesión: se muestra el ingreso sin volver a pedir nada. */
+  entrada: Entrada | null;
+  onCambioDePersona: (hueco: HuecoOfrecido, aviso: string | null) => void;
+}
+
 /**
  * El horario que ofrece un aviso de hueco: verlo, ingresar con el código por email y tomarlo. Lo toma quien confirma
  * primero. Un solo pedido a la vez; si la respuesta de la confirmación no llega o el servidor falla, se buscan los turnos
  * propios y nunca se afirma que no se tomó.
+ *
+ * Cada vez que la persona puede cambiar (la sesión vence o se cierra) la pantalla se vuelve a montar desde cero: datos,
+ * errores, mensajes, formularios y pedidos en vuelo de antes desaparecen.
  */
 export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: string }) {
+  const [entrada, setEntrada] = useState<Entrada | null>(null);
+  const cambiar = useCallback((hueco: HuecoOfrecido, aviso: string | null) => setEntrada((e) => ({ hueco, aviso, vuelta: (e?.vuelta ?? 0) + 1 })), []);
+  return <HuecoParaUnaPersona key={entrada?.vuelta ?? 0} negocio={negocio} token={token} entrada={entrada} onCambioDePersona={cambiar} />;
+}
+
+function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: PropsDeUnaPersona) {
   const slug = negocio.slug;
   const zona = zonaValida(negocio.zona_horaria);
-  const [vista, setVista] = useState<Vista>(token === "" ? { tipo: "invalido", nota: null } : { tipo: "cargando" });
-  const [sesion, setSesion] = useState<Sesion>(null);
+  const [vista, setVista] = useState<Vista>(
+    entrada !== null ? { tipo: "ofrecido", hueco: entrada.hueco } : token === "" ? { tipo: "invalido", nota: null } : { tipo: "cargando" },
+  );
+  const [sesion, setSesion] = useState<Sesion>(entrada === null ? null : { autenticada: false });
   const [intento, setIntento] = useState(0);
   const [intentoDeSesion, setIntentoDeSesion] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   /** Lo que está en curso es el cierre de la sesión, no la confirmación. */
   const [saliendo, setSaliendo] = useState(false);
   const [falla, setFalla] = useState<Falla | null>(null);
-  const [avisoDeAcceso, setAvisoDeAcceso] = useState<string | null>(null);
+  const [avisoDeAcceso, setAvisoDeAcceso] = useState<string | null>(entrada?.aviso ?? null);
   /** El servidor pide completar la ficha o aceptar la política antes de dar el turno. */
   const [ficha, setFicha] = useState<"datos" | "consentimiento" | null>(null);
   const [datos, setDatos] = useState<DatosDelFormulario>(DATOS_VACIOS);
@@ -69,8 +95,6 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
-  /** El email con el que se acaba de ingresar, para mostrarlo sin pedir la ficha. */
-  const emailIngresado = useRef<string | null>(null);
 
   useEffect(() => {
     const c = new AbortController();
@@ -78,8 +102,9 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
     return () => c.abort();
   }, []);
 
+  const sinPedir = entrada !== null;
   useEffect(() => {
-    if (token === "") return;
+    if (token === "" || sinPedir) return;
     const c = new AbortController();
     verHueco(slug, token, c.signal).then(
       (hueco) => {
@@ -91,10 +116,10 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
       },
     );
     return () => c.abort();
-  }, [slug, token, intento]);
+  }, [slug, token, intento, sinPedir]);
 
   useEffect(() => {
-    if (token === "") return;
+    if (token === "" || sinPedir) return;
     const c = new AbortController();
     (async () => {
       try {
@@ -111,7 +136,12 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
       }
     })();
     return () => c.abort();
-  }, [slug, token, intentoDeSesion]);
+  }, [slug, token, intentoDeSesion, sinPedir]);
+
+  // Tras un cambio de persona el foco va al título: lo que lo tenía ya no existe.
+  useEffect(() => {
+    if (sinPedir) titulo.current?.focus();
+  }, [sinPedir]);
 
   // Terminado un pedido, el foco va al título de lo que quedó en pantalla.
   useEffect(() => {
@@ -136,22 +166,6 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
       enCurso.current = false;
       if (!senal.aborted) setOcupado(false);
     }
-  };
-
-  /** Antes de que entre otra persona: no queda nada de la anterior, ni a la vista ni para mandar en el próximo pedido. */
-  const olvidarPersona = () => {
-    setDatos(DATOS_VACIOS);
-    setFicha(null);
-    setErrores({});
-    setEnfocarCampo(null);
-    setFalla(null);
-    emailIngresado.current = null;
-  };
-
-  const sesionPerdida = (aviso: string) => {
-    olvidarPersona();
-    setSesion({ autenticada: false });
-    setAvisoDeAcceso(aviso);
   };
 
   /** El turno de la persona en este mismo horario, si figura: así se sabe si un pedido sin respuesta lo tomó. */
@@ -205,7 +219,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
       const propio = await buscarPropio(hueco, senal);
       if (senal.aborted) return;
       if (propio === "sin_sesion") {
-        sesionPerdida("No pudimos confirmar si el turno quedó a tu nombre. Tu sesión venció: pedí un código nuevo para ver cómo quedó.");
+        onCambioDePersona(hueco, "No pudimos confirmar si el turno quedó a tu nombre. Tu sesión venció: pedí un código nuevo para ver cómo quedó.");
       } else if (propio !== null) {
         const reserva = { id: propio.id, estado: propio.estado, servicio: propio.servicio, profesional: propio.profesional, inicio: propio.inicio, fin: propio.fin, vence_en: null };
         await tomado(reserva, propio.codigo, conocido, senal);
@@ -221,7 +235,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
     } else {
       const fallo = falloAlReservar(e);
       if (fallo.tipo === "sesion") {
-        sesionPerdida(fallo.mensaje);
+        onCambioDePersona(hueco, fallo.mensaje);
       } else if (fallo.tipo === "datos") {
         if (fallo.campo === "aceptaPolitica") {
           setFicha((f) => f ?? "consentimiento");
@@ -267,7 +281,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
   };
 
   /** Cierra la sesión para ingresar con otro email. */
-  const salir = () => {
+  const salir = (hueco: HuecoOfrecido) => {
     const deOtroEmail = falla?.tipo === "otro_email";
     return ejecutar(async (senal) => {
       setSaliendo(true);
@@ -280,12 +294,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
         }
         return;
       }
-      if (senal.aborted) return;
-      setSaliendo(false);
-      olvidarPersona();
-      setAvisoDeAcceso(null);
-      setSesion({ autenticada: false });
-      enfocar();
+      if (!senal.aborted) onCambioDePersona(hueco, null);
     });
   };
 
@@ -391,10 +400,10 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
               introduccion="Ingresá con el mismo email con el que te anotaste en la lista de espera."
               aviso={avisoDeAcceso}
               claseBoton="reserva-principal"
-              onSesion={() => {
+              onSesion={(email) => {
                 setAvisoDeAcceso(null);
                 setFalla(null);
-                setSesion({ autenticada: true, email: emailIngresado.current, datos: null });
+                setSesion({ autenticada: true, email, datos: null });
                 enfocar();
                 // Como al reservar: el código confirma el turno.
                 return ejecutar((senal) => tomar(ofrecido, null, senal));
@@ -405,10 +414,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
                   vigenciaMin={vigenciaMin}
                   mensaje={acceso.mensaje}
                   enviando={acceso.enviando}
-                  onConfirmar={(codigoDeAcceso) => {
-                    emailIngresado.current = email;
-                    return acceso.confirmar(codigoDeAcceso);
-                  }}
+                  onConfirmar={acceso.confirmar}
                   onReenviar={(t) => acceso.pedir(email, t)}
                   onCambiarEmail={acceso.pedirOtro}
                 />
@@ -438,7 +444,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
                 </button>
               )}
               {falla?.tipo === "otro_email" && (
-                <button type="button" className="reserva-principal" disabled={ocupado} onClick={() => void salir()}>
+                <button type="button" className="reserva-principal" disabled={ocupado} onClick={() => void salir(ofrecido)}>
                   Ingresar con otro email
                 </button>
               )}
@@ -464,7 +470,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
                 ))}
               {(falla?.tipo === "incierto" || falla?.tipo === "sin_boton") && misTurnos("reserva-enlace")}
               {falla?.tipo !== "otro_email" && (
-                <button type="button" className="reserva-enlace" disabled={ocupado} onClick={() => void salir()}>
+                <button type="button" className="reserva-enlace" disabled={ocupado} onClick={() => void salir(ofrecido)}>
                   {nombreDePila(conSesion.datos?.nombre) === null ? "No soy yo" : `No soy ${nombreDePila(conSesion.datos?.nombre)}`}
                 </button>
               )}

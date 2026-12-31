@@ -22,7 +22,7 @@ def _fuentes() -> list[Path]:
         ruta
         for carpeta in (*CANALES, *COMPARTIDO)
         for ruta in sorted((RAIZ / carpeta).rglob("*.py"))
-        if "tests" not in ruta.parts
+        if "tests" not in ruta.relative_to(RAIZ).parts
     ]
 
 

@@ -11,8 +11,8 @@ interface Props {
   introduccion: string;
   /** Aviso de por qué hay que ingresar (por ejemplo, que la sesión venció). */
   aviso: string | null;
-  /** El código se canjeó bien. */
-  onSesion: () => void | Promise<void>;
+  /** El código se canjeó bien; recibe el email con el que se entró (normalizado). */
+  onSesion: (email: string) => void | Promise<void>;
   /** Clase del botón que pide el código. */
   claseBoton?: string;
   /** Cómo se dibuja el paso del código, si la pantalla tiene el suyo. */
@@ -26,7 +26,7 @@ export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, canjear, 
   const [email, setEmail] = useState("");
   const [errorEmail, setErrorEmail] = useState<string | undefined>(undefined);
   const [mensaje, setMensaje] = useState<string | null>(null);
-  const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(), canjear });
+  const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(normalizarEmail(email) ?? ""), canjear });
 
   if (acceso.fase.tipo === "codigo") {
     if (pasoDeCodigo !== undefined) return pasoDeCodigo(acceso, acceso.fase.email, acceso.fase.vigenciaMin);

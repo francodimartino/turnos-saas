@@ -293,7 +293,7 @@ describe("/<slug>/turno: confirmar", () => {
     for (const nombre of ["Confirmo", "Cambiar", "Cancelar"]) expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
     await tocar("Ver cómo quedó");
     await relectura.llego;
-    const ocupado = boton("Confirmando…");
+    const ocupado = boton("Revisando…");
     expect(ocupado).toBeDisabled();
     await userEvent.click(ocupado);
     expect(document.activeElement).not.toBe(document.body);

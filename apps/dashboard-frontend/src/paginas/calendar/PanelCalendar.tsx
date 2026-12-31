@@ -1,108 +1,171 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { desconectarCalendar, estadoCalendar, iniciarConexionCalendar } from "../../api/calendar";
 import type { Profesional } from "../../api/catalogo";
-import { erroresDeApi } from "../../compartido/errores";
-import { Estado } from "../../compartido/Estado";
-import { formatearFechaHora } from "../../compartido/formato";
+import { ErrorApi } from "../../api/cliente";
+import { erroresAlGuardar } from "../../compartido/errores";
+import { CargaDeSeccion } from "../../compartido/EstadosDeSeccion";
+import { ZONA_HORARIA } from "../../compartido/formato";
+import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
 import { esUrlHttps, irAUrlExterna } from "../../compartido/navegacion";
+import { pedirSalida } from "../../compartido/salidas";
+import { Boton } from "../../compartido/ui/Boton";
 import { useCarga } from "../../compartido/useCarga";
+import { useFocoEnError } from "../../compartido/useFocoEnError";
+import type { AvisoCalendar } from "./resultados";
+
+const diaYMes = (iso: string) =>
+  new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", timeZone: ZONA_HORARIA }).format(new Date(iso));
+
+/** Sin conexión o con un fallo del servidor no hay nada más que decir que no se conectó. */
+const errorAlConectar = (e: unknown) =>
+  e instanceof ErrorApi && e.estado !== 0 && e.estado < 500 ? e.message : "No se conectó. Probá de nuevo.";
+
+interface Props {
+  profesional: Profesional;
+  /** Cómo volvió la conexión con Google, si volvió por este profesional. */
+  aviso: AvisoCalendar | null;
+  alLimpiarAviso: () => void;
+  /** Ir a Google saca de la pantalla: si hay cambios sin guardar se pregunta y, al salir igual, se descartan. */
+  alDescartarCambios: () => void;
+}
 
 /**
- * Estado de la conexión de Google Calendar de un profesional y sus botones. Conectarlo es solo del owner o del propio
- * profesional (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y puede desconectarlo.
+ * Tarjeta de Google Calendar dentro de la ficha del profesional. Conectarlo es solo del owner o del propio profesional
+ * (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y puede desconectarlo.
  */
-export function PanelCalendar({ profesional }: { profesional: Profesional }) {
+export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarCambios }: Props) {
   const cargar = useCallback(() => estadoCalendar(profesional.id), [profesional.id]);
   const { carga, recargar } = useCarga(cargar);
-  const [trabajando, setTrabajando] = useState(false);
-  const [confirmando, setConfirmando] = useState(false);
+  const [conectando, setConectando] = useState(false);
+  const [confirmando, setConfirmando] = useState<"conectar" | "desconectar" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tarjeta, enfocar] = useFocoEnError<HTMLDivElement>();
+  // Si la ficha se cerró mientras se pedía la dirección, la respuesta ya no lleva a nadie a Google.
+  const abierta = useRef(true);
+  useEffect(() => {
+    abierta.current = true;
+    return () => {
+      abierta.current = false;
+    };
+  }, []);
 
-  async function conectar() {
+  function abrir(cual: "conectar" | "desconectar") {
     setError(null);
-    setTrabajando(true);
+    alLimpiarAviso();
+    setConfirmando(cual);
+  }
+
+  function fallo(mensaje: string) {
+    setError(mensaje);
+    setConectando(false);
+    enfocar("[data-calendar-resultado]");
+  }
+
+  async function irAGoogle() {
+    setConectando(true);
     try {
       const { url } = await iniciarConexionCalendar(profesional.id);
-      if (!esUrlHttps(url)) {
-        setError("El servidor devolvió una dirección de conexión inválida. Avisá a soporte.");
-        setTrabajando(false);
-        return;
-      }
-      irAUrlExterna(url);
+      if (!abierta.current) return;
+      if (!esUrlHttps(url)) fallo("El servidor devolvió una dirección de conexión inválida. Avisá a soporte.");
+      else irAUrlExterna(url);
     } catch (e) {
-      setError(erroresDeApi(e).general ?? "No se pudo iniciar la conexión");
-      setTrabajando(false);
+      fallo(errorAlConectar(e));
     }
+  }
+
+  function seguir() {
+    setConfirmando(null);
+    // Si hay que preguntar, el foco es de ese aviso: la tarjeta lo toma recién al salir.
+    pedirSalida(() => {
+      enfocar("h2");
+      alDescartarCambios();
+      void irAGoogle();
+    });
+    return null;
   }
 
   async function desconectar() {
-    setError(null);
-    setTrabajando(true);
     try {
       await desconectarCalendar(profesional.id);
-      setConfirmando(false);
-      recargar();
     } catch (e) {
-      setError(erroresDeApi(e).general ?? "No se pudo desconectar");
+      return erroresAlGuardar(e).general;
     }
-    setTrabajando(false);
+    setConfirmando(null);
+    recargar();
+    enfocar("h2");
+    return null;
   }
 
   return (
-    <div className="panel" role="region" aria-label={`Google Calendar de ${profesional.name}`}>
-      <h2>Google Calendar de {profesional.name}</h2>
-      <Estado carga={carga} reintentar={recargar}>
-        {(estado) => (
-          <>
-            {estado.conectado ? (
-              <p role="status">
-                Conectado
-                {estado.conectado_desde ? ` desde el ${formatearFechaHora(estado.conectado_desde)}` : ""}. Los turnos se
-                reflejan en su calendario.
-              </p>
-            ) : (
-              <p role="status">No conectado. Los turnos no se reflejan en su calendario.</p>
-            )}
-            {!estado.conectado && !estado.puede_conectar && (
-              <p>Para conectar este calendario, solo puede conectarlo el owner o el propio profesional.</p>
-            )}
-            {!estado.google_configurado && !estado.conectado && estado.puede_conectar && (
-              <p>
-                La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la
-                active.
-              </p>
-            )}
-            <div className="acciones">
-              {!estado.conectado && estado.puede_conectar && (
-                <button
-                  type="button"
-                  disabled={trabajando || !estado.google_configurado}
-                  onClick={() => void conectar()}
+    <div ref={tarjeta} className="ajustes-tarjeta" role="region" aria-label={`Google Calendar de ${profesional.name}`}>
+      <h2 tabIndex={-1}>Google Calendar</h2>
+      {aviso && (
+        <p role={aviso.tipo === "exito" ? "status" : "alert"} className={aviso.tipo === "exito" ? undefined : "lista-error"}>
+          {aviso.texto}
+        </p>
+      )}
+      <CargaDeSeccion
+        carga={carga}
+        que="el calendario"
+        reintentar={() => {
+          recargar();
+          enfocar("h2");
+        }}
+      >
+        {(estado) =>
+          estado.conectado ? (
+            <>
+              <p>{estado.conectado_desde ? `Conectado desde el ${diaYMes(estado.conectado_desde)}.` : "Conectado."}</p>
+              <Boton variante="contorno" className="lista-boton-corto" onClick={() => abrir("desconectar")}>
+                Desconectar
+              </Boton>
+            </>
+          ) : (
+            <>
+              <p>No está conectado.</p>
+              {!estado.puede_conectar && (
+                <p className="lista-nota">
+                  Solo puede conectarlo quien tenga permiso. Pedíselo a quien administra el negocio.
+                </p>
+              )}
+              {!estado.google_configurado && estado.puede_conectar && (
+                <p>La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.</p>
+              )}
+              {estado.puede_conectar && (
+                <Boton
+                  className="lista-boton-corto"
+                  disabled={conectando || !estado.google_configurado}
+                  onClick={() => abrir("conectar")}
                 >
-                  Conectar Google Calendar
-                </button>
+                  {conectando ? "Confirmando…" : "Conectar"}
+                </Boton>
               )}
-              {estado.conectado && !confirmando && (
-                <button type="button" disabled={trabajando} onClick={() => setConfirmando(true)}>
-                  Desconectar Google Calendar
-                </button>
-              )}
-              {estado.conectado && confirmando && (
-                <span className="confirmar">
-                  ¿Desconectar el calendario de {profesional.name}? Los turnos nuevos dejan de reflejarse.{" "}
-                  <button type="button" disabled={trabajando} onClick={() => void desconectar()}>
-                    Confirmar desconexión
-                  </button>{" "}
-                  <button type="button" onClick={() => setConfirmando(false)}>
-                    Cancelar
-                  </button>
-                </span>
-              )}
-            </div>
-          </>
-        )}
-      </Estado>
-      {error && <p role="alert">{error}</p>}
+            </>
+          )
+        }
+      </CargaDeSeccion>
+      {error && (
+        <p data-calendar-resultado tabIndex={-1} role="alert" className="lista-error">
+          {error}
+        </p>
+      )}
+      {confirmando === "conectar" && (
+        <HojaDeConfirmacion
+          titulo="Vas a ir a Google para dar el permiso."
+          confirmar="Seguir"
+          alConfirmar={seguir}
+          alCerrar={() => setConfirmando(null)}
+        />
+      )}
+      {confirmando === "desconectar" && (
+        <HojaDeConfirmacion
+          titulo={`¿Desconectar el calendario de ${profesional.name}?`}
+          texto="Se deja de sincronizar. Los turnos de Agendemos no se borran."
+          confirmar="Sí, desconectar"
+          alConfirmar={desconectar}
+          alCerrar={() => setConfirmando(null)}
+        />
+      )}
     </div>
   );
 }
