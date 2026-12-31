@@ -16,8 +16,9 @@ Las `notas` internas de la ficha salen en el detalle, el alta, la edición y la 
 escriben con el PATCH (la auditoría nombra el campo, no su valor).
 
 Escribir una ficha no es poder leerla: sin `view_bookings`, el alta (también la repetida con su clave de idempotencia),
-la edición y la unión se hacen igual, pero la respuesta trae `phone`, `email` y `notas` en null. Con ese permiso, la
-ficha entregada cuenta como lectura, igual que en el detalle. Un PATCH que no manda ningún dato es 422 `sin_cambios`.
+la edición y la unión se hacen igual, pero la respuesta trae `phone`, `email`, `notas` y `extra_data` en null. Con ese
+permiso, la ficha entregada cuenta como lectura, igual que en el detalle. Un PATCH que no manda ningún dato es 422
+`sin_cambios`.
 
 No hay ruta DELETE: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
@@ -90,7 +91,7 @@ def fabrica_calendario(request: Request) -> Any:
 
 
 # Lo de la ficha que solo ve quien puede ver turnos.
-DATOS_PRIVADOS = ("phone", "email", "notas")
+DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
 
 
 async def _ficha_segun_permiso(tx: Transaccion, ficha: dict[str, Any]) -> dict[str, Any]:

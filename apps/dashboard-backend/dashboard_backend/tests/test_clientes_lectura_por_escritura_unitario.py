@@ -1,5 +1,5 @@
 """Las rutas que escriben una ficha no sirven para leerla: sin cambios no entregan nada, sin `view_bookings` no traen
-teléfono, email ni notas, y lo que sí entrega la ficha cuenta como lectura."""
+teléfono, email, notas ni campos extra, y lo que sí entrega la ficha cuenta como lectura."""
 
 import uuid
 
@@ -11,7 +11,9 @@ from dashboard_backend.tests.soporte_clientes import ConnClientes, app_clientes
 from dashboard_backend.tests.soporte_idempotencia import ClavesEnMemoria
 from dashboard_backend.tests.test_clientes_unitario import TENANT, _h, http
 
-PRIVADOS = ("phone", "email", "notas")
+PRIVADOS = ("phone", "email", "notas", "extra_data")
+EXTRA = {"alergias": "latex"}
+ALTA = {"phone": "+54 9 11 5550-0101", "name": "Ana", "email": "ana@ejemplo.test", "extra_data": EXTRA}
 
 
 class ConnClientesConClaves(ClavesEnMemoria, ConnClientes):
@@ -38,6 +40,7 @@ def _sin_ver(conn_base):
 
 def _app(conn=None, *, ve: bool):
     conn = conn or ConnClientes()
+    conn.settings = {"end_customer_extra_fields": list(EXTRA)}
     if not ve:
         _sin_ver(conn)
     pool = PoolFalso()
@@ -48,7 +51,13 @@ def _app(conn=None, *, ve: bool):
 
 def _ficha(conn, **datos):
     fila = conn._fila(
-        tenant_id=TENANT, phone="+5491155500102", name="Cai", email="cai@ejemplo.test", notas="alérgica", **datos
+        tenant_id=TENANT,
+        phone="+5491155500102",
+        name="Cai",
+        email="cai@ejemplo.test",
+        notas="alérgica",
+        extra_data='{"alergias": "latex"}',
+        **datos,
     )
     conn.clientes[fila["id"]] = fila
     return fila["id"]
@@ -60,7 +69,7 @@ def _escrituras(conn):
     return ficha, [
         ("patch", f"/clientes/{ficha}", {"name": "Bea"}, 200),
         ("post", f"/clientes/{ficha}/unir", {"absorber_id": otra}, 200),
-        ("post", "/clientes", {"phone": "+54 9 11 5550-0101", "name": "Ana", "email": "ana@ejemplo.test"}, 201),
+        ("post", "/clientes", {**ALTA}, 201),
     ]
 
 
@@ -77,10 +86,10 @@ async def test_alta_edicion_y_union_entregan_los_datos_privados_solo_a_quien_ve_
     entregada = r.json().get("cliente", r.json())
     lecturas = [e["recurso"] for e in eventos.de("lectura_cliente")]
     if ve:
-        assert entregada["phone"] is not None
+        assert entregada["phone"] is not None and entregada["extra_data"] == EXTRA
         assert lecturas == [f"cliente:{entregada['id']}"]
     else:
-        assert [entregada[campo] for campo in PRIVADOS] == [None, None, None]
+        assert [entregada[campo] for campo in PRIVADOS] == [None] * len(PRIVADOS)
         assert entregada["name"] is not None
         assert lecturas == []
 
@@ -112,7 +121,7 @@ async def test_el_alta_repetida_sigue_el_permiso_de_quien_la_repite(eventos, ve)
     conn = ConnClientesConClaves()
     app, conn = _app(conn, ve=True)
     cabeceras = {**_h(escribe=True), "Idempotency-Key": str(uuid.uuid4())}
-    cuerpo = {"phone": "+54 9 11 5550-0101", "name": "Ana", "email": "ana@ejemplo.test"}
+    cuerpo = {**ALTA}
     primera = await http(app).post("/clientes", json=cuerpo, headers=cabeceras)
     assert primera.status_code == 201, primera.text
     if not ve:
@@ -122,5 +131,5 @@ async def test_el_alta_repetida_sigue_el_permiso_de_quien_la_repite(eventos, ve)
 
     assert r.status_code == 201 and r.headers["idempotent-replayed"] == "true", r.text
     assert r.json()["id"] == primera.json()["id"]
-    assert [r.json()[c] is None for c in ("phone", "email")] == [not ve, not ve]
+    assert [r.json()[c] is None for c in ("phone", "email", "extra_data")] == [not ve] * 3
     assert len(eventos.de("lectura_cliente")) == (2 if ve else 1)
