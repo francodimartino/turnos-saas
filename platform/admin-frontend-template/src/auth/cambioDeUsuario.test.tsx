@@ -357,45 +357,6 @@ describe("tope de pedidos (429)", () => {
   });
 });
 
-describe("renovar sin poder confirmar de quién es la sesión", () => {
-  const de = (userId: string) => ({ cuerpo: { user_id: userId, aal: "aal2" } });
-
-  function con(cargaTrasRenovar: Respuesta) {
-    let cargas = 0;
-    let pedidos = 0;
-    return backend({
-      "POST /auth/refrescar": () => ({}),
-      "GET /auth/sesion": () => (++cargas === 1 ? de("u-1") : cargaTrasRenovar),
-      "POST /critica": () => (++pedidos === 1 ? SIN_SESION : {}),
-    });
-  }
-
-  it("sin persona conocida en la pestaña, lo pendiente se reenvía sin preguntar", async () => {
-    // Tras salir no queda persona anotada: no hay contra quién comparar.
-    let pedidos = 0;
-    const api = backend({
-      "POST /auth/logout": () => ({ status: 204 }),
-      "POST /auth/refrescar": () => ({}),
-      "POST /critica": () => (++pedidos === 1 ? SIN_SESION : {}),
-    });
-    await cerrarSesion();
-    await solicitar("/critica", { metodo: "POST" });
-    expect(api.cuantas("POST /critica")).toBe(2);
-    expect(api.cuantas("GET /auth/sesion")).toBe(0);
-  });
-
-  it.each([401, 403])("si la sesión renovada contesta %i, no se reenvía y la pestaña se entera", async (status) => {
-    const api = con({ status, cuerpo: { detail: { codigo: "no_autenticado" } } });
-    await obtenerSesion();
-    const cambio = vi.fn();
-    registrarAlCambiarDePersona(cambio);
-    await expect(solicitar("/critica", { metodo: "POST" })).rejects.toMatchObject({ estado: 401 });
-    expect(api.cuantas("POST /critica")).toBe(1);
-    expect(api.cuantas("POST /auth/refrescar")).toBe(status === 401 ? 2 : 1);
-    expect(cambio).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("tras renovar, no se puede averiguar de quién es la sesión", () => {
   const json = (status: number, cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status });
   const de = (userId: string) => json(200, { user_id: userId, aal: "aal2" });

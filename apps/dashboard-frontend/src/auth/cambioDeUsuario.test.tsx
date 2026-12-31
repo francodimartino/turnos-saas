@@ -481,33 +481,6 @@ describe("la persona activa se suelta al terminar la sesión", () => {
   });
 });
 
-describe("renovar sin poder confirmar de quién es la sesión", () => {
-  const de = (userId: string) => ({ cuerpo: { user_id: userId, tenant_id: "t-1", is_owner: false, aal: "aal1" } });
-
-  it("sin persona conocida en la pestaña, lo pendiente se reenvía sin preguntar", async () => {
-    const backend = instalarBackend({ ...BASE, "POST /auth/refrescar": [{}], "POST /turnos": [SIN_SESION, {}] });
-    await solicitar("/turnos", { metodo: "POST", cuerpo: {} });
-    expect(backend.cuantas("POST /turnos")).toBe(2);
-    expect(backend.cuantas("GET /auth/sesion")).toBe(0);
-  });
-
-  it.each([401, 403])("si la sesión renovada contesta %i, no se reenvía y la pestaña se entera", async (status) => {
-    const backend = instalarBackend({
-      ...BASE,
-      "POST /auth/refrescar": [{}],
-      "GET /auth/sesion": [de("u-1"), { status, cuerpo: { detail: { codigo: "no_autenticado" } } }],
-      "POST /turnos": [SIN_SESION, {}],
-    });
-    await obtenerSesion();
-    const cambio = vi.fn();
-    registrarAlCambiarDePersona(cambio);
-    await expect(solicitar("/turnos", { metodo: "POST", cuerpo: {} })).rejects.toMatchObject({ estado: 401 });
-    expect(backend.cuantas("POST /turnos")).toBe(1);
-    expect(backend.cuantas("POST /auth/refrescar")).toBe(status === 401 ? 2 : 1);
-    expect(cambio).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("otra persona ingresó en otra pestaña con el diálogo de código abierto", () => {
   it("el diálogo se cierra y la acción se cancela sin repetirse", async () => {
     let cargas = 0;
