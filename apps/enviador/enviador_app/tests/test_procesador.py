@@ -1143,13 +1143,12 @@ async def test_la_limpieza_de_los_canales_cortados_en_el_ultimo_reclamo_se_hace_
     m = _mundo((f, destinos))
     m.demora_entrega = 0.05
     proc, _, _ = _procesador(
-        m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.05, plazo_registro_seg=1.0, concurrencia_envios=1
+        m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.05, plazo_registro_seg=30.0, concurrencia_envios=1
     )
-    inicio = time.monotonic()
     salida = await _procesar(proc, f)
-    duracion = time.monotonic() - inicio
-    # 39 canales esperaban su cupo y uno estaba en vuelo: uno tras otro serían 40 escrituras de 0,05 s
-    assert duracion < 1.2, duracion
+    # 39 canales esperaban cupo y uno estaba en vuelo: se escriben de a diez a la vez (en serie, el máximo sería 1).
+    # Se cuentan las que se superponen y no los segundos, que dependen de la carga de la máquina.
+    assert m.entregas_a_la_vez == 10, m.entregas_a_la_vez
     assert {c.clave for c in salida.canales} == {d["clave"] for d in destinos}
     assert all(m.entregas[(f["id"], d["clave"])] == ("failed", "plazo") for d in destinos)
     assert salida.tipo == "fallo" and m.tx_abiertas == 0
