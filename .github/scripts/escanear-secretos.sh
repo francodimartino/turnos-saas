@@ -39,7 +39,7 @@ PATRONES=(
     "API key de Resend|re_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}"
     "clave privada de age|AGE-SECRET-KEY-1[0-9A-Z]{50,}"
     "secret key de Turnstile|0x4AAAAAAA[A-Za-z0-9_-]{20,}"
-    "credencial de R2 (clave de acceso o secreta)|((AWS|BACKUP|R2)_(SECRET_)?(ACCESS_)?(KEY_ID|SECRET|KEY)|[Ss][Ee][Cc][Rr][Ee][Tt]_?[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]_?[Ii][Dd])[\"']?[[:space:]]*[=:][[:space:]]*[\"']?[A-Za-z0-9/+]{32,}"
+    "credencial de R2 (clave de acceso o secreta)|((AWS|BACKUP|R2)_(SECRET_)?(ACCESS_)?(KEY_ID|SECRET|KEY)|[Ss][Ee][Cc][Rr][Ee][Tt]_?[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]_?[Ii][Dd])[\"']?[[:space:]]*(:[[:space:]]*[A-Za-z_][]A-Za-z0-9_<>.|[ ]*)?[=:][[:space:]]*[\"']?[A-Za-z0-9/+]{32,}"
 )
 
 # Valores locales o de ejemplo conocidos que NO son secretos: si TODA coincidencia de un

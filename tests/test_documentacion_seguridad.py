@@ -1143,3 +1143,15 @@ def test_ningun_documento_contradice_el_bloqueo_de_borrado_de_los_backups():
     for texto in (fila, mapa, backups):
         assert "30 días" in texto
         assert "bloqueo" in texto or "bucket lock" in texto
+
+
+def test_las_claves_de_resend_nombran_los_mismos_servicios_que_render_yaml():
+    blueprint = yaml.safe_load((RAIZ / "render.yaml").read_text(encoding="utf-8"))
+    declaran = {s["name"] for s in blueprint["services"] if any(v["key"] == "RESEND_API_KEY" for v in s["envVars"])}
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    seccion = deploy.split("#### Claves de Resend: solo de envío", 1)[1].split("\n### ", 1)[0]
+    checklist = deploy.split("**Email (Resend)**", 1)[1].split("**Bot de Telegram**", 1)[0]
+    rotacion = next(x for x in deploy.splitlines() if x.startswith("| `RESEND_API_KEY` de "))
+    for texto in (seccion, checklist, rotacion.split("|")[1]):
+        assert set(re.findall(r"`(turnos-[a-z-]+)`", texto)) == declaran
+    assert "SMTP de Supabase" in seccion

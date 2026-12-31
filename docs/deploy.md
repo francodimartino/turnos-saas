@@ -451,9 +451,9 @@ muestra se crean en la zona de Cloudflare, todos en modo **solo DNS** (sin proxy
 `include:` de Resend), el de DKIM (los CNAME o el TXT que indique Resend) y, si Resend lo pide, el MX del subdominio de
 envío. No se copian valores de esta página: los da el panel de Resend en el momento. Se comprueba con un envío de prueba
 a una casilla ajena y mirando en el encabezado del mensaje que SPF y DKIM dan `pass`. Los emails de Supabase Auth
-(invitaciones) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
+(invitaciones y recuperación de contraseña) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
 **Ese SMTP está a configurar** (hoy no hay una configuración documentada) y se recomienda que use una **clave de API de
-Resend propia para el SMTP**, distinta de la `RESEND_API_KEY` del enviador y del web-backend: así cada una se rota y se revoca por separado
+Resend propia para el SMTP**, distinta de las `RESEND_API_KEY` de los servicios: así cada una se rota y se revoca por separado
 sin cortar el otro flujo (ver "Rotación de las credenciales nuevas"). Esa clave se carga solo en el panel de Supabase
 (Authentication > Emails > SMTP Settings), nunca en Render ni en el repo.
 
@@ -483,8 +483,9 @@ Cómo comprobar los tres (en una terminal; los nombres de los registros de Resen
 
 #### Claves de Resend: solo de envío
 
-Cada clave de Resend del producto (la del enviador y web-backend y la del SMTP de Supabase) se crea en Resend > API
-Keys con el permiso **Sending access** (no "Full access") y, si el panel lo ofrece, limitada al dominio `agendemos.ar`.
+Son cinco claves: la `RESEND_API_KEY` de `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend` y
+`turnos-enviador` (una distinta por servicio) y la del SMTP de Supabase. Cada una se crea en Resend > API Keys con el
+permiso **Sending access** (no "Full access") y, si el panel lo ofrece, limitada al dominio `agendemos.ar`.
 Así una clave filtrada puede enviar correo, pero no leer envíos, cambiar el dominio ni crear otras claves. Se comprueba
 pidiendo algo que no sea enviar: `read -rs RESEND_KEY` (pegar la clave; no queda en el historial) y después
 `curl -s https://api.resend.com/domains -H "Authorization: Bearer $RESEND_KEY"` tiene que responder un error de permiso,
@@ -696,7 +697,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - [ ] El bucket público `logos` existe (ver "Bucket `logos` de Storage"): subir un logo desde el dashboard responde 200.
 - [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
-  traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
+  traen el header `cf-ray`: `curl -s -D - -o /dev/null https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
   (Vercel) y los de Resend (SPF/DKIM) están en solo DNS.
 - [ ] La regla combinada de rate limiting (reservas-api, `/auth/*` de los dos paneles y webhook del bot) está creada (ver
   "Rate limiting sobre los endpoints públicos") y superar el umbral devuelve 429 en cada frente.
@@ -709,7 +710,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   su `/health` se consulta por su URL `onrender.com`, tanto desde Render como desde el monitor externo; ese 200 es lo
   esperado. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP
   se puede falsificar.
-- [ ] `LOGIN_IP_HEADER=CF-Connecting-IP` cargada en dashboard-backend y admin-backend (sin ella el límite por IP cuenta a
+- [ ] `LOGIN_IP_HEADER=CF-Connecting-IP` cargada en dashboard-backend, admin-backend y web-backend (sin ella el límite por IP cuenta a
   todos juntos). Probar: los intentos fallidos desde una IP no bloquean a otra.
 - [ ] Si el header de IP es `X-Forwarded-For` en vez de `CF-Connecting-IP`, `LOGIN_PROXIES_CONFIABLES` cargada con la
   cadena real: 1 detrás de Render solo, 2 si además hay Cloudflare delante. Comprobar con intentos fallidos desde dos IP
@@ -732,6 +733,9 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   conexiones de cualquier IP y en claro. Comprobar con una captura del panel y con una conexión desde una IP ajena
   (`psql "host=<pooler> sslmode=require user=x"`), que tiene que rechazarse por red; y otra con `sslmode=disable`, que
   tiene que rechazarse por SSL.
+  **Antes de activar las restricciones:** el workflow "Backup externo" corre hoy en runners de GitHub, que no tienen IP
+  fija, así que con las restricciones puestas no podría conectarse. Hay que resolver desde dónde corre el backup (runner
+  con IP fija u otra máquina con IP propia) y comprobarlo con una corrida en verde.
 
 **Frontends (Vercel)**
 
@@ -794,7 +798,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Email (Resend)**
 
 - [ ] El dominio `agendemos.ar` figura como verificado en Resend, con SPF y DKIM en `pass` en un mensaje real de prueba
-  recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador y del web-backend.
+  recibido por una casilla ajena. Cada `RESEND_API_KEY` (una distinta por servicio) está solo en el panel de Render de
+  `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend` y `turnos-enviador`.
 - [ ] La casilla `hola@agendemos.ar` (o su reenvío) está creada y un mensaje enviado desde una casilla ajena llega; los
   MX de recepción de la raíz no rompen el SPF ni el DKIM de Resend (a confirmar el día del deploy). En la landing, el
   botón "Sumar mi negocio" y el email escrito debajo abren el cliente de correo con esa dirección.
@@ -825,7 +830,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - [ ] `nslookup -type=TXT _dmarc.agendemos.ar` devuelve el registro DMARC y un mensaje real da `spf=pass`, `dkim=pass` y
   `dmarc=pass`.
-- [ ] Las claves de Resend (envío y SMTP de Supabase) son de **Sending access** y pedir la lista de dominios falla.
+- [ ] Las cinco claves de Resend (las de los cuatro servicios y la del SMTP de Supabase) son de **Sending access** y pedir la lista de dominios falla.
 - [ ] Cloudflare en **Full (strict)**, con Always Use HTTPS y TLS mínimo 1.2, comprobado con `curl`.
 - [ ] Cada proveedor con tope de gasto o alerta por email, con captura fechada.
 - [ ] Reglas de alerta de Sentry creadas y un error de prueba recibido por email.
@@ -857,7 +862,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    cambio de `purge_tenant_data` y el job de purga se despliegan juntos**: la versión vieja del job no entiende la
    respuesta nueva de la función, así que la migración y el redeploy de `turnos-job-purga` van en la misma ventana y sin
    una purga en el medio (en el primer deploy no hay versión vieja: el job nace con la versión nueva).
-   **La última migración (`20260103004600`) borra las columnas `channel` y `channel_user_id` de `end_customers`** (el
+   **La migración `20260103004600` borra las columnas `channel` y `channel_user_id` de `end_customers`** (el
    canal vive solo en `canales_cliente`), la función `reclamar_avisos_telegram` y el trigger que copiaba el canal, y no se
    puede deshacer: antes se hace un backup. Aborta sin borrar nada, con la cantidad de fichas afectadas, si alguna ficha
    con canal viejo no tiene su fila en `canales_cliente`. `supabase db push` aplica **todas** las pendientes juntas, y el
@@ -869,7 +874,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
      migración concreta (a confirmar con `supabase db push --help` de la versión instalada), así que el procedimiento es:
      desde un checkout del commit anterior al merge de esta migración (que no tiene el archivo `20260103004600`) correr
      `supabase db push --dry-run` y después `supabase db push`; desplegar los servicios; y, desde `main` ya con la
-     migración, `supabase db push --dry-run` (debe listar solo `20260103004600`) y `supabase db push`.
+     migración, `supabase db push --dry-run` (debe listar `20260103004600` y las posteriores) y `supabase db push`.
 2. **Cuenta del dueño y setup.** Crear en Supabase (Authentication > Users) la cuenta del primer administrador de la
    plataforma, y correr, con las contraseñas de los 8 roles generadas al azar en el gestor de contraseñas:
    `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords`. Inserta el primer
@@ -881,8 +886,9 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 4. **Bucket `logos` de Storage, público.** Crearlo (ver "Bucket `logos` de Storage") **antes de habilitar el logo** en
    cualquier negocio, y probar la lectura anónima con `curl`.
 5. **Resend.** Crear la cuenta, agregar el dominio `agendemos.ar`, cargar en Cloudflare (solo DNS) los registros SPF y DKIM
-   que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
-   (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
+   que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar cuatro claves de
+   API solo de envío, una para cada servicio que envía (dashboard-backend, admin-backend, web-backend y enviador; las
+   carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
    **Casilla de contacto.** Crear con Cloudflare Email Routing el reenvío de `hola@agendemos.ar` a una casilla existente (ver "Email de contacto
    comercial") y comprobar que recibe un mensaje de prueba, sin romper los registros de Resend. Hacer lo mismo con
    `seguridad@agendemos.ar` (casilla de reporte de vulnerabilidades): crearla o reenviarla y probarla con un mensaje
@@ -993,8 +999,8 @@ Las contraseñas de los demás roles se rotan igual y con el mismo corte en su s
 
 | Credencial | Dónde vive | Cómo se rota |
 |---|---|---|
-| `RESEND_API_KEY` del enviador y del web-backend | Panel de Render de cada uno (pueden ser claves distintas, y conviene que lo sean) | Crear una clave nueva en Resend, cargarla en Render, redeployar el servicio, comprobar un envío de prueba (el aviso en el enviador, el código en el web-backend) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
-| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
+| `RESEND_API_KEY` de `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend` y `turnos-enviador` | Panel de Render de cada uno (una clave distinta por servicio) | Crear una clave nueva **solo de envío** en Resend, cargarla en Render, redeployar solo ese servicio, comprobar un envío de prueba (dashboard: el enlace para confirmar un email nuevo; admin: el aviso de alta de un factor; web: el código de acceso; enviador: un aviso) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
+| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia, solo de envío) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
 | `WEB_CLAVE_HMAC` | Panel de Render del web-backend | Con corte breve: al cambiarla, los códigos pendientes dejan de valer (la persona pide otro). Cargar la nueva, redeployar el servicio y comprobar que un código nuevo se pide y se canjea. No hay dos claves vigentes a la vez |
 | Claves de Turnstile | `TURNSTILE_SECRET_KEY` en el backend (hoy en el web-backend, el dashboard-backend y el admin-backend) y la site key pública del frontend de ese widget en Vercel (`VITE_TURNSTILE_SITE_KEY`, también en el `web-frontend`) | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el flujo protegido falla (el login, o el pedido del código en la web), así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
 
@@ -1206,8 +1212,8 @@ São Paulo y `<ref-del-proyecto>` el del nuevo; el ref cambia, así que todo lo 
    probar la lectura anónima. Los logos del proyecto viejo no se migran; si hubiera, se vuelven a subir.
 6. **Variables de Render.** En cada servicio que las tenga, actualizar: `SUPABASE_URL`
    (`https://<ref-del-proyecto>.supabase.co`), `SUPABASE_JWKS_URL` (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`),
-   `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), las claves de API (`SUPABASE_SERVICE_ROLE_KEY` y las de la Auth Admin
-   API) y todos los `*_DATABASE_URL`: el host del pooler de `us-east-1` y el usuario `<rol>.<ref-del-proyecto>`, con
+   `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), las claves de API (`SUPABASE_ANON_KEY` en dashboard-backend y admin-backend, y `SUPABASE_SERVICE_ROLE_KEY`,
+   una distinta en dashboard-backend, admin-backend y job-purga) y todos los `*_DATABASE_URL`: el host del pooler de `us-east-1` y el usuario `<rol>.<ref-del-proyecto>`, con
    las contraseñas del paso 3 y `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. Después, redeploy manual de
    cada servicio.
 7. **CSP de los frontends.** `apps/dashboard-frontend/vercel.json` y `apps/web-frontend/vercel.json` permiten en

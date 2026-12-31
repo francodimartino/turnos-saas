@@ -310,6 +310,10 @@ def test_credenciales_de_r2_en_ini_ts_json_y_yaml_con_y_sin_valor(tmp_path_facto
         f'  "{camel_secreta}": "{h64}"',
         f'"{ident}": "{h32}"',
         f"  {secreta}: {h64}",
+        f'const {camel_secreta}: string = "{h64}";',
+        f'const {camel_ident}: string = "{h32}";',
+        f"{camel_secreta}: string | undefined = '{h64}'",
+        f'{secreta}: Optional[str] = "{h64}"',
         "https://api.telegram.org/" + "bot" + "8" + "7654321" + ":" + "AAH" + "x" * 32 + "/getMe",
     ]
     buenos = [
@@ -320,6 +324,9 @@ def test_credenciales_de_r2_en_ini_ts_json_y_yaml_con_y_sin_valor(tmp_path_facto
         f"{camel_ident}: import.meta.env.VITE_ID,",
         f"{secreta}: ${{{{ secrets.BACKUP_SECRET_ACCESS_KEY }}}}",
         f"{secreta.upper()}=${{R2_SECRETO}}",
+        f'const {camel_secreta}: string = "";',
+        f"const {camel_ident}: string;",
+        f"const {camel_secreta}: string = process.env.R2_SECRET_ACCESS_KEY;",
         f'  "{camel_secreta}": string;',
         f"{camel_ident}: identificadorDelAlmacenamientoDeRespaldos,",
         f"{camel_ident}: 'identificadorDelAlmacenamientoDeRespaldos',",
