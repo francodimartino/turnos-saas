@@ -41,6 +41,7 @@ class EstadoAcceso:
         self.auditoria: list[dict] = []
         self.bloqueos: list[str] = []
         self.candados_ocupados = False  # otra transacción tiene el candado que se intenta
+        self.esperados: list[str] = []
         self.orden: list[str] = []  # "lock" y "conteo", en el orden en que ocurren
         self.tenant_del_contexto: str | None = None
         self.actor_del_contexto: str | None = None
@@ -169,6 +170,7 @@ class EstadoAcceso:
             self.orden.append("lock")
             return True
         if consulta == sql.SQL_BLOQUEAR_PEDIDOS:
+            self.esperados.append(args[0])  # el que hace fila
             self.bloqueos.append(args[0])
             self.orden.append("lock")
             return None

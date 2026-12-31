@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from platform_tenancy import tenant_tx
 from turnos_http import error_http
 from turnos_observabilidad import contexto_log
@@ -69,6 +69,9 @@ async def lugar_por_ip(request: Request) -> AsyncIterator[None]:
             error.headers = {"Retry-After": "1"}
             raise error
         yield
+
+
+CON_LUGAR_POR_IP = [Depends(lugar_por_ip)]  # para `dependencies=` de las rutas
 
 
 @asynccontextmanager

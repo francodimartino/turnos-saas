@@ -23,10 +23,10 @@ from turnos_proteccion_login import ip_real
 from web_backend import aviso_hueco, lista_espera, reservas
 from web_backend.acceso import IP_DESCONOCIDA
 from web_backend.dependencias import (
+    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     fijar_tenant_para_logs,
-    lugar_por_ip,
     pool_actual,
     reloj_actual,
 )
@@ -40,7 +40,6 @@ from web_backend.rutas_reservas import http_de_reserva
 
 router = APIRouter(tags=["lista de espera"])
 
-CON_LUGAR_POR_IP = [Depends(lugar_por_ip)]  # máximo de pedidos en curso por IP
 Pool = Annotated[Any, Depends(pool_actual)]
 Configuracion = Annotated[Any, Depends(config_actual)]
 Reloj = Annotated[Any, Depends(reloj_actual)]

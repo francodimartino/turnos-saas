@@ -111,7 +111,7 @@ AUDIT_DATOS_EDITADOS = "web_datos_editados"
 MAX_CAMBIOS_DE_DATOS_HORA = 20
 
 
-class DemasiadosCambios(Exception):  # noqa: N818
+class DemasiadosCambios(Exception):
     def __init__(self, espera_seg: int) -> None:
         super().__init__("tope de cambios de datos propios excedido")
         self.espera_seg = espera_seg
