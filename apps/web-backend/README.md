@@ -131,7 +131,7 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   negocio y que el rol `web_reservas` no puede leer ni escribir: solo ejecuta `registrar_pedido_codigo_global`, que
   cuenta y registra en un paso y devuelve únicamente si se admite y cuánto esperar. Guarda un HMAC del email con un
   dominio propio y sin el negocio (no coincide con el `email_hash` de `codigos_web`), y cada llamada borra los
-  registros de más de una hora de todos los emails. Se consulta después de los topes por negocio y de sus locks y es lo
+  registros de más de una hora de todos los emails; el job de vencimiento los borra además cada 15 minutos, para que no queden si no entra otro pedido (75 minutos como máximo). Se consulta después de los topes por negocio y de sus locks y es lo
   último que toma un lock, así que no puede formar un deadlock con ellos. Al pasarse, la misma respuesta 429 que los
   otros topes. Un pedido rechazado por cualquiera de los tres no cuenta en ninguno; si el envío falla, el pedido sí
   cuenta.

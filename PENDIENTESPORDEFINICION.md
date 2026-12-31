@@ -18,7 +18,7 @@
 
 - **Política de privacidad y datos nuevos** — el texto público de la web no menciona la lista de espera, los enlaces privados, las confirmaciones, las notas internas ni los mensajes por WhatsApp. Para la revisión legal. Contexto: `docs/seguridad/mapa-datos.md`.
 
-- **Plazo del tope entre negocios** — `pedidos_codigo_web_global` (HMAC de email o de IP) solo se poda cuando entra un pedido nuevo, así que sin tráfico las filas quedan sin plazo, aunque la política de privacidad dice que los registros anti-abuso duran hasta 60 minutos. Contexto: `docs/seguridad/mapa-datos.md`.
+- **Plazo de los registros anti-abuso en la política pública** — dice hasta 60 minutos, pero se borran con el job de vencimiento, que corre cada 15: pueden durar hasta 75. Falta decidir si se ajusta el texto o se deja. Contexto: `docs/seguridad/mapa-datos.md`.
 
 - **Soporte a sucursales (multi-location por tenant)** — por ahora un tenant = un local físico. Si un cliente tuyo aparece con varias sucursales, se define en ese momento si conviene modelar una entidad `locations` bajo el tenant (con su propio alcance de RLS) o si sigue siendo un tenant por sucursal. Contexto: `ARCHITECTURE.md` §2.5.
 
