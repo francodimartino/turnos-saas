@@ -93,9 +93,14 @@
   padding: 0;
 }
 
+.turno .ui-talon-cuerpo {
+  padding: 20px;
+}
+
+/* Las muescas en px: con la raíz de 17 px, las de la variante "tarea" (en rem) dan más de 22. */
 .ui-talon.turno .ui-talon-pie {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  --ui-muesca: 22px;
+  padding: 14px 20px;
 }
 
 .lista-anteriores {
@@ -137,7 +142,8 @@
   padding: 20px;
 }
 
-.turno-talon .ui-talon-pie {
+.ui-talon.turno-talon .ui-talon-pie {
+  --ui-muesca: 22px;
   padding: 14px 20px;
 }
 
