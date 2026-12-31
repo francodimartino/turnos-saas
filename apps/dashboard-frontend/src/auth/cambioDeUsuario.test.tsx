@@ -5,12 +5,19 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cerrarSesion, login } from "../api/auth";
-import { registrarAlPerderNegocio, registrarAlPerderSesion, solicitar } from "../api/cliente";
+import { cerrarSesion, login, obtenerSesion, refrescarSesion } from "../api/auth";
+import {
+  ErrorApi,
+  registrarAlCambiarDePersona,
+  registrarAlPerderNegocio,
+  registrarAlPerderSesion,
+  solicitar,
+} from "../api/cliente";
 import { crearConClave } from "../api/idempotencia";
-import { fijarNegocio, negocioActivo } from "../api/negocioActivo";
+import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 import { instalarBackend, retenida, sesionDe, SIN_SESION } from "../test/falsoBackend";
 import { invitacionPendiente, recordarInvitacion } from "./invitacionPendiente";
+import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 import { ProveedorSesion, useSesion } from "./SesionContext";
 
 const ID = "cccccccc-0000-4000-8000-000000000003";
@@ -191,5 +198,221 @@ describe("pedidos de una sesión anterior", () => {
 
     expect(screen.getByTestId("estado")).toHaveTextContent("anonima");
     expect(negocioActivo()).toBe("t-de-b");
+  });
+});
+
+describe("acción crítica de A con B ya ingresado", () => {
+  function Accion({ accion }: { accion: () => Promise<unknown> }) {
+    const reautenticar = useReautenticar();
+    return (
+      <button
+        onClick={() =>
+          void reautenticar(accion).catch((e: unknown) =>
+            document.body.setAttribute("data-resultado", e instanceof AccionCancelada ? "cancelada" : "error"),
+          )
+        }
+      >
+        accion
+      </button>
+    );
+  }
+  const pideCodigo = () => new ErrorApi(403, "reautenticacion_requerida", "Hace falta un código");
+
+  async function montarAccion(accion: () => Promise<unknown>) {
+    document.body.removeAttribute("data-resultado");
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal2", factor_mfa_id: "factor-1" })],
+      "POST /auth/mfa/verificar": [{}],
+    });
+    render(
+      <ProveedorSesion>
+        <ProveedorReautenticacion>
+          <Sonda />
+          <Accion accion={accion} />
+        </ProveedorReautenticacion>
+      </ProveedorSesion>,
+    );
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
+    // Sin negocio fijado, lo único que cambia al ingresar es la sesión.
+    olvidarNegocio();
+  }
+
+  it("con el diálogo ya abierto, verificar el código no la repite", async () => {
+    const accion = vi.fn(() => Promise.reject(pideCodigo()));
+    await montarAccion(accion);
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole("button", { name: "accion" }));
+    await screen.findByRole("dialog");
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el pedido del código llega después, ni se abre el diálogo", async () => {
+    let fallar: (e: unknown) => void = () => undefined;
+    await montarAccion(() => new Promise((_, rechazar) => (fallar = rechazar)));
+    await userEvent.setup().click(screen.getByRole("button", { name: "accion" }));
+    await act(async () => {
+      await login("b@n.com", "clave");
+      fallar(pideCodigo());
+    });
+
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("salir con «entrar» en el aire", () => {
+  function Entrar() {
+    const { entrar, salir, pasoMfa } = useSesion();
+    return (
+      <div>
+        <p data-testid="paso">{pasoMfa?.paso ?? "ninguno"}</p>
+        <button onClick={() => void entrar("t-2").catch(() => undefined)}>entrar</button>
+        <button onClick={() => void salir()}>irse</button>
+      </div>
+    );
+  }
+  async function montarEntrar(rutas: Parameters<typeof instalarBackend>[0]) {
+    const backend = instalarBackend({ ...BASE, ...rutas });
+    render(
+      <ProveedorSesion>
+        <Sonda />
+        <Entrar />
+      </ProveedorSesion>,
+    );
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
+    return backend;
+  }
+  async function entrarYSalir(backend: ReturnType<typeof instalarBackend>, clave: string, veces: number) {
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole("button", { name: "entrar" }));
+    await waitFor(() => expect(backend.cuantas(clave)).toBe(veces));
+    await usuario.click(screen.getByRole("button", { name: "irse" }));
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("anonima"));
+  }
+
+  it("no fija el negocio si la entrada contesta tarde", async () => {
+    const lenta = retenida();
+    const backend = await montarEntrar({
+      "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1" })],
+      "POST /auth/negocios/t-2/entrar": lenta.manejador,
+    });
+    await entrarYSalir(backend, "POST /auth/negocios/t-2/entrar", 1);
+    await lenta.responder({ cuerpo: { tenant_id: "t-2" } });
+
+    expect(negocioActivo()).toBeNull();
+    expect(screen.getByTestId("estado")).toHaveTextContent("anonima");
+  });
+
+  it("no deja un paso de segundo factor si lo que faltaba saber contesta tarde", async () => {
+    const lenta = retenida();
+    let cargas = 0;
+    const backend = await montarEntrar({
+      "GET /auth/sesion": () => (++cargas === 1 ? sesionDe({ is_owner: false, aal: "aal1" }) : lenta.manejador()),
+      "POST /auth/negocios/t-2/entrar": [{ status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } }],
+    });
+    await entrarYSalir(backend, "GET /auth/sesion", 2);
+    await lenta.responder(sesionDe({ is_owner: false, aal: "aal1" }));
+
+    expect(screen.getByTestId("paso")).toHaveTextContent("ninguno");
+  });
+});
+
+describe("mientras se ingresa o se sale, ningún 401 renueva", () => {
+  it.each([
+    ["POST /auth/logout", () => cerrarSesion()],
+    ["POST /auth/login", () => login("b@n.com", "clave")],
+  ])("con %s en el aire", async (clave, cambiar) => {
+    const lenta = retenida();
+    const backend = instalarBackend({ ...BASE, [clave]: lenta.manejador, "GET /turnos": [SIN_SESION] });
+    const cambio = cambiar();
+    await waitFor(() => expect(backend.cuantas(clave)).toBe(1));
+    await expect(solicitar("/turnos")).rejects.toMatchObject({ estado: 401 });
+    expect(backend.cuantas("POST /auth/refrescar")).toBe(0);
+    await lenta.responder({ status: 204 });
+    await cambio.catch(() => undefined);
+  });
+});
+
+describe("el refresco pedido a propósito", () => {
+  it("se espera antes de ingresar", async () => {
+    const refresco = retenida();
+    const backend = instalarBackend({ ...BASE, "POST /auth/refrescar": refresco.manejador });
+    const renovando = refrescarSesion();
+    const ingreso = login("b@n.com", "clave");
+    await Promise.resolve();
+    expect(backend.cuantas("POST /auth/login")).toBe(0);
+    await refresco.responder({});
+    await Promise.all([renovando, ingreso]);
+  });
+});
+
+describe("otra persona ingresó en otra pestaña", () => {
+  const de = (userId: string) => ({
+    cuerpo: { user_id: userId, tenant_id: "t-1", is_owner: false, aal: "aal1" },
+  });
+
+  async function conSesionDeA(rutas: Parameters<typeof instalarBackend>[0]) {
+    const backend = instalarBackend({ ...BASE, "POST /auth/refrescar": [{}], ...rutas });
+    await obtenerSesion();
+    return backend;
+  }
+
+  it("lo pendiente no se reenvía con su sesión y la pestaña se entera", async () => {
+    const backend = await conSesionDeA({ "GET /auth/sesion": [de("u-1"), de("u-2")], "POST /turnos": [SIN_SESION, {}] });
+    const cambio = vi.fn();
+    registrarAlCambiarDePersona(cambio);
+
+    await expect(solicitar("/turnos", { metodo: "POST", cuerpo: {} })).rejects.toMatchObject({ estado: 401 });
+    expect(backend.cuantas("POST /turnos")).toBe(1);
+    expect(cambio).toHaveBeenCalledTimes(1);
+  });
+
+  it("si es la misma persona, se reenvía", async () => {
+    const backend = await conSesionDeA({ "GET /auth/sesion": [de("u-1")], "POST /turnos": [SIN_SESION, {}] });
+    await solicitar("/turnos", { metodo: "POST", cuerpo: {} });
+    expect(backend.cuantas("POST /turnos")).toBe(2);
+  });
+
+  it("tampoco si lo que renovó fue el refresco pedido a propósito", async () => {
+    const refresco = retenida();
+    const backend = await conSesionDeA({
+      "GET /auth/sesion": [de("u-1"), de("u-2")],
+      "GET /turnos": [SIN_SESION, {}],
+      "POST /auth/refrescar": refresco.manejador,
+    });
+    const renovando = refrescarSesion();
+    const pedido = solicitar("/turnos").catch((e: unknown) => e);
+    await waitFor(() => expect(backend.cuantas("GET /turnos")).toBe(1));
+    await refresco.responder({});
+
+    expect(await pedido).toMatchObject({ estado: 401 });
+    await renovando;
+    expect(backend.cuantas("GET /turnos")).toBe(1);
+  });
+
+  it("la pantalla pasa a la sesión nueva sin el negocio ni la invitación de la anterior", async () => {
+    recordarInvitacion(ID);
+    const backend = instalarBackend({
+      ...BASE,
+      "POST /auth/refrescar": [{}],
+      "GET /auth/sesion": [de("u-1"), de("u-2")],
+      "GET /turnos": [SIN_SESION],
+    });
+    await montar("activa");
+    await act(async () => {
+      await solicitar("/turnos").catch(() => undefined);
+    });
+
+    await waitFor(() => expect(backend.cuantas("GET /auth/sesion")).toBe(3));
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
+    expect(invitacionPendiente()).toBeNull();
   });
 });

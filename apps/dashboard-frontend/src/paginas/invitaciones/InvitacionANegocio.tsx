@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { aceptarInvitacionPendiente, refrescarSesion } from "../../api/auth";
-import { contarSesiones, ErrorApi } from "../../api/cliente";
+import { cambiandoseDeSesion, contarSesiones, ErrorApi } from "../../api/cliente";
 import { esIdDeInvitacion, olvidarInvitacion, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { useSesion } from "../../auth/SesionContext";
 import { Entrada } from "../../compartido/Entrada";
@@ -51,14 +51,17 @@ export function InvitacionANegocio() {
       const tenant_id = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId)).tenant_id;
       aceptada.current = tenant_id;
       olvidarInvitacion();
-      // Con otra sesión en el medio no se sigue: lo que falta era de quien la aceptó.
-      if (contarSesiones() !== sesion) return;
       await refrescarSesion();
-      if (contarSesiones() !== sesion) return;
+      // Con una salida o un ingreso en el medio no se sigue: lo que falta era de quien la aceptó.
+      if (contarSesiones() !== sesion || cambiandoseDeSesion()) return;
       const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));
       if (resultado !== "ok") navegar(resultado);
     } catch (e) {
       if (!abierta.current) return;
+      if (e instanceof ErrorApi && e.codigo === "sesion_cambiada") {
+        setEnviando(false);
+        return;
+      }
       // Sin sesión, o con una que todavía no pasó el segundo factor: el login resuelve las dos cosas.
       if (e instanceof ErrorApi && (e.estado === 401 || e.codigo === "mfa_requerida")) {
         irAIngresar(invitacionId);

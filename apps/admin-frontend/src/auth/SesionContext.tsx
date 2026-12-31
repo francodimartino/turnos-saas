@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { contarSesiones, registrarAlPerderSesion } from "../api/cliente";
+import { contarSesiones, registrarAlCambiarDePersona, registrarAlPerderSesion } from "../api/cliente";
 import { cerrarSesion, esSinAcceso, obtenerSesion, type Sesion } from "../api/auth";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -84,6 +84,17 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
   useEffect(() => registrarAlPerderSesion(limpiarSesion), [limpiarSesion]);
+
+  // Ingresó otra persona en otra pestaña: no queda nada de la anterior y se carga la sesión que hay ahora.
+  useEffect(
+    () =>
+      registrarAlCambiarDePersona(() => {
+        limpiarSesion();
+        setEstado({ estado: "cargando" });
+        void recargar();
+      }),
+    [limpiarSesion, recargar],
+  );
 
   const salir = useCallback(async () => {
     try {

@@ -73,6 +73,8 @@ del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `G
 `POST /auth/refrescar` y se reintenta una vez.
 Que la sesión venza limpia lo mismo que cerrarla. Un pedido que salió antes de salir, de perder la sesión o de ingresar
 (`contarSesiones`, `src/api/cliente.ts`) no se renueva, no se reenvía ni se repite, y su respuesta se descarta.
+Mientras se ingresa o se sale ningún 401 lanza un refresco. Tras renovar, y antes de reenviar, se pregunta de quién es la
+sesión: si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva.
 
 ## Flujo de autenticación (ARCHITECTURE.md §3.6)
 

@@ -1,4 +1,4 @@
-import { cambiarDeSesion, solicitar, solicitarSinContenido, terminarRefresco } from "./cliente";
+import { anotarPersona, cambiandoDeSesion, cambiarDeSesion, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
 import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
@@ -23,11 +23,12 @@ export interface Sesion {
 export type Negocio = Esquemas["NegocioOut"];
 
 /** Un pedido que abre sesión: si sale bien, lo pedido antes es de otra. */
-async function ingresar<T>(ruta: string, cuerpo: unknown): Promise<T> {
-  await terminarRefresco();
-  const respuesta = await solicitar<T>(ruta, { metodo: "POST", cuerpo });
-  cambiarDeSesion();
-  return respuesta;
+function ingresar<T>(ruta: string, cuerpo: unknown): Promise<T> {
+  return cambiandoDeSesion(async () => {
+    const respuesta = await solicitar<T>(ruta, { metodo: "POST", cuerpo });
+    cambiarDeSesion();
+    return respuesta;
+  });
 }
 
 /**
@@ -66,7 +67,7 @@ export function aceptarInvitacionPendiente(tenantUserId: string): Promise<Esquem
 
 /** Renueva el token para que ya incluya el negocio recién aceptado. */
 export function refrescarSesion(): Promise<Esquemas["RefrescoOut"]> {
-  return solicitar("/auth/refrescar", { metodo: "POST" });
+  return renovandoEnComun(() => solicitar<Esquemas["RefrescoOut"]>("/auth/refrescar", { metodo: "POST" }));
 }
 
 export function enrolarMfa(): Promise<EnrolamientoMfa> {
@@ -116,14 +117,15 @@ export function fijarContrasena(
 }
 
 /** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
-export async function cerrarSesion(): Promise<void> {
-  await terminarRefresco();
-  cambiarDeSesion();
-  try {
-    await solicitarSinContenido("/auth/logout", { metodo: "POST" });
-  } finally {
+export function cerrarSesion(): Promise<void> {
+  return cambiandoDeSesion(async () => {
     cambiarDeSesion();
-  }
+    try {
+      await solicitarSinContenido("/auth/logout", { metodo: "POST" });
+    } finally {
+      cambiarDeSesion();
+    }
+  });
 }
 
 function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
@@ -139,5 +141,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
-  return desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  anotarPersona(sesion.userId);
+  return sesion;
 }

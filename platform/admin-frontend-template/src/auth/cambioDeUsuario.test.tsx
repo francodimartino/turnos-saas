@@ -5,8 +5,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cerrarSesion, login } from "../api/auth";
-import { registrarAlPerderSesion, solicitar } from "../api/cliente";
+import { cerrarSesion, login, obtenerSesion } from "../api/auth";
+import { ErrorApi, registrarAlCambiarDePersona, registrarAlPerderSesion, solicitar } from "../api/cliente";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 import { ProveedorSesion, useSesion } from "./SesionContext";
 
@@ -169,5 +169,99 @@ describe("cambio de usuario en el panel de administración", () => {
     await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("anonima"));
     await lenta.responder(SESION);
     expect(screen.getByTestId("estado")).toHaveTextContent("anonima");
+  });
+});
+
+describe("acción crítica de A con B ya ingresado y el diálogo abierto", () => {
+  const pideCodigo = () => new ErrorApi(403, "reautenticacion_requerida", "Hace falta un código");
+
+  it("verificar el código no la repite", async () => {
+    backend({ "POST /auth/mfa/verificar": () => ({}) });
+    const accion = vi.fn(() => Promise.reject(pideCodigo()));
+    await montar(accion);
+    const usuario = userEvent.setup();
+    await usuario.click(screen.getByRole("button", { name: "accion" }));
+    await screen.findByRole("dialog");
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Verificar y continuar" }));
+
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(accion).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el pedido del código llega después, ni se abre el diálogo", async () => {
+    backend();
+    let fallar: (e: unknown) => void = () => undefined;
+    await montar(() => new Promise((_, rechazar) => (fallar = rechazar)));
+    await userEvent.setup().click(screen.getByRole("button", { name: "accion" }));
+    await act(async () => {
+      await login("b@n.com", "clave");
+      fallar(pideCodigo());
+    });
+
+    await waitFor(() => expect(document.body).toHaveAttribute("data-resultado", "cancelada"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("mientras se ingresa o se sale, ningún 401 renueva", () => {
+  it.each([
+    ["POST /auth/logout", () => cerrarSesion()],
+    ["POST /auth/login", () => login("b@n.com", "clave")],
+  ])("con %s en el aire", async (clave, cambiar) => {
+    const lenta = retenida();
+    const api = backend({ [clave]: lenta.manejador, "GET /tenants": () => SIN_SESION });
+    const cambio = cambiar();
+    await waitFor(() => expect(api.cuantas(clave)).toBe(1));
+    await expect(solicitar("/tenants")).rejects.toMatchObject({ estado: 401 });
+    expect(api.cuantas("POST /auth/refrescar")).toBe(0);
+    await lenta.responder({ status: 204 });
+    await cambio.catch(() => undefined);
+  });
+});
+
+describe("otra persona ingresó en otra pestaña", () => {
+  const de = (userId: string) => ({ cuerpo: { user_id: userId, aal: "aal2" } });
+  /** El pedido da 401 la primera vez; la sesión renovada es de `despues`. */
+  function otraPestana(despues: string) {
+    let pedidos = 0;
+    let cargas = 0;
+    return backend({
+      "POST /auth/refrescar": () => ({}),
+      "GET /auth/sesion": () => de(++cargas === 1 ? "u-1" : despues),
+      "POST /critica": () => (++pedidos === 1 ? SIN_SESION : {}),
+    });
+  }
+
+  it("lo pendiente no se reenvía con su sesión y la pestaña se entera", async () => {
+    const api = otraPestana("u-2");
+    await obtenerSesion();
+    const cambio = vi.fn();
+    registrarAlCambiarDePersona(cambio);
+    await expect(solicitar("/critica", { metodo: "POST" })).rejects.toMatchObject({ estado: 401 });
+    expect(api.cuantas("POST /critica")).toBe(1);
+    expect(cambio).toHaveBeenCalledTimes(1);
+  });
+
+  it("si es la misma persona, se reenvía", async () => {
+    const api = otraPestana("u-1");
+    await obtenerSesion();
+    await solicitar("/critica", { metodo: "POST" });
+    expect(api.cuantas("POST /critica")).toBe(2);
+  });
+
+  it("la pantalla pasa a la sesión nueva sin el paso de la anterior", async () => {
+    const api = otraPestana("u-2");
+    await montar();
+    await userEvent.setup().click(screen.getByRole("button", { name: "enrolar" }));
+    await act(async () => {
+      await solicitar("/critica", { metodo: "POST" }).catch(() => undefined);
+    });
+    await waitFor(() => expect(api.cuantas("GET /auth/sesion")).toBe(3));
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
+    expect(screen.getByTestId("paso")).toHaveTextContent("ninguno");
   });
 });

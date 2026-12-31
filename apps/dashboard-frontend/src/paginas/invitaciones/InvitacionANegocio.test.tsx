@@ -1,13 +1,14 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cerrarSesion, login } from "../../api/auth";
 import { App } from "../../App";
 import { invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { ProveedorReautenticacion } from "../../auth/Reautenticacion";
 import { ProveedorSesion } from "../../auth/SesionContext";
-import { instalarBackend, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
+import { instalarBackend, retenida, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
 
 const ID = "cccccccc-0000-4000-8000-000000000003";
 const NEGOCIO = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
@@ -217,5 +218,44 @@ describe("aceptar la invitación a un negocio", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("no está disponible");
     expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument();
     expect(backend.llamadas.some((l) => l.clave.includes("/invitaciones/"))).toBe(false);
+  });
+});
+
+describe("la sesión cambia con la invitación a medio aceptar", () => {
+  const ENTRAR = `POST /auth/negocios/${NEGOCIO.id}/entrar`;
+
+  it("con la aceptación en el aire: no renueva, no entra ni la anota para nadie", async () => {
+    const lenta = retenida();
+    const backend = cuentaSinNegocios({ conSesion: true, extra: { [ACEPTAR]: lenta.manejador } });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    const antes = backend.cuantas("POST /auth/refrescar");
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await lenta.responder({ cuerpo: { tenant_id: NEGOCIO.id } });
+
+    expect(await screen.findByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    expect(backend.cuantas("POST /auth/refrescar")).toBe(antes);
+    expect(backend.cuantas(ENTRAR)).toBe(0);
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("saliendo con el refresco en el aire: no entra al negocio", async () => {
+    const refresco = retenida();
+    let aceptada = false;
+    const extra: Record<string, ManejadorFalso> = {
+      "POST /auth/refrescar": () => (aceptada ? refresco.manejador() : SIN_SESION),
+      [ACEPTAR]: () => ((aceptada = true), { cuerpo: { tenant_id: NEGOCIO.id } }),
+    };
+    const backend = cuentaSinNegocios({ conSesion: true, extra });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    await waitFor(() => expect(backend.cuantas("POST /auth/refrescar")).toBeGreaterThan(0));
+    const salida = cerrarSesion();
+    await refresco.responder({ cuerpo: { expira_en: 3600 } });
+    await act(() => salida);
+
+    expect(backend.cuantas(ENTRAR)).toBe(0);
   });
 });

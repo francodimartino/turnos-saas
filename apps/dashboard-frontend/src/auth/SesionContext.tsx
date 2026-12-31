@@ -12,6 +12,7 @@ import {
 import {
   contarSesiones,
   ErrorApi,
+  registrarAlCambiarDePersona,
   registrarAlPerderNegocio,
   registrarAlPerderSesion,
   type NegocioPerdido,
@@ -175,14 +176,21 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   );
 
   /** Guarda el resultado y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
-  const aplicar = useCallback((r: Resultado | null) => {
-    if (r === null) return;
-    const { estado } = r.estado;
-    if (estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
+  const aplicar = useCallback((r: Resultado) => {
     if (r.factorMfaId !== null) recordarFactorMfa(r.factorMfaId);
     setNegocios(r.negocios);
     setEstado(r.estado);
-  }, [anotarSesion]);
+  }, []);
+
+  const aplicarSiSigue = useCallback(
+    (r: Resultado | null) => {
+      if (r === null) return;
+      const { estado } = r.estado;
+      if (estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
+      aplicar(r);
+    },
+    [anotarSesion, aplicar],
+  );
 
   useEffect(() => {
     factorRef.current = factorMfaId;
@@ -190,18 +198,18 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   const recargar = useCallback(async (): Promise<Sesion | null> => {
     const r = await resolverSesion();
-    aplicar(r);
+    aplicarSiSigue(r);
     return r?.estado.estado === "activa" ? r.estado.sesion : null;
-  }, [aplicar]);
+  }, [aplicarSiSigue]);
 
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
     let vigente = true;
-    void resolverSesion().then((r) => vigente && aplicar(r));
+    void resolverSesion().then((r) => vigente && aplicarSiSigue(r));
     return () => {
       vigente = false;
     };
-  }, [aplicar]);
+  }, [aplicarSiSigue]);
 
   /** Se terminó o se dejó de lado el segundo factor: no queda nada a medias. */
   const soltarPasoMfa = useCallback(() => {
@@ -241,22 +249,21 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         }
         throw e;
       }
-      if (contarSesiones() !== alEmpezar) return "ok";
       soltarPasoMfa();
       soltarNegocio();
       fijarNegocio(tenantId);
       const resuelta = await resolverSesion();
-      if (alEntrar === undefined) aplicar(resuelta);
+      if (alEntrar === undefined) aplicarSiSigue(resuelta);
       else
         // El `navegar` de `alEntrar` es una transición del enrutador y React pinta cada transición por separado: van en
         // la misma para que el negocio nuevo no se vea nunca con la pantalla en la que estaba el anterior.
         startTransition(() => {
           alEntrar();
-          aplicar(resuelta);
+          aplicarSiSigue(resuelta);
         });
       return "ok";
     },
-    [aplicar, definirPasoMfa, soltarNegocio, soltarPasoMfa],
+    [aplicarSiSigue, definirPasoMfa, soltarNegocio, soltarPasoMfa],
   );
 
   useEffect(
@@ -264,9 +271,9 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       registrarAlPerderNegocio(({ codigo, negocio }: NegocioPerdido) => {
         soltarNegocio();
         olvidarNegocio();
-        void resolverSesion(codigo === "negocio_no_disponible" ? negocio : null).then(aplicar);
+        void resolverSesion(codigo === "negocio_no_disponible" ? negocio : null).then(aplicarSiSigue);
       }),
-    [aplicar, soltarNegocio],
+    [aplicarSiSigue, soltarNegocio],
   );
 
   /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
@@ -290,6 +297,17 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     // pasa al cargar sin haber ingresado: ahí la invitación anotada es de quien va a ingresar y se conserva.
     () => registrarAlPerderSesion(() => limpiarSesion(huboSesion.current || invitacionConSesion())),
     [limpiarSesion],
+  );
+
+  useEffect(
+    // Ingresó otra persona en otra pestaña: no queda nada de la anterior y se carga la sesión que hay ahora.
+    () =>
+      registrarAlCambiarDePersona(() => {
+        limpiarSesion(huboSesion.current || invitacionConSesion());
+        setEstado({ estado: "cargando" });
+        void resolverSesion().then(aplicarSiSigue);
+      }),
+    [limpiarSesion, aplicarSiSigue],
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);

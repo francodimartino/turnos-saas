@@ -1,5 +1,5 @@
 import { mensajeDeError } from "../compartido/mensajesDeError";
-import { cambiarDeSesion, ErrorApi, solicitar, solicitarSinContenido, terminarRefresco } from "./cliente";
+import { anotarPersona, cambiandoDeSesion, cambiarDeSesion, ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
 import type { Esquemas } from "./tipos";
 
 export type RespuestaLogin = Esquemas["SiguientePasoOut"];
@@ -21,11 +21,12 @@ export interface Sesion {
 export async function login(email: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
   const cuerpo =
     turnstileToken === undefined ? { email, password } : { email, password, turnstile_token: turnstileToken };
-  await terminarRefresco();
-  const respuesta = await solicitar<RespuestaLogin>("/auth/login", { metodo: "POST", cuerpo });
-  // Lo pedido antes de ingresar es de otra sesión.
-  cambiarDeSesion();
-  return respuesta;
+  return cambiandoDeSesion(async () => {
+    const respuesta = await solicitar<RespuestaLogin>("/auth/login", { metodo: "POST", cuerpo });
+    // Lo pedido antes de ingresar es de otra sesión.
+    cambiarDeSesion();
+    return respuesta;
+  });
 }
 
 function textoEspera(segundos: number): string {
@@ -63,14 +64,15 @@ export function verificarMfa(
 }
 
 /** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
-export async function cerrarSesion(): Promise<void> {
-  await terminarRefresco();
-  cambiarDeSesion();
-  try {
-    await solicitarSinContenido("/auth/logout", { metodo: "POST" });
-  } finally {
+export function cerrarSesion(): Promise<void> {
+  return cambiandoDeSesion(async () => {
     cambiarDeSesion();
-  }
+    try {
+      await solicitarSinContenido("/auth/logout", { metodo: "POST" });
+    } finally {
+      cambiarDeSesion();
+    }
+  });
 }
 
 function esAal(valor: string): valor is Aal {
@@ -88,7 +90,9 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
-  return desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  anotarPersona(sesion.userId);
+  return sesion;
 }
 
 /** La cuenta existe pero no es administradora de la plataforma (403 `sin_acceso_admin`). */
