@@ -360,6 +360,17 @@ async def test_quitar_permiso_al_ultimo_destinatario_devuelve_409_sin_auditar():
     assert conn.auditoria == []
 
 
+async def test_quitar_solo_ver_turnos_al_ultimo_destinatario_devuelve_409_sin_auditar():
+    app, conn = app_staff()
+    destino = conn.agregar(permisos=("approve_bookings", "view_bookings"))
+    conn.sin_destinatario = True
+    _como(conn, owner=True)
+    cuerpo = {"permission_keys": ["approve_bookings"]}
+    r = await http(app).put(f"/staff/{destino}/permisos", json=cuerpo, headers=_h(owner=True))
+    _es_sin_destinatario(r)
+    assert conn.auditoria == []
+
+
 async def test_quitar_owner_al_ultimo_destinatario_devuelve_409_sin_auditar():
     app, conn = app_staff()
     destino = conn.agregar(is_owner=True)
