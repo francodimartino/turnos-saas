@@ -1,32 +1,28 @@
 import type { Permiso } from "../../api/generado/permisos";
+import { Interruptor } from "../../compartido/Interruptor";
 import { CATALOGO_PERMISOS } from "./catalogoPermisos";
 
 interface Props {
-  legend: string;
   seleccion: readonly Permiso[];
-  alCambiar: (nueva: Permiso[]) => void;
+  alCambiar?: (nueva: Permiso[]) => void;
 }
 
-/** Casillas del catálogo de permisos, cada una con su descripción. */
-export function SelectorPermisos({ legend, seleccion, alCambiar }: Props) {
-  function alternar(clave: Permiso, marcado: boolean) {
-    alCambiar(marcado ? [...seleccion, clave] : seleccion.filter((k) => k !== clave));
-  }
+/** Un interruptor por permiso del catálogo, con lo que deja hacer. Sin `alCambiar`, solo se miran. */
+export function SelectorPermisos({ seleccion, alCambiar }: Props) {
   return (
-    <fieldset>
-      <legend>{legend}</legend>
+    <div>
       {CATALOGO_PERMISOS.map((p) => (
-        <label key={p.clave} className="casilla">
-          <input
-            type="checkbox"
-            checked={seleccion.includes(p.clave)}
-            onChange={(e) => alternar(p.clave, e.target.checked)}
-          />
-          <span>
-            <strong>{p.etiqueta}</strong>: {p.descripcion}
-          </span>
-        </label>
+        <Interruptor
+          key={p.clave}
+          nombre={p.etiqueta}
+          explicacion={p.descripcion}
+          activo={seleccion.includes(p.clave)}
+          deshabilitado={alCambiar === undefined}
+          alCambiar={
+            alCambiar && ((marcado) => alCambiar(marcado ? [...seleccion, p.clave] : seleccion.filter((k) => k !== p.clave)))
+          }
+        />
       ))}
-    </fieldset>
+    </div>
   );
 }
