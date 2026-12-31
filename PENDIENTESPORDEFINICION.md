@@ -14,8 +14,6 @@
 
 - **Recordatorio de un turno que se movió** — el registro de envíos no guarda para qué horario fue, así que sigue figurando "recordatorio enviado" después de mover el turno (la confirmación del cliente sí se borra). Cambiarlo pide una migración. Contexto: `ARCHITECTURE.md` §7.1.
 
-- **"Sin confirmar" en Hoy incluye turnos que ya pasaron** — cuenta todos los de hoy con recordatorio y sin confirmación. Falta decidir si se limita a los que no empezaron. Contexto: `ARCHITECTURE.md` §7.1.
-
 - **Pedido de acceso sin exportación** — las notas internas las entrega el negocio a mano, y los pedidos de lista de espera cerrados, los avisos de hueco y los envíos manuales no tienen pantalla: se consultan en la base. Contexto: `docs/seguridad/derechos-titulares.md`.
 
 - **Política de privacidad y datos nuevos** — el texto público de la web no menciona la lista de espera, los enlaces privados, las confirmaciones, las notas internas ni los mensajes por WhatsApp. Para la revisión legal. Contexto: `docs/seguridad/mapa-datos.md`.
