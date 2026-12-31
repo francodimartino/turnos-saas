@@ -4,33 +4,22 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { Sello } from "../../../../compartido/ui/Sello";
 import { Talon as TalonBase } from "../../../../compartido/ui/Talon";
 import { TalonDelEnlace } from "../../enlace/TalonDelEnlace";
 import { Hoja } from "./Hoja";
-import { Sello } from "./Sello";
 import { Talon } from "./Talon";
 
 const css = (ruta: string) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\r/g, "");
 
 describe("Talon y Sello", () => {
   it("muestra hora, fecha y detalle dentro de un artículo con nombre, y el sello se anuncia", () => {
-    render(<Talon hora="10:00" fecha="viernes 18 de diciembre" detalle="Color con Lucía" sello={<Sello tipo="agendado" />} />);
+    render(<Talon hora="10:00" fecha="viernes 18 de diciembre" detalle="Color con Lucía" sello={<Sello texto="AGENDADO" variante="agendado" anuncia={false} />} />);
     const talon = screen.getByRole("article", { name: "Tu turno" });
     expect(talon).toHaveTextContent("10:00");
     expect(talon).toHaveTextContent("viernes 18 de diciembre");
     expect(talon).toHaveTextContent("Color con Lucía");
     expect(screen.getByRole("status")).toHaveTextContent("AGENDADO");
-  });
-
-  it.each([
-    ["en-espera", "EN ESPERA"],
-    ["hecho", "HECHO"],
-    ["confirmado", "CONFIRMADO"],
-    ["cancelado", "CANCELADO"],
-    ["no-salio", "NO SALIÓ"],
-  ] as const)("el sello %s dice %s", (tipo, texto) => {
-    render(<Sello tipo={tipo} />);
-    expect(screen.getByText(texto)).toBeInTheDocument();
   });
 });
 
@@ -101,9 +90,11 @@ describe("Hoja: lo enfocado desaparece", () => {
 });
 
 describe("talón y sello del cliente: medidas", () => {
+  const BASE = "../../../../compartido/ui/componentes.css";
+  // Cada talón dice dónde va su sello y cuánto baja la hora; el sello es uno solo.
   const HOJAS = [
-    ["la reserva", "talon.css", ".cliente-sello", ".cliente-talon-sellos", ".cliente-talon-sellado .cliente-talon-hora"],
-    ["el enlace", "../../enlace/enlace.css", ".enlace-talon .ui-sello", ".enlace-talon .ui-sello", ".enlace-talon-sellado .enlace-talon-hora"],
+    ["la reserva", "talon.css", ".cliente-talon-sellos", BASE, ".cliente-talon-sellado .cliente-talon-hora"],
+    ["el enlace", "../../enlace/enlace.css", ".ui-sello-agendado", BASE, ".enlace-talon-sellado .enlace-talon-hora"],
   ] as const;
 
   /** Las reglas de `selector`, fuera (`ancho` nulo) o dentro de la media de ese ancho máximo. */
@@ -114,24 +105,27 @@ describe("talón y sello del cliente: medidas", () => {
     return [...dentro.matchAll(new RegExp(`(?:^|\\n)${escapado} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
   }
 
-  it.each(HOJAS)("%s: sello grande adentro, y la hora con 40 px arriba", (_n, ruta, sello, caja, hora) => {
-    const hoja = css(ruta);
-    expect(regla(hoja, sello)).toMatch(/font-size: 28px;/);
-    expect(regla(hoja, sello)).toMatch(/border(-width)?: 5px/);
-    expect(regla(hoja, sello)).toMatch(/border-radius: 12px;/);
-    expect(regla(hoja, caja)).toMatch(/top: 20px;/);
-    expect(regla(hoja, caja)).toMatch(/right: 16px;/);
-    expect(regla(hoja, hora)).toMatch(/margin-top: 40px;/);
+  it.each(HOJAS)("%s: sello grande adentro, y la hora con 40 px arriba", (_n, ruta, caja, rutaDeCaja, hora) => {
+    const sello = regla(css(BASE), ".ui-sello-agendado");
+    expect(sello).toMatch(/font-size: 28px;/);
+    expect(sello).toMatch(/border-width: 5px;/);
+    expect(sello).toMatch(/border-radius: 12px;/);
+    const lugar = regla(css(caja === ".ui-sello-agendado" ? rutaDeCaja : ruta), caja);
+    expect(lugar).toMatch(/top: 20px;/);
+    expect(lugar).toMatch(/right: 16px;/);
+    expect(regla(css(ruta), hora)).toMatch(/margin-top: 40px;/);
   });
 
-  it.each(HOJAS)("%s: bajo 360 px, sello chico debajo de 'Tu turno' y hora de 64 px", (_n, ruta, sello, caja, hora) => {
-    const hoja = css(ruta);
-    expect(regla(hoja, sello, 359)).toMatch(/font-size: 22px;/);
-    expect(regla(hoja, sello, 359)).toMatch(/border-width: 4px;/);
-    expect(regla(hoja, caja, 359)).toMatch(/top: 46px;/);
-    expect(regla(hoja, caja, 359)).toMatch(/right: 12px;/);
-    expect(regla(hoja, hora, 359)).toMatch(/margin-top: 76px;/);
-    expect(hoja).toMatch(/font-size: 64px;/);
+  it.each(HOJAS)("%s: bajo 360 px, sello chico debajo de 'Tu turno' y hora de 64 px", (_n, ruta, caja, rutaDeCaja, hora) => {
+    const sello = regla(css(BASE), ".ui-sello-agendado", 359);
+    expect(sello).toMatch(/font-size: 22px;/);
+    expect(sello).toMatch(/border-width: 4px;/);
+    expect(sello).toMatch(/border-radius: var\(--sello-radio-angosto\);/);
+    const lugar = regla(css(caja === ".ui-sello-agendado" ? rutaDeCaja : ruta), caja, 359);
+    expect(lugar).toMatch(/top: 46px;/);
+    expect(lugar).toMatch(/right: 12px;/);
+    expect(regla(css(ruta), hora, 359)).toMatch(/margin-top: 76px;/);
+    expect(css(ruta)).toMatch(/font-size: 64px;/);
   });
 
   it("el enlace: hasta 389 px, el sello de una palabra larga baja y la hora le deja lugar", () => {
@@ -166,12 +160,14 @@ describe("talón y sello del cliente: medidas", () => {
   });
 
   it("relleno 20 y 14 × 20, sin código de barras y con el logo de 32 px bajo 360", () => {
-    expect(regla(css("talon.css"), ".cliente-talon-cuerpo")).toMatch(/padding: 20px;/);
-    expect(regla(css("talon.css"), ".cliente-talon-pie")).toMatch(/padding: 14px 20px;/);
     expect(regla(css("../../enlace/enlace.css"), ".enlace-talon .ui-talon-cuerpo")).toMatch(/padding: 20px;/);
     expect(regla(css("../../enlace/enlace.css"), ".ui-talon.enlace-talon .ui-talon-pie")).toMatch(/padding: 14px 20px;/);
     expect(regla(css("../../../../compartido/negocio/negocio.css"), ".logo", 359)).toMatch(/width: 32px;\s+height: 32px;/);
     const { container } = render(<Talon hora="10:00" detalle="Corte" />);
+    // El talón de la reserva es el compartido: sus medidas salen de ahí.
+    expect(screen.getByRole("article")).toHaveClass("ui-talon", "ui-talon-tarea", "cliente-talon");
+    expect(container.querySelector(".ui-talon-pie")).toHaveTextContent("Corte");
+    expect(css("talon.css")).not.toMatch(/padding: (20px|14px 20px);/);
     expect(container.querySelector("svg")).toBeNull();
   });
 
@@ -182,7 +178,7 @@ describe("talón y sello del cliente: medidas", () => {
     expect(regla(hoja, ".ui-talon-pie")).toMatch(/border-top: 2px dashed var\(--tinta\);/);
     expect(regla(hoja, ".ui-talon-tarea .ui-talon-pie")).toMatch(/--ui-muesca: 22px;/);
     expect(regla(hoja, ".ui-sello-agendado")).toMatch(/top: 20px;\s+right: 16px;\s+border-width: 5px;\s+border-radius: 12px;\s+font-size: 28px;/);
-    expect(regla(hoja, ".ui-sello-hecho")).toMatch(/font-size: 22px;/);
+    expect(regla(hoja, ".ui-sello-hecho")).toMatch(/top: var\(--sello-hecho-arriba\);[\s\S]*font-size: 22px;/);
     expect(regla(hoja, ".ui-sello")).toMatch(/border: 4px solid.*[\s\S]*border-radius: 10px;/);
     render(<TalonBase>10:00</TalonBase>);
     expect(screen.getByRole("article")).toHaveClass("ui-talon-tarea");
@@ -208,7 +204,7 @@ describe("talón y sello del cliente: medidas", () => {
   it("con sello el talón baja la hora; sin sello, no", () => {
     const { container, rerender } = render(<Talon hora="10:00" sello={null} />);
     expect(container.querySelector(".cliente-talon-sellado")).toBeNull();
-    rerender(<Talon hora="10:00" sello={<Sello tipo="agendado" />} />);
+    rerender(<Talon hora="10:00" sello={<Sello texto="AGENDADO" variante="agendado" anuncia={false} />} />);
     expect(container.querySelector(".cliente-talon-sellado")).not.toBeNull();
   });
 });

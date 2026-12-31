@@ -4,7 +4,7 @@ import type { Negocio } from "../../api/negocios";
 import { ahoraDelServidor } from "../../api/relojDelServidor";
 import { diaCorto, diasEntre, fechaEnZona, fechaLarga, horaEnZona, instanteDe, numeroDeDia, sumarDias, zonaValida } from "../../compartido/horarios/fechas";
 import type { EstadoDeHorarios, Horario } from "../../compartido/horarios/tipos";
-import { Sello } from "./reserva/talon/Sello";
+import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "./reserva/talon/Talon";
 import { HorariosDelServicio, type AccionesDeHorarios } from "./HorariosDelServicio";
 import { useLoEscrito } from "./reserva/useLoEscrito";
@@ -374,7 +374,9 @@ function Final({
         hora={momento?.hora}
         fecha={momento?.fecha}
         detalle={<DetalleDelTurno servicio={servicio} nombre={reserva.servicio} profesional={reserva.profesional} />}
-        sello={<Sello tipo={pendiente ? "en-espera" : "agendado"} />}
+        sello={
+          <Sello texto={pendiente ? "EN ESPERA" : "AGENDADO"} variante="agendado" anuncia={false} className={pendiente ? "cliente-sello-en-espera" : undefined} />
+        }
       />
       <h2 id="final-titulo" className="reserva-titulo" ref={titulo} tabIndex={-1}>
         {pendiente ? "Falta el OK del local." : hecha.nombre === null ? "Listo." : `Listo, ${hecha.nombre}.`}

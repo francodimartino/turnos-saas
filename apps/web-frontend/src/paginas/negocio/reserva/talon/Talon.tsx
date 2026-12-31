@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { clases } from "../../../../compartido/ui/clases";
+import { Talon as TalonBase } from "../../../../compartido/ui/Talon";
 import "./talon.css";
 
 interface Props {
@@ -19,7 +20,7 @@ interface Props {
   tamano?: "grande" | "chico";
   /** La barra de impresora de arriba, de donde sale el talón. */
   ranura?: boolean;
-  /** El sello (`Sello`), arriba a la derecha. */
+  /** El sello, arriba a la derecha. */
   sello?: ReactNode;
   className?: string;
 }
@@ -33,21 +34,25 @@ export function Talon({ etiqueta = "Tu turno", rotulo = "Tu turno", hora, fecha,
   return (
     <div className={clases("cliente-talon-marco", className)}>
       {ranura && grande && <div className="cliente-ranura" aria-hidden="true" />}
-      <article className={clases("cliente-talon", `cliente-talon-${tamano}`, sello != null && "cliente-talon-sellado")} aria-label={etiqueta}>
-        <div className="cliente-talon-cuerpo">
-          <p className="cliente-talon-rotulo">{rotulo}</p>
-          {hora && <p className="cliente-talon-hora">{hora}</p>}
-          {fecha && <p className="cliente-talon-fecha">{fecha}</p>}
-          {children}
-        </div>
-        {(detalle !== undefined || grande) && <div className="cliente-talon-pie">{detalle}</div>}
-        {/* La zona del sello existe desde antes de sellar para que el lector de pantalla lo anuncie; `null` la deja lista. */}
-        {sello !== undefined && (
-          <div className="cliente-talon-sellos" role="status">
-            {sello}
-          </div>
-        )}
-      </article>
+      <TalonBase
+        className={clases("cliente-talon", `cliente-talon-${tamano}`, sello != null && "cliente-talon-sellado")}
+        aria-label={etiqueta}
+        // El talón grande lleva la zona de abajo aunque todavía no haya detalle.
+        pie={detalle !== undefined || grande ? <>{detalle}</> : undefined}
+        // La zona del sello existe desde antes de sellar para que el lector de pantalla lo anuncie; `null` la deja lista.
+        fuera={
+          sello !== undefined && (
+            <div className="cliente-talon-sellos" role="status">
+              {sello}
+            </div>
+          )
+        }
+      >
+        <p className="cliente-talon-rotulo">{rotulo}</p>
+        {hora && <p className="cliente-talon-hora">{hora}</p>}
+        {fecha && <p className="cliente-talon-fecha">{fecha}</p>}
+        {children}
+      </TalonBase>
     </div>
   );
 }

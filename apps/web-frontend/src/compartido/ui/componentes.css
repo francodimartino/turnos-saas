@@ -453,7 +453,7 @@
 }
 
 .ui-sello-hecho {
-  top: 0.75rem;
+  top: var(--sello-hecho-arriba);
   right: 0.875rem;
   background: var(--blanco);
   font-size: 22px;
@@ -465,6 +465,22 @@
   border-width: 5px;
   border-radius: 12px;
   font-size: 28px;
+  padding: 0 12px;
+  border-color: var(--negocio-acento, var(--violeta));
+  color: var(--negocio-acento, var(--violeta));
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+/* En las pantallas más angostas el sello grande es más chico y va debajo de la primera línea del talón. */
+@media (max-width: 359px) {
+  .ui-sello-agendado {
+    top: 46px;
+    right: 12px;
+    border-width: 4px;
+    border-radius: var(--sello-radio-angosto);
+    font-size: 22px;
+  }
 }
 
 /* Hoja: desde abajo en el celular, ventana centrada desde 768 px. */
