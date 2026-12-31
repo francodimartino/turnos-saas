@@ -76,12 +76,11 @@ from turnos_config import (
     validar_url_supabase,
 )
 from turnos_email import ConfigEmail
+from turnos_http.tope_pedidos import LIMITE_SESION_DEFECTO
 from turnos_proteccion_login import ConfigIp
 from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
-
-from admin_backend.tope_pedidos import LIMITE_SESION_DEFECTO
 
 # Duración de la sesión del panel (30 minutos sin uso y 8 horas desde el ingreso): la única definición; la cookie de
 # refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.

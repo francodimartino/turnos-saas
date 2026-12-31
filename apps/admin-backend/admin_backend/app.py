@@ -40,6 +40,7 @@ from turnos_http import (
     respuesta_error,
     respuesta_parametros_invalidos,
 )
+from turnos_http.tope_pedidos import TopePorSesion
 from turnos_observabilidad import (
     alertas_seguridad,
     configurar_clave_eventos,
@@ -63,7 +64,6 @@ from admin_backend.rutas_auth import servicios_auth
 from admin_backend.rutas_impersonacion import router as router_impersonacion
 from admin_backend.rutas_panel import router as router_panel
 from admin_backend.rutas_visores import router as router_visores
-from admin_backend.tope_pedidos import TopePedidos
 
 SERVICIO = "admin-backend"
 
@@ -79,6 +79,7 @@ RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
 RUTAS_SIN_TOPE_DE_PEDIDOS = frozenset({("POST", "/auth/refrescar")})
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("admin_backend")
+_log_tope = logging.getLogger("admin_backend.tope_pedidos")
 
 
 CODIGO_BASE_NO_DISPONIBLE = "base_no_disponible"
@@ -232,7 +233,7 @@ def crear_app(
     )
     cliente = cliente_auth or ClienteSupabaseAuth.desde_config(config)
     deps = DependenciasAdmin(verificador, contenedor.obtener, lambda i: app.state.tope_pedidos.contar_sesion(i))
-    app.state.tope_pedidos = TopePedidos(config.pedidos_limite_sesion)
+    app.state.tope_pedidos = TopePorSesion(config.pedidos_limite_sesion, log=_log_tope)
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, verificador, verificador_turnstile, contenedor.obtener)
     app.state.config = config

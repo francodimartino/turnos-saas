@@ -11,7 +11,7 @@ lo da el rol Postgres `platform_admin` del pool.
                               acciones críticas.
 
 La verificación y el enrolamiento del segundo factor (`deps.sesion_enrollment`) no pasan por el guardia global, así que
-cuentan acá para el tope de pedidos de la sesión (`tope_pedidos`), con el token ya verificado y antes de tocar la base.
+cuentan acá para el tope de pedidos de la sesión, con el token ya verificado y antes de tocar la base.
 
 Los logs de un request autenticado llevan `actor_type=platform_admin` (sin `tenant_id`: no hay uno único).
 """

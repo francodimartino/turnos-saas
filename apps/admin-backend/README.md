@@ -91,7 +91,7 @@ loguea email, IP ni token. Variables (validadas al arrancar; ver `admin_backend/
 Toda ruta que exige sesión, también `/auth/mfa/*`, admite hasta `ADMIN_LIMITE_PEDIDOS_SESION` pedidos por minuto de
 cada sesión; pasado el tope responde 429 `demasiados_pedidos` con `Retry-After`, antes de tocar la base. Se cuenta con
 el token ya verificado. Quedan fuera las rutas públicas y `/auth/refrescar`, que tiene su tope por IP. El contador vive
-en la memoria del proceso (`tope_pedidos.py`).
+en la memoria del proceso (`turnos_http.tope_pedidos`, el mismo conteo que el panel).
 
 | Variable | Defecto | Efecto |
 |---|---|---|

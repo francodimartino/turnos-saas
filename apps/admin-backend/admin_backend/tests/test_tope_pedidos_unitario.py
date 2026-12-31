@@ -6,10 +6,10 @@ import uuid
 
 import pytest
 from turnos_http import claves_de_rutas
+from turnos_http.tope_pedidos import TopePorSesion
 
 from admin_backend.app import RUTAS_PUBLICAS, RUTAS_SIN_TOPE_DE_PEDIDOS
 from admin_backend.config import Config, ConfigInvalida
-from admin_backend.tope_pedidos import TopePedidos
 
 from .soporte import ORIGEN, app_de_prueba, bearer, config_prueba, http, token
 
@@ -59,7 +59,7 @@ async def test_una_sesion_que_supera_su_tope_recibe_429_con_retry_after_y_no_lle
 async def test_el_tope_es_de_cada_sesion_y_se_libera_pasada_la_ventana():
     app, _, _ = _app()
     reloj = Reloj()
-    app.state.tope_pedidos = TopePedidos(2, reloj=reloj)
+    app.state.tope_pedidos = TopePorSesion(2, log=logging.getLogger("admin_backend.tope_pedidos"), reloj=reloj)
     cuenta = uuid.uuid4()
     una, otra = _cabeceras(user_id=cuenta), _cabeceras(user_id=cuenta)
     async with http(app) as c:
