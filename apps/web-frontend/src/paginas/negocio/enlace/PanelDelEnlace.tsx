@@ -149,8 +149,8 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
     enfocar();
   };
 
-  /** Un rechazo que el servidor explicó: nada se hizo. */
-  const rechazado = (e: unknown, turno: TurnoDelEnlace) => {
+  /** Un rechazo que el servidor explicó: nada se hizo. `guardando`: lo rechazado fue guardar el horario nuevo. */
+  const rechazado = (e: unknown, turno: TurnoDelEnlace, guardando = false) => {
     const codigo = e instanceof ErrorApi ? e.codigo : "";
     if (esEnlaceInvalido(e)) {
       cerrarHoja();
@@ -186,7 +186,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
       cerrarHoja();
       setError(mensajeAlVerElTurno(e));
     } else {
-      setError("No pudimos completar la operación. Probá de nuevo en unos instantes.");
+      setError(guardando ? "No se guardó. Probá de nuevo." : "No pudimos completar la operación. Probá de nuevo en unos instantes.");
       return;
     }
     enfocar();
@@ -194,7 +194,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
 
   const fallo = async (e: unknown, turno: TurnoDelEnlace, pedido: PorVerificar, senal: AbortSignal) => {
     if (resultadoIncierto(e)) await releer(pedido, senal);
-    else rechazado(e, turno);
+    else rechazado(e, turno, pedido.accion === "cambiar");
   };
 
   const confirmar = (turno: TurnoDelEnlace) =>
