@@ -64,7 +64,7 @@ describe("429 del refresco en un pedido común del panel", () => {
     await usuario.click(await screen.findByRole("button", { name: "Nuevo servicio" }));
     await usuario.type(screen.getByLabelText("Nombre"), "Barba");
     await usuario.type(screen.getByLabelText("Duración (minutos)"), "20");
-    await usuario.type(screen.getByLabelText("Precio (ARS)"), "8000");
+    await usuario.type(screen.getByLabelText("Precio"), "8000");
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
     return { usuario, falso };
   }
@@ -75,9 +75,12 @@ describe("429 del refresco en un pedido común del panel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Demasiados intentos");
     sinIngreso();
     expect(screen.getByLabelText("Nombre")).toHaveValue("Barba");
-    expect(screen.getByLabelText("Precio (ARS)")).toHaveValue("8000");
+    expect(screen.getByLabelText("Precio")).toHaveValue("8000");
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
 
+    // Al guardar, el formulario queda abierto y lo dice; el alta se ve al volver a la lista.
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Volver a Servicios" }));
     expect(await screen.findByRole("button", { name: "Nuevo servicio" })).toBeInTheDocument();
     expect(falso.cuantas("POST /auth/refrescar")).toBe(2);
   });

@@ -301,8 +301,8 @@ describe("carga y errores de la pantalla", () => {
       "POST /mensajes/envios": [ENVIADO],
     });
     await usuario.click(await screen.findByRole("button", { name: "Recordarles" }));
-    await usuario.click(await screen.findByRole("button", { name: "Abrir WhatsApp" }));
     vi.spyOn(window, "open").mockReturnValue(null);
+    await usuario.click(await screen.findByRole("button", { name: "Abrir WhatsApp" }));
     await usuario.click(screen.getByRole("button", { name: "Sí" }));
     await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
     expect(await screen.findByText(aviso)).toHaveAttribute("role", "alert");

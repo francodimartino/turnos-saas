@@ -35,3 +35,11 @@ export const SIN_ERRORES: ErroresFormulario = { campos: {}, general: null };
 export function mensajeDeError(e: unknown): string {
   return e instanceof ErrorApi ? e.message : "No se pudo completar la operación";
 }
+
+export const NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
+
+/** Como `erroresDeApi`, para lo que guarda: sin conexión o con un fallo del servidor se dice que no se guardó. */
+export function erroresAlGuardar(e: unknown, opciones: OpcionesErrores = {}): ErroresFormulario {
+  if (!(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500) return { campos: {}, general: NO_SE_GUARDO };
+  return erroresDeApi(e, opciones);
+}
