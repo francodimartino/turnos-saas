@@ -13,6 +13,8 @@ abajo que escribe en `/turnos`, también para el profesional vinculado. `POST /p
   POST /turnos/{id}/aprobar | /rechazar           `approve_bookings`, o el profesional vinculado al turno (rechazar
                                                   admite un `motivo` opcional, que ve el cliente)
                                                   (`professionals.tenant_user_id`); solo sobre turnos `pending`
+  POST /turnos/{id}/enlace/anular                 `approve_bookings`  (revoca el enlace privado del turno: el que tenía
+                                                  el cliente deja de funcionar; no cambia el turno ni le avisa)
   POST /turnos/{id}/cancelar | /mover | /completar `approve_bookings`  (el negocio es el único que cancela y mueve
                                                   en el piloto; mover y completar solo sobre `confirmed`)
   POST /turnos/cancelar-por-email                 `approve_bookings`  (cancela en bloque los turnos futuros de la ficha
@@ -79,6 +81,7 @@ from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_rep
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_turnos import (
     CancelacionEnBloqueOut,
+    EnlaceAnuladoOut,
     ListaPacksOut,
     ListaTurnosOut,
     PackOut,
@@ -105,6 +108,7 @@ def opciones_avisos(request: Request) -> OpcionesAvisos:
 Identidad = Annotated[IdentidadDashboard, Depends(identidad_actual)]
 Ver = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_VER))]
 Gestionar = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_GESTIONAR))]
+VerYGestionar = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(PERMISO_GESTIONAR, PERMISO_VER))]
 Pool = Annotated[Any, Depends(pool_actual)]
 Fabrica = Annotated[Any, Depends(fabrica_calendario)]
 Opciones = Annotated[OpcionesAvisos, Depends(opciones_avisos)]
@@ -187,6 +191,15 @@ async def detalle(turno_id: uuid.UUID, tx: Ver) -> Any:
     # Trae el teléfono y las notas de la ficha: cuenta como abrirla. El listado trae solo nombres y no cuenta.
     eventos.lectura_cliente(tx.sesion, turno["end_customer_id"])
     return turno
+
+
+@router.post("/turnos/{turno_id}/enlace/anular", response_model=EnlaceAnuladoOut)
+async def anular_enlace(turno_id: uuid.UUID, tx: VerYGestionar) -> Any:
+    try:
+        with traducir_errores_db():
+            return await g.anular_enlace(tx.conn, tx.sesion.tenant_id, turno_id)
+    except g.ErrorTurno as e:
+        raise error_http(e.estado, e.codigo, e.texto) from None
 
 
 @router.post("/turnos", status_code=201, response_model=TurnoCambiadoOut)

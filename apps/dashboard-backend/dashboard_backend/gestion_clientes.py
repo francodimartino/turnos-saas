@@ -90,9 +90,15 @@ class ErrorCanalEnConflicto(ErrorCliente):
 class ErrorClienteDuplicado(ErrorCliente):
     """Ya hay un cliente no anonimizado con ese teléfono en el tenant."""
 
-    def __init__(self, cliente_id: uuid.UUID):
+    def __init__(self, cliente_id: uuid.UUID, nombre: str | None = None):
         super().__init__(str(cliente_id))
         self.cliente_id = cliente_id
+        # Solo cuando quien pide puede ver clientes.
+        self.nombre = nombre
+
+
+class ErrorTelefonoCambiado(ErrorCliente):
+    """El teléfono de la ficha ya no es el que la persona tenía en pantalla."""
 
 
 class ErrorEmailExistente(ErrorCliente):
@@ -329,6 +335,41 @@ async def editar(
     if cambia_notas:
         cambiados.append("notas")
     await registrar(conn, "customer_updated", "end_customers", cliente_id, {"campos": sorted(cambiados)})
+    return await _presentar(conn, tenant_id, fila)
+
+
+async def confirmar_telefono(
+    conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID, visto: str, *, puede_ver: bool
+) -> dict[str, Any]:
+    """El negocio dice que `visto`, el número de la ficha, es de esa persona (el permiso ya está verificado).
+
+    Desde ahí el bot la reconoce como si el número lo hubiera cargado el negocio. No confirma un número distinto del
+    que se vio ni, si otra ficha vigente del negocio tiene el mismo, ninguno de los dos: esa decisión (unir las
+    fichas) es de la persona. Repetirlo da lo mismo y solo se audita cuando la marca cambia.
+    """
+    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
+    if fila is None:
+        raise ErrorClienteInexistente
+    if fila["deleted_at"] is not None:
+        raise ErrorClienteAnonimizado
+    if fila["phone"] != visto:
+        raise ErrorTelefonoCambiado
+    if fila["telefono_confiable"]:
+        return await _presentar(conn, tenant_id, fila)
+    # El mismo bloqueo que las altas y ediciones de ese número: ninguna puede sumar otra ficha entre mirar y marcar.
+    await conn.fetchval(c.SQL_BLOQUEO_ALTA, tenant_id, visto)
+    otra = await conn.fetchval(c.SQL_DUPLICADO, tenant_id, visto, cliente_id)
+    if otra is not None:
+        nombre = await conn.fetchval(c.SQL_NOMBRE, tenant_id, otra) if puede_ver else None
+        raise ErrorClienteDuplicado(otra, nombre)
+    marcado = await conn.fetchval(c.SQL_CONFIRMAR_TELEFONO, cliente_id, visto)
+    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
+    if fila["deleted_at"] is not None:
+        raise ErrorClienteAnonimizado
+    if marcado:
+        await registrar(conn, "customer_phone_confirmed", "end_customers", cliente_id)
+    elif fila["phone"] != visto or not fila["telefono_confiable"]:
+        raise ErrorTelefonoCambiado
     return await _presentar(conn, tenant_id, fila)
 
 

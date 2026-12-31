@@ -35,6 +35,14 @@ class UnionClientes(BaseModel):
     absorber_id: uuid.UUID
 
 
+class ConfirmacionTelefono(BaseModel):
+    """El número que la persona tenía en pantalla: se confirma ese y ningún otro."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    telefono: str = Field(min_length=1, max_length=64)
+
+
 class EdicionCliente(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
