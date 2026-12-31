@@ -5,7 +5,7 @@
 -- guardado tarde se suma y el de una conexión nueva no; reclamo, marcado, reprogramación y cierre; aislamiento entre
 -- negocios; mínimo privilegio; y que la purga del negocio se lleva los retiros y sus secrets.
 begin;
-select plan(34);
+select plan(37);
 
 do $$
 declare
@@ -104,6 +104,10 @@ update public.bookings set google_calendar_event_id = 'evento-tardio' where id =
 select ok(exists (select 1 from public.calendar_retiro_eventos where event_id = 'evento-tardio'),
   'un id guardado tarde se suma al retiro');
 
+select throws_ok(
+  $$insert into public.tenant_integrations (tenant_id, integration_type, professional_id)
+    values ('00000000-0000-0000-0000-0000012500a1', 'google_calendar', '00000000-0000-0000-0000-0000012500b1')$$,
+  '42501', null, 'con la cuenta de baja no se conecta un calendario en su perfil');
 update public.tenant_users set is_active = true where id = '00000000-0000-0000-0000-0000012500d1';
 select is((select count(*) from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000012500b1'), 0::bigint,
   'reactivar no reconecta');
@@ -142,6 +146,21 @@ select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'sele
   'false', 'sin otra conexión de la cuenta se puede revocar');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select public.reprogramar_retiro_calendar((select id from r), 1)'), 'true',
   'se reprograma');
+
+-- Otro retiro pendiente de la misma cuenta, en otro negocio
+insert into public.calendar_retiros (id, tenant_id, professional_id, cuenta, proximo_intento_at, vence_at)
+values ('00000000-0000-0000-0000-0000012500e9', '00000000-0000-0000-0000-0000012500a2',
+        '00000000-0000-0000-0000-0000012500b3', '00000000-0000-0000-0000-0000012500c1', now() + interval '1 hour',
+        now() + interval '1 day');
+insert into public.calendar_retiro_eventos (retiro_id, tenant_id, booking_id, event_id)
+values ('00000000-0000-0000-0000-0000012500e9', '00000000-0000-0000-0000-0000012500a2',
+        '00000000-0000-0000-0000-0000012500f5', 'evento-del-otro-retiro');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select public.retiro_calendar_permiso_en_uso((select id from r), 1)'),
+  'true', 'otro retiro de la cuenta con eventos por borrar impide revocar');
+delete from public.calendar_retiro_eventos where retiro_id = '00000000-0000-0000-0000-0000012500e9';
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select public.retiro_calendar_permiso_en_uso((select id from r), 1)'),
+  'false', 'sin eventos por borrar ya no: de dos a la vez, uno revoca');
+delete from public.calendar_retiros where id = '00000000-0000-0000-0000-0000012500e9';
 
 -- Conexión nueva mientras el retiro sigue pendiente
 insert into public.tenant_integrations (tenant_id, integration_type, professional_id)

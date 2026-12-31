@@ -315,9 +315,21 @@ begin
   end if;
   v_usa := exists (select 1 from public.tenant_integrations ti
                     where ti.tenant_id = v_ctx and ti.professional_id = v_retiro.professional_id
-                      and ti.integration_type = 'google_calendar')
-        or exists (select 1 from public.calendar_retiros r
-                    where r.cuenta = v_retiro.cuenta and r.id <> p_id and r.estado = 'pendiente');
+                      and ti.integration_type = 'google_calendar');
+  -- Otro retiro de la cuenta impide revocar solo mientras le queden eventos por borrar: así, con dos a la vez, el
+  -- último en terminar de borrar revoca.
+  if not v_usa then
+    for v_ficha in
+      select r.id, r.tenant_id from public.calendar_retiros r
+       where r.cuenta = v_retiro.cuenta and r.id <> p_id and r.estado = 'pendiente'
+    loop
+      perform pg_catalog.set_config('app.current_tenant_id', v_ficha.tenant_id::text, true);
+      v_usa := exists (select 1 from public.calendar_retiro_eventos e
+                        where e.retiro_id = v_ficha.id and e.tenant_id = v_ficha.tenant_id);
+      exit when v_usa;
+    end loop;
+    perform pg_catalog.set_config('app.current_tenant_id', v_ctx::text, true);
+  end if;
   if not v_usa and v_retiro.cuenta is not null then
     for v_ficha in
       select tu.id, tu.tenant_id from public.tenant_users tu where tu.auth_user_id = v_retiro.cuenta order by tu.tenant_id
@@ -383,6 +395,33 @@ begin
   return v_quedan;
 end
 $$;
+
+-- No se conecta un calendario en el perfil de una cuenta dada de baja: la baja ya retiró el que hubiera. El `for share`
+-- serializa con una baja en curso. Corre con los permisos de quien inserta (la función definer de la conexión).
+create function public.tenant_integrations_exige_cuenta_activa()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_activa boolean;
+begin
+  select u.is_active into v_activa
+    from public.professionals p
+    join public.tenant_users u on u.id = p.tenant_user_id and u.tenant_id = p.tenant_id
+   where p.id = new.professional_id and p.tenant_id = new.tenant_id
+     for share of u;
+  if v_activa is false then
+    raise exception 'la cuenta del profesional esta dada de baja' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger tenant_integrations_exige_cuenta_activa
+  before insert on public.tenant_integrations
+  for each row when (new.integration_type = 'google_calendar' and new.professional_id is not null)
+  execute function public.tenant_integrations_exige_cuenta_activa();
+revoke all on function public.tenant_integrations_exige_cuenta_activa() from public, anon, authenticated, service_role;
 
 -- La purga del negocio no espera a Google: borra sus retiros (y con ellos los secrets).
 create function public.borrar_retiros_calendar_de_tenant_purgado()

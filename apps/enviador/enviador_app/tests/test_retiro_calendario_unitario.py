@@ -1,6 +1,6 @@
 """Retiro del Calendar de quien dejó de atender: orden, reintentos, tope y revocación (con la base y Google dobles).
 
-Las reglas de la base (qué entra al retiro, aislamiento, privilegios) están en `supabase/tests/turnos_125_*.sql`.
+Las reglas de la base (qué entra al retiro, aislamiento, privilegios) están en `supabase/tests/turnos_126_*.sql`.
 """
 
 import asyncio
@@ -101,13 +101,21 @@ class Google:
         return httpx.Response(estado)
 
 
-def atender(base, *, google=True, **respuestas):
+def atender(base, *, google=True, opciones=None, demora=0.0, **respuestas):
+    doble = Google(base, **respuestas)
+
+    async def responder(pedido):
+        if pedido.method == "DELETE":
+            await asyncio.sleep(demora)
+        return doble(pedido)
+
     async def correr():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(Google(base, **respuestas))) as http:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(responder)) as http:
             config = ConfigGoogle(client_id="c", client_secret="s", redirect_uri="https://x.test/cb", state_secret=None)
-            return await modulo.RetiradorCalendario(
-                base, google=config if google else None, cliente_http=http
-            ).atender_uno()
+            retirador = modulo.RetiradorCalendario(
+                base, google=config if google else None, cliente_http=http, **(opciones or {})
+            )
+            return await retirador.atender_uno()
 
     return asyncio.run(correr())
 
@@ -223,3 +231,16 @@ def test_si_el_proceso_muere_no_se_revoca_ni_se_cierra():
 
 def test_sin_retiros_no_hace_nada():
     assert atender(Base([], hay=False)) is False
+
+
+def test_un_google_que_no_contesta_se_corta_por_plazo_y_se_reintenta():
+    base = Base(["aaa"])
+    atender(base, demora=5, opciones={"plazo_llamada_seg": 0.01})
+    assert base.reprogramado == 1 and base.eventos == ["aaa"]
+
+
+def test_una_pasada_no_borra_mas_alla_de_la_mitad_del_arriendo():
+    base = Base(["aaa", "bbb"])
+    reloj = iter([0.0, 0.0, 301.0])
+    atender(base, opciones={"reloj": lambda: next(reloj)})
+    assert base.eventos == ["bbb"] and base.reprogramado == 1

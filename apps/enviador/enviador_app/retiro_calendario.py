@@ -145,7 +145,6 @@ class RetiradorCalendario:
         limite = self._reloj() + self._arriendo / 2
         async with tenant_tx(self._pool, tenant) as conn:
             eventos = [f["evento_id"] for f in await conn.fetch(_SQL_EVENTOS, *clave)]
-        fallo = False
         for evento in eventos:
             if self._reloj() >= limite:
                 return False, False
@@ -154,7 +153,6 @@ class RetiradorCalendario:
             except ErrorTokenVencido:
                 return False, True
             except Exception as error:  # noqa: BLE001 - Google o la red: queda para el reintento
-                fallo = True
                 log.warning(
                     "retiro_evento_sin_borrar", extra={"retiro_id": str(clave[0]), "error": type(error).__name__}
                 )
@@ -162,9 +160,7 @@ class RetiradorCalendario:
                     break
                 continue
             await self._en_tenant(tenant, _SQL_MARCAR, *clave, evento)
-        if fallo:
-            return False, False
-        # una sincronización en vuelo pudo sumar un evento mientras tanto, o había más de una tanda
+        # lo que falló sigue ahí; además, pudo sumarse un evento en vuelo o haber más de una tanda
         async with tenant_tx(self._pool, tenant) as conn:
             return not await conn.fetch(_SQL_EVENTOS, *clave), False
 
