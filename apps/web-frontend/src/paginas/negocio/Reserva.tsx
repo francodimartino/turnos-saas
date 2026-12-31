@@ -84,7 +84,7 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
   const [abierta, setAbierta] = useState<Palabra | null>(null);
   const [enEspera, setEnEspera] = useState(false);
   // La clave del intento de reserva sobrevive a volver a la frase: un reintento tras un corte no duplica el turno.
-  const [intento] = useState(() => new AlmacenDeIntento());
+  const [intento] = useState(() => new AlmacenDeIntento(negocio.slug));
   const persona = useLoEscrito(intento);
   const [hecha, setHecha] = useState<ReservaHecha | null>(null);
 

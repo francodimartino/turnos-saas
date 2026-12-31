@@ -1,6 +1,7 @@
-import { ErrorApi, ErrorRed } from "../../../api/cliente";
+import { ErrorApi } from "../../../api/cliente";
 import type { FalloAlPedirCodigo } from "../../../compartido/acceso/mensajes";
-import { conEspera, deRed, GENERICO } from "../../../compartido/mensajesDeError";
+import { conEspera, GENERICO } from "../../../compartido/mensajesDeError";
+import { resultadoIncierto } from "../../../compartido/turnos";
 
 /** Qué pasa con la pantalla cuando `POST /reservas` falla. */
 export type FalloAlReservar =
@@ -18,20 +19,16 @@ export type FalloAlReservar =
   | { tipo: "informar"; mensaje: string }
   /** El intento anterior ya no sirve (el turno terminó o la clave no corresponde): se reserva de nuevo con una clave nueva. */
   | { tipo: "nueva_clave"; mensaje: string }
-  /** El servidor no contestó a tiempo: la reserva pudo haberse hecho. Reintentar es seguro (misma clave) y Mis turnos lo confirma. */
+  /** La respuesta no dice si la reserva se hizo (se cortó la red o el servidor falló a mitad de camino): no se ofrece repetir. */
   | { tipo: "incierto"; mensaje: string }
   /** Falla transitoria: se puede reintentar el mismo pedido. */
   | { tipo: "reintentar"; mensaje: string };
 
 export function falloAlReservar(e: unknown): FalloAlReservar {
-  if (e instanceof ErrorRed && e.causa === "tiempo_agotado") {
-    return {
-      tipo: "incierto",
-      mensaje: "No pudimos confirmar tu reserva: puede haberse hecho. Reintentá, que no se va a duplicar el turno, o revisá en Mis turnos.",
-    };
+  // Un 503 con código propio es un rechazo declarado (nada se guardó); el resto de los 5xx y los cortes, no.
+  if (resultadoIncierto(e) && !(e instanceof ErrorApi && e.estado === 503 && e.codigo !== "error_desconocido")) {
+    return { tipo: "incierto", mensaje: "No sabemos si tu turno quedó guardado." };
   }
-  const red = deRed(e);
-  if (red !== null) return { tipo: "reintentar", mensaje: red };
   if (e instanceof ErrorApi) {
     switch (e.codigo) {
       case "horario_ocupado":

@@ -37,8 +37,18 @@ export function pedirCodigo(slug: string, email: string, turnstileToken: string 
 }
 
 /** `POST /negocios/{slug}/sesion`: canjea el código por una sesión; el backend la deja en una cookie. */
-export function iniciarSesion(slug: string, email: string, codigo: string, senal?: AbortSignal): Promise<SesionIniciada> {
-  return solicitar<SesionIniciada>(`${rutaNegocio(slug)}/sesion`, { metodo: "POST", cuerpo: { email, codigo }, senal });
+type OyenteDeSesion = (slug: string, email: string | null) => void;
+const oyentes = new Set<OyenteDeSesion>();
+
+/** Avisa cada vez que se abre una sesión (con su email) o se cierra (`null`): lo guardado de antes puede ser de otra persona. */
+export function alCambiarDeSesion(oyente: OyenteDeSesion): void {
+  oyentes.add(oyente);
+}
+
+export async function iniciarSesion(slug: string, email: string, codigo: string, senal?: AbortSignal): Promise<SesionIniciada> {
+  const iniciada = await solicitar<SesionIniciada>(`${rutaNegocio(slug)}/sesion`, { metodo: "POST", cuerpo: { email, codigo }, senal });
+  oyentes.forEach((o) => o(slug, email));
+  return iniciada;
 }
 
 /**
@@ -56,4 +66,5 @@ export async function cerrarSesion(slug: string, senal?: AbortSignal): Promise<v
   } catch (e) {
     if (!(e instanceof ErrorApi && e.estado === 401)) throw e;
   }
+  oyentes.forEach((o) => o(slug, null));
 }
