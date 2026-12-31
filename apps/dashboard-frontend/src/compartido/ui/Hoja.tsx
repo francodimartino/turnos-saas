@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 import { Boton } from "./Boton";
 import { clases } from "./clases";
+import { useTituloAjustado } from "./useTituloAjustado";
 
 const FOCALIZABLES =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])';
@@ -30,6 +31,8 @@ interface Props {
 export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqueada = false, lateral = false, children }: Props) {
   const idTitulo = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const encabezado = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(encabezado);
   const [origen] = useState(() => document.activeElement);
   const cerrar = useRef(alCerrar);
   useLayoutEffect(() => {
@@ -117,7 +120,7 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
         tabIndex={-1}
       >
         {titulo && (
-          <h2 id={idTitulo} className="ui-hoja-titulo">
+          <h2 ref={encabezado} id={idTitulo} className="ui-hoja-titulo">
             {titulo}
           </h2>
         )}

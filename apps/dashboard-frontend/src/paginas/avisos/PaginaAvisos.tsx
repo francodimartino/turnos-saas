@@ -6,6 +6,7 @@ import { Interruptor } from "../../compartido/Interruptor";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { usePermiso } from "../../compartido/usePermiso";
 import { conEmail, conRecibe, type Preferencia } from "./preferencias";
@@ -26,6 +27,8 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
   const [aviso, setAviso] = useState<string | null>(null);
   const bloqueado = useRef(false);
   const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
+  // Los títulos de cada persona llevan su nombre o su email.
+  useTituloAjustado(contenido, ".avisos-persona h2");
 
   const emailDisponible = datos.canales.find((c) => c.canal === "email")?.disponible ?? false;
   const cambios: CambioAvisos[] = datos.staff.flatMap((p) => {

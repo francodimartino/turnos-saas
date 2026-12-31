@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { anotarCambios, anotarPreguntaAlCerrar } from "./salidas";
+import { useTituloAjustado } from "./ui/useTituloAjustado";
 import "./avisoDeCambios.css";
 
 /**
@@ -101,6 +102,8 @@ export function HojaDePregunta({
   const id = useId();
   const idTexto = useId();
   const caja = useRef<HTMLDivElement>(null);
+  const encabezado = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(encabezado);
   const botonVolver = useRef<HTMLButtonElement>(null);
   const botonSalir = useRef<HTMLButtonElement>(null);
   const esAccion = confirmar !== undefined;
@@ -167,7 +170,9 @@ export function HojaDePregunta({
         aria-labelledby={id}
         aria-describedby={children ? idTexto : undefined}
       >
-        <h2 id={id}>{titulo}</h2>
+        <h2 ref={encabezado} id={id}>
+          {titulo}
+        </h2>
         {children && (
           <div id={idTexto} className="aviso-cambios-texto">
             {children}

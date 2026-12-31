@@ -10,6 +10,7 @@ import { Hoja } from "../../compartido/ui/Hoja";
 import { Chip } from "../../compartido/ui/Pastilla";
 import { pedirCierre } from "../../compartido/salidas";
 import { useCarga } from "../../compartido/useCarga";
+import { useEnVuelo } from "../../compartido/turnos/enVuelo";
 import type { Accion } from "../../compartido/turnos/AccionesTurno";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { DetalleHueco } from "./DetalleHueco";
@@ -169,6 +170,7 @@ export function Agenda(props: Props) {
   const tocado = elegido === null ? undefined : conocidos.get(elegido);
   const huecoTocado = elegido === null ? undefined : huecos.find((h) => h.clave === elegido);
   const huecoVisto = huecoTocado ?? (enPanel && !tocado ? huecos[0] : undefined);
+  const { ocupados } = useEnVuelo();
   const detalle = huecoVisto ? undefined : (tocado ?? (enPanel ? proximo?.turno : undefined));
   const enHoja = !enPanel && (tocado !== undefined || huecoTocado !== undefined);
   // Si lo tocado dejó de estar (turno cancelado o movido, hueco ocupado), se olvida.
@@ -549,6 +551,7 @@ export function Agenda(props: Props) {
               : `Hueco libre de ${horaDe(huecoVisto!.start_at)} a ${horaDe(huecoVisto!.end_at)} con ${huecoVisto!.professional_name}`
           }
           lateral
+          bloqueada={detalle !== undefined && ocupados.has(detalle.id)}
           alCerrar={() =>
             pedirCierre(() => {
               if (detalle) alOlvidarAviso(detalle.id);

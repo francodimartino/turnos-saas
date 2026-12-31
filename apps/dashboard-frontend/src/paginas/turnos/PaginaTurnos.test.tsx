@@ -815,6 +815,28 @@ describe("alta de turnos y packs", () => {
     expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveAttribute("aria-invalid", "true");
   });
 
+  it("guardando: la hoja no se cierra, el doble click crea un turno y el foco no se va al body", async () => {
+    let soltar: (r: RespuestaFalsa) => void = () => undefined;
+    const retenida = new Promise<RespuestaFalsa>((ok) => (soltar = ok));
+    const b = backend({ "POST /turnos": () => retenida });
+    const { u, f } = await abrirAlta();
+    await u.selectOptions(within(f).getByLabelText("Cliente"), "c-1");
+    await u.selectOptions(within(f).getByLabelText("Servicio"), "s-1");
+    await u.selectOptions(within(f).getByLabelText("Profesional"), "p-1");
+    fireEvent.change(within(f).getByLabelText("Día y hora (Buenos Aires)"), { target: { value: "2026-10-08T10:00" } });
+    await u.dblClick(within(f).getByRole("button", { name: "Crear turno" }));
+    const hoja = screen.getByRole("dialog", { name: "Nuevo turno" });
+    await u.keyboard("{Escape}");
+    await u.click(hoja.parentElement!);
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeDisabled();
+    expect(screen.getByRole("dialog", { name: "Nuevo turno" })).toBe(hoja);
+    expect(document.body).not.toHaveFocus();
+    expect(b.cuantas("POST /turnos")).toBe(1);
+    soltar({ status: 201, cuerpo: { ...CONFIRMADO, calendario: { estado: "creado" } } });
+    expect(await screen.findByText("Turno creado.")).toBeInTheDocument();
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeEnabled();
+  });
+
   async function completarAlta(respuesta: () => RespuestaFalsa | Promise<RespuestaFalsa>) {
     backend({ "POST /turnos": respuesta });
     const { u, f } = await abrirAlta();

@@ -278,10 +278,10 @@ describe("ofrecer un hueco", () => {
     expect(abrir).toHaveBeenCalledTimes(1);
     expect(b.cuantas("POST /mensajes/envios")).toBe(0);
 
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
     const guardando = within(dialogo).getByRole("button", { name: "Guardando…" });
     expect(guardando).toBeDisabled();
-    expect(within(dialogo).getByRole("button", { name: "No" })).toBeDisabled();
+    expect(within(dialogo).getByRole("button", { name: "Todavía no" })).toBeDisabled();
     expect(within(dialogo).getByRole("button", { name: "Cerrar" })).toBeDisabled();
     await usuario.click(guardando);
     await usuario.keyboard("{Escape}");
@@ -291,7 +291,7 @@ describe("ofrecer un hueco", () => {
     expect(b.cuantas("POST /mensajes/envios")).toBe(1);
 
     await envio.soltar({ status: 201, cuerpo: { id: "e-1" } });
-    expect(await within(dialogo).findByText("Ya está todo enviado.")).toBeInTheDocument();
+    expect(await within(dialogo).findByText("Listo, marcaste todos como enviados.")).toBeInTheDocument();
     await usuario.keyboard("{Escape}");
     const avisada = screen.getByRole("button", { name: "Lista de espera avisada" });
     expect(avisada).toHaveAttribute("aria-disabled", "true");
@@ -361,12 +361,13 @@ describe("ofrecer un hueco", () => {
     const abrir = await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" });
     expect(dialogo.contains(document.activeElement)).toBe(true);
     await usuario.click(abrir);
-    await usuario.click(within(dialogo).getByRole("button", { name: "No" }));
-    expect(abrir).toHaveFocus();
-    await usuario.click(abrir);
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
-    await within(dialogo).findByText("Ya está todo enviado.");
-    expect(dialogo).toHaveFocus();
+    await usuario.click(within(dialogo).getByRole("button", { name: "Todavía no" }));
+    const otraVez = within(dialogo).getByRole("button", { name: "Abrir WhatsApp" });
+    expect(otraVez).toHaveFocus();
+    await usuario.click(otraVez);
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
+    const final = await within(dialogo).findByText("Listo, marcaste todos como enviados.");
+    await waitFor(() => expect(final).toHaveFocus());
   });
 
   it("ante un 500 al registrar no afirma nada y, al ver cómo quedó, cierra la hoja del mensaje", async () => {
@@ -378,9 +379,9 @@ describe("ofrecer un hueco", () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     const { usuario, dialogo } = await ofrecer();
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
     const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
-    expect(screen.queryByRole("button", { name: "Sí" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sí, lo envié" })).toBeNull();
     await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).not.toBe(document.body);
@@ -408,8 +409,8 @@ describe("recordatorio del turno", () => {
     const dialogo = screen.getByRole("dialog", { name: "Mandar recordatorio" });
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
     expect(screen.queryByText("Recordatorio enviado")).toBeNull();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
-    await within(dialogo).findByText("Ya está todo enviado.");
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
+    await within(dialogo).findByText("Listo, marcaste todos como enviados.");
     expect(b.llamadas.find((l) => l.clave === "POST /mensajes/envios")?.cuerpo).toEqual({ tipo: "recordatorio", booking_id: "t-1" });
     await usuario.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Recordatorio enviado" })).toHaveAttribute("aria-disabled", "true");

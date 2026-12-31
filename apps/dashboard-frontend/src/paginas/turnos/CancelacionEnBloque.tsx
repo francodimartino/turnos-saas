@@ -5,6 +5,7 @@ import { useSesion } from "../../auth/SesionContext";
 import { Boton } from "../../compartido/ui/Boton";
 import { Campo } from "../../compartido/ui/Campo";
 import { Etiquetado } from "../../compartido/ui/Etiquetado";
+import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { usePermiso } from "../../compartido/usePermiso";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { avisoDeResultado } from "../../compartido/turnos/errores";
@@ -51,6 +52,9 @@ export function CancelacionEnBloque() {
   const [enCurso, setEnCurso] = useState<EtapaError | null>(null);
   const [foco, setFoco] = useState<{ destino: Destino; n: number }>({ destino: "titulo", n: 0 });
   const bloqueado = useRef(false);
+  // La confirmación quedó sin respuesta: de qué email, y cuántos turnos le quedaban al volver a mirar.
+  const [sinSaber, setSinSaber] = useState<string | null>(null);
+  const alMirar = useRef<{ cantidad: number; tope: number } | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
   const mensaje = useRef<HTMLParagraphElement>(null);
   const campoEmail = useRef<HTMLInputElement>(null);
@@ -101,7 +105,11 @@ export function CancelacionEnBloque() {
       await accion();
     } catch (e) {
       if (e instanceof ErrorApi && e.codigo === "cantidad_distinta") await recontar();
-      else mostrarFallo(e, etapa);
+      // Pudo haberse cancelado: no se ofrece repetir, solo mirar cómo quedó.
+      else if (etapa === "confirmacion" && seCortoOFallo(e) && fase.fase === "confirmacion") {
+        alMirar.current = null;
+        setSinSaber(fase.email);
+      } else mostrarFallo(e, etapa);
     } finally {
       bloqueado.current = false;
       setEnCurso(null);
@@ -200,6 +208,20 @@ export function CancelacionEnBloque() {
     </p>
   );
   const ocupado = enCurso !== null;
+
+  const duda = sinSaber !== null && (
+    <NoSabemosSiSeGuardo
+      alVer={async () => {
+        alMirar.current = await contar(sinSaber);
+      }}
+      alVisto={() => {
+        const visto = alMirar.current;
+        setSinSaber(null);
+        if (visto) irA({ fase: "encontrados", email: sinSaber, cantidad: visto.cantidad, tope: visto.tope });
+        else irA({ fase: "busqueda" });
+      }}
+    />
+  );
 
   if (fase.fase === "resultado") {
     const { canceladas, omitidas, restantes, turnos: hechos } = fase.resultado;
@@ -367,6 +389,7 @@ export function CancelacionEnBloque() {
           </div>
         </form>
       )}
+      {duda}
     </section>
   );
 }

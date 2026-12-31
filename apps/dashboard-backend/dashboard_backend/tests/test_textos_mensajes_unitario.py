@@ -24,8 +24,11 @@ ARMADORES = {
 def test_el_aviso_de_hueco_nombra_al_local_y_es_para_el_primero_que_lo_pida():
     texto = ARMADORES["aviso_hueco"]("Juana")
 
-    assert "Se liberó un horario en Local: " in texto
-    assert texto.endswith(f". Es para el primero que lo pida: {ENLACE}")
+    cuando = textos._cuando(INICIO)
+    assert texto == (
+        f"Hola Juana. Se liberó un lugar en Local: Corte con Profesional, {cuando}. "
+        f"Tomalo acá: {ENLACE}. Es para el primero que lo pida."
+    )
 
 
 CON_DIRECCION = {

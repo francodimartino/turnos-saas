@@ -135,6 +135,7 @@
   overflow-y: auto;
   align-content: start;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-e4);
   padding: 2rem 1.75rem;
   border-radius: var(--r-talon-detalle);

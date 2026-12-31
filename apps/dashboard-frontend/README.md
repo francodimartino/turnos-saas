@@ -41,9 +41,19 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   Lo resuelto sale de la lista sin esperar la recarga, y si la red o el servidor fallan al actuar no se afirma que no se
   hizo: se avisa que no se pudo confirmar y se vuelve a pedir.
 - "Avisarles", "Recordarles" y "Escribirle" abren una hoja con las personas y el mensaje de cada una, editable. El
-  borrador se pide recién al abrir (`POST /mensajes/borradores/...`). "Abrir WhatsApp" abre el chat en otra pestaña y no
-  anota nada; solo "Sí" a "¿Lo enviaste?" registra el envío (`POST /mensajes/envios`, con `Idempotency-Key`). Con todas
-  las personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
+  borrador se pide recién al abrir (`POST /mensajes/borradores/...`). La hoja lleva el texto del botón que la abrió y
+  cuántas personas van ("{n} de {total} enviados"; quien no tiene teléfono no cuenta). "Abrir WhatsApp" abre el chat en
+  otra pestaña, no anota nada y deja en su lugar "¿Lo enviaste?": solo "Sí, lo envié" registra el envío
+  (`POST /mensajes/envios`, con `Idempotency-Key`) y "Todavía no" vuelve atrás sin registrar. Las marcas "Enviado" de
+  Hoy las guarda el servidor; las de la oferta de un hueco en la Agenda duran lo que se esté en ese día. Con todas las
+  personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
+
+## Hojas y títulos
+
+- Las hojas se titulan con el texto del botón que las abrió (las preguntas, con la pregunta), se cierran con un solo
+  botón ("Cerrar", o "Volver" en las confirmaciones), no se cierran mientras guardan y miden como mucho el 88% del alto.
+- Los títulos con datos cargados (nombres de personas, servicios o el negocio) achican la letra de a 2 px hasta 24 y
+  recién después se cortan con guion (`compartido/ui/useTituloAjustado.ts`), al cargar y al cambiar el ancho.
 
 ## Turnos y cambios de horario
 
