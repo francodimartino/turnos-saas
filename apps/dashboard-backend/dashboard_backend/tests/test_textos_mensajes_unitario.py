@@ -97,4 +97,45 @@ def test_un_nombre_con_forma_de_direccion_no_entra_al_texto(armar, nombre):
 @pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
 @pytest.mark.parametrize(("nombre", "de_pila"), NOMBRES_REALES.items(), ids=NOMBRES_REALES)
 def test_un_nombre_real_se_conserva_en_el_saludo(armar, nombre, de_pila):
-    assert armar(nombre).startswith(f"Hola {de_pila}. " if not de_pila.endswith(".") else f"Hola {de_pila}")
+    esperado = de_pila.rstrip(".")
+    assert armar(nombre).startswith(f"Hola {esperado}. ")
+
+
+# Lo que no sirve para saludar: un teléfono cargado como nombre, o solo signos.
+SIN_NOMBRE = {
+    "telefono internacional": "+54 9 11 5550-0101",
+    "telefono pegado": "+5491155500101",
+    "telefono local": "(011) 15-5550-0101",
+    "telefono con rotulo": "Cel.1155500101",
+    "puntos": "..",
+    "puntos suspensivos": "\u2026",
+    "guion": "-",
+    "signos": "?? !!",
+    "emoji": "\U0001f485",
+    "relleno invisible": "\u115f\u115f",
+}
+
+
+@pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
+@pytest.mark.parametrize("nombre", SIN_NOMBRE.values(), ids=SIN_NOMBRE)
+def test_un_telefono_o_solo_signos_no_se_usan_de_nombre(armar, nombre):
+    assert armar(nombre) == armar(None)
+
+
+@pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
+@pytest.mark.parametrize(
+    ("nombre", "saludo"),
+    [
+        ("Ma..", "Hola Ma. "),
+        ("J.", "Hola J. "),
+        ("J..", "Hola J. "),
+        ("Ana\u2026", "Hola Ana. "),
+        ("\u00c1ngela.", "Hola \u00c1ngela. "),
+        ("Ren\u00e9e 1155500101", "Hola Ren\u00e9e. "),
+    ],
+    ids=["dos puntos finales", "inicial", "inicial repetida", "suspensivos", "con acento", "nombre y telefono"],
+)
+def test_el_saludo_nunca_sale_con_puntos_dobles(armar, nombre, saludo):
+    texto = armar(nombre)
+    assert texto.startswith(saludo), texto
+    assert ".." not in texto.split(" ", 3)[1]

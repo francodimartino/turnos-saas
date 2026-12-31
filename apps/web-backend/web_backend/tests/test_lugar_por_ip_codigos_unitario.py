@@ -15,18 +15,23 @@ from web_backend.tests.test_acceso_unitario import _pedir
 CONEXIONES = TAMANOS_POOL["web"][1]
 IP = "203.0.113.10"
 OTRA_IP = "203.0.113.99"
+# No mide nada: solo evita que la prueba quede colgada.
+CORTE_SI_SE_CUELGA_SEG = 60
 
 
 async def test_muchos_pedidos_de_codigo_de_una_ip_no_dejan_sin_conexion_a_otra(monkeypatch):
+    """Sin plazos de reloj: se avanza hasta que cada pedido de la IP quede en un estado del que no sale solo, o hasta
+    que alguno encuentre el pool sin conexiones, que es lo que la protección tiene que impedir."""
     app, pool = app_de_prueba()
     conexiones, soltar = asyncio.Semaphore(CONEXIONES), asyncio.Event()
-    tomadas = 0
+    tomadas, en_el_candado, sin_conexion = 0, 0, False
     adquirir, consultar = pool.acquire, pool.conn.fetchval
     candado_de_la_ip = f"ip:{TENANT_A}:{acceso.hash_ip(CLAVE_HMAC, TENANT_A, IP)}"
 
     @asynccontextmanager
     async def adquirir_del_pool_chico():
-        nonlocal tomadas
+        nonlocal tomadas, sin_conexion
+        sin_conexion = sin_conexion or conexiones.locked()
         async with conexiones, adquirir() as conn:
             tomadas += 1
             try:
@@ -35,7 +40,9 @@ async def test_muchos_pedidos_de_codigo_de_una_ip_no_dejan_sin_conexion_a_otra(m
                 tomadas -= 1
 
     async def fetchval(sql, *args):
+        nonlocal en_el_candado
         if sql == consultas_acceso.SQL_BLOQUEAR_PEDIDOS and args[0] == candado_de_la_ip:
+            en_el_candado += 1
             await soltar.wait()  # el candado de la IP está ocupado: el pedido espera con su conexión
         return await consultar(sql, *args)
 
@@ -44,11 +51,24 @@ async def test_muchos_pedidos_de_codigo_de_una_ip_no_dejan_sin_conexion_a_otra(m
     muchos = [
         asyncio.create_task(_pedir(http(app), email=f"persona{n}@ejemplo.test", ip=IP)) for n in range(4 * CONEXIONES)
     ]
+
+    def quietos():
+        """Los que esperan en el candado, los que hacen fila por un lugar de su IP y los que ya respondieron."""
+        en_fila = sum(len(fila) for fila in app.state.pedidos_simultaneos._filas.values())
+        return en_el_candado + en_fila + sum(pedido.done() for pedido in muchos)
+
+    async def hasta_que_no_avancen():
+        # La entrada en la fila no tiene un evento que esperar: se mira el estado entre una vuelta y otra del bucle.
+        while not sin_conexion and quietos() < len(muchos):  # noqa: ASYNC110
+            await asyncio.sleep(0)
+
     try:
-        await asyncio.wait(muchos, timeout=1)
+        await asyncio.wait_for(hasta_que_no_avancen(), timeout=CORTE_SI_SE_CUELGA_SEG)
+        assert not sin_conexion, "los pedidos de una IP agotaron el pool"
         assert 0 < tomadas <= MAX_PEDIDOS_SIMULTANEOS_IP < CONEXIONES
-        otra = await asyncio.wait_for(_pedir(http(app), ip=OTRA_IP), timeout=2)
+        otra = await asyncio.wait_for(_pedir(http(app), ip=OTRA_IP), timeout=CORTE_SI_SE_CUELGA_SEG)
         assert otra.status_code == 202, otra.text
+        assert not sin_conexion
     finally:
         # Lo que respondan los que esperaban no se mira: la conexión simulada es una sola y sus transacciones
         # superpuestas se pisan el contexto del negocio.

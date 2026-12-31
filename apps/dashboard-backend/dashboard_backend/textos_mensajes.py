@@ -26,6 +26,10 @@ _PARECE_DIRECCION = re.compile(r"[/\\@:]|[^\W_]\.[^\W\d_]{2}|\d+(?:\.\d+){3}")
 _SIGNOS_PARECIDOS = str.maketrans("\u3002\u2044\u2215\u29f8\u2236\ua789", ".///::")
 # Letras y símbolos que no se ven (rellenos hangul y patrón braille vacío). Las marcas combinantes se descartan aparte.
 _INVISIBLES = frozenset("\u115f\u1160\u2800")
+# El punto, los puntos suspensivos y los puntos de otro ancho.
+_PUNTOS_FINALES = ".\u2026\u3002\uff0e\uff61"
+# Una palabra con tantas cifras es un teléfono anotado como nombre, aunque lleve letras pegadas.
+_CIFRAS_DE_UN_TELEFONO = 6
 
 
 def limpio(valor: str | None) -> str:
@@ -43,9 +47,23 @@ def _parece_direccion(nombre: str) -> bool:
     return _PARECE_DIRECCION.search(visible) is not None
 
 
-def _saludo(nombre: str | None) -> str:
+def _nombre_de_pila(nombre: str | None) -> str:
+    """La primera palabra del nombre, sin los puntos del final (el saludo pone el suyo). Vacía si el nombre parece una
+    dirección o si esa palabra no sirve para saludar: sin ninguna letra o con forma de teléfono."""
     partes = [] if _parece_direccion(nombre or "") else limpio(nombre).split()
-    return f"Hola {partes[0]}." if partes else "Hola."
+    if not partes:
+        return ""
+    palabra = unicodedata.normalize("NFKC", partes[0])
+    if not any(c.isalpha() and c not in _INVISIBLES for c in palabra):
+        return ""
+    if sum(c.isdigit() for c in palabra) >= _CIFRAS_DE_UN_TELEFONO:
+        return ""
+    return partes[0].rstrip(_PUNTOS_FINALES)
+
+
+def _saludo(nombre: str | None) -> str:
+    de_pila = _nombre_de_pila(nombre)
+    return f"Hola {de_pila}." if de_pila else "Hola."
 
 
 def _cuando(inicio: datetime) -> str:
