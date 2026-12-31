@@ -449,7 +449,7 @@
 
 /* Con el sello chico, lo primero del cuerpo baja 40 px: el sello queda entero adentro y no tapa texto. */
 .ui-talon-cuerpo:has(> .ui-sello-hecho) {
-  padding-top: calc(var(--ui-e5) + 2.5rem);
+  padding-top: 60px;
 }
 
 .ui-sello-hecho {
@@ -482,6 +482,8 @@
   --ui-talon-detras: var(--ui-superficie);
   box-sizing: border-box;
   display: grid;
+  /* La columna no crece con una palabra larga: así los títulos pueden medir que no entra. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--ui-e3);
   width: 100%;
@@ -490,7 +492,7 @@
   overflow-y: auto;
   padding: var(--ui-e4) var(--ui-e4) calc(var(--ui-e4) + env(safe-area-inset-bottom));
   border-top: 2px solid var(--ui-tinta);
-  border-radius: 1.5rem 1.5rem 0 0;
+  border-radius: var(--r-talon-detalle) var(--r-talon-detalle) 0 0;
   background: var(--ui-superficie);
   color: var(--ui-tinta);
 }
@@ -500,6 +502,7 @@
 }
 
 .ui-hoja-titulo {
+  min-width: 0;
   overflow-wrap: anywhere;
   margin: 0;
   font-size: 1.375rem;
@@ -515,22 +518,24 @@
   }
 
   .ui-hoja {
-    width: 30rem;
+    width: 480px;
     padding: var(--ui-e5);
     border: 2px solid var(--ui-tinta);
-    border-radius: 1.5rem;
+    border-radius: var(--r-talon-detalle);
   }
 }
 
 @media (min-width: 768px) and (max-width: 1199px) {
   .ui-velo-lateral {
-    align-items: stretch;
+    align-items: center;
     justify-content: flex-end;
   }
 
+  /* El cajón respeta el mismo alto máximo que las demás hojas. */
   .ui-velo-lateral .ui-hoja {
-    max-height: none;
-    border-width: 0 0 0 2px;
-    border-radius: 1.5rem 0 0 1.5rem;
+    height: 88vh;
+    height: 88dvh;
+    border-width: 2px 0 2px 2px;
+    border-radius: var(--r-talon-detalle) 0 0 var(--r-talon-detalle);
   }
 }

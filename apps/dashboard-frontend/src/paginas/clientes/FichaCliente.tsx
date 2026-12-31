@@ -12,9 +12,11 @@ import { NotasInternas } from "../../compartido/NotasInternas";
 import { Talon } from "../../compartido/ui/Talon";
 import { useCarga } from "../../compartido/useCarga";
 import { AnonimizarCliente } from "./AnonimizarCliente";
+import { ConfirmarTelefono } from "./ConfirmarTelefono";
 import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
 import { cadaCuanto, fechaCorta, turnoCorto } from "./fechas";
 import { FormularioCliente } from "./FormularioCliente";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import { PacksCliente } from "./PacksCliente";
 import { formatearTelefono } from "./telefono";
 import { UnirCliente } from "./UnirCliente";
@@ -45,6 +47,7 @@ function AvisoUnion() {
 function TituloFicha({ texto }: { texto: string }) {
   const titulo = useRef<HTMLHeadingElement>(null);
   useEffect(() => titulo.current?.focus(), []);
+  useTituloAjustado(titulo);
   return (
     <h2 ref={titulo} tabIndex={-1} data-foco-de-respaldo>
       {texto}
@@ -135,6 +138,14 @@ export function FichaCliente({
     alCambiar();
   }
 
+  function unirDesdeLaFicha(r: ResultadoUnion) {
+    if (r.cliente.id === id) {
+      recargar();
+      setVersionPacks((v) => v + 1);
+    }
+    alUnir(r);
+  }
+
   function datos(original: ClienteFicha) {
     const c = guardado?.sobre === original ? { ...original, ...guardado.datos } : original;
     if (c.sin_cliente_identificable) {
@@ -153,9 +164,29 @@ export function FichaCliente({
         <TituloFicha texto={nombreVisible(c)} />
         <p className="clientes-contacto">
           <span>{c.phone ? formatearTelefono(c.phone) : "Sin teléfono"}</span>
+          {c.phone && c.telefono_sin_comprobar && (
+            <>
+              {" "}
+              <span className="clientes-sin-comprobar">Sin comprobar</span>
+            </>
+          )}
           <span aria-hidden="true"> · </span>
           <span>{c.email ?? "Sin email"}</span>
         </p>
+        {puedeEditar && (
+          <ConfirmarTelefono
+            key={c.id}
+            cliente={c}
+            puedeUnir={puedeUnir}
+            alConfirmar={(nuevo) => {
+              setGuardado({ sobre: original, datos: nuevo });
+              recargar();
+              alCambiar();
+            }}
+            alRevisar={revisar}
+            alUnir={unirDesdeLaFicha}
+          />
+        )}
         {c.canales.length > 0 && (
           <ul className="clientes-canales" aria-label="Canales del cliente">
             {c.canales.map((k, i) => (
@@ -210,17 +241,7 @@ export function FichaCliente({
         {(puedeUnir || puedeAnonimizar) && (
           <div className="clientes-pie">
             {puedeUnir && (
-              <UnirCliente
-                cliente={c}
-                alUnir={(r) => {
-                  if (r.cliente.id === id) {
-                    recargar();
-                    setVersionPacks((v) => v + 1);
-                  }
-                  alUnir(r);
-                }}
-                alDudar={revisar}
-              />
+              <UnirCliente cliente={c} alUnir={unirDesdeLaFicha} alDudar={revisar} />
             )}
             {puedeAnonimizar && <AnonimizarCliente cliente={c} alAnonimizar={alAnonimizar} alDudar={revisar} />}
           </div>

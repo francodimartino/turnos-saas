@@ -33,6 +33,8 @@ class ConnClientes(ConnFalsa):
         # Lo que devuelve `unir_end_customers` (jsonb como texto, igual que asyncpg) o el error de base que levanta.
         self.union_resultado = {"turnos": 2, "packs": 1, "canales": 3, "avisos": 1, "registros_envio": 4}
         self.union_error: Exception | None = None
+        # Lo que hace otra transacción justo antes de la marca del teléfono (recibe la fila).
+        self.al_confirmar = None
 
     def sentencias_que_contienen(self, texto: str) -> list[str]:
         return [s for s in self.sentencias() if texto in s]
@@ -48,6 +50,7 @@ class ConnClientes(ConnFalsa):
             "extra_data": "{}",
             "notas": None,
             "deleted_at": None,
+            "telefono_confiable": True,
             "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),  # noqa: UP017 (el entorno local puede ser 3.10),
         }
         base.update(kw)
@@ -104,6 +107,19 @@ class ConnClientes(ConnFalsa):
             if self.union_error is not None:
                 raise self.union_error
             return json.dumps(self.union_resultado)
+        if sql == c.SQL_CONFIRMAR_TELEFONO:
+            self.ejecutado.append((sql, args))
+            fila = self.clientes[args[0]]
+            if self.al_confirmar is not None:
+                self.al_confirmar(fila)
+            if fila["phone"] != args[1] or fila["telefono_confiable"]:
+                return False
+            fila["telefono_confiable"] = True
+            return True
+        if sql == c.SQL_NOMBRE:
+            self.ejecutado.append((sql, args))
+            fila = self.clientes.get(args[1])
+            return fila["name"] if fila is not None and fila["tenant_id"] == args[0] else None
         if sql == c.SQL_SETTINGS:
             self.ejecutado.append((sql, args))
             return json.dumps(self.settings)

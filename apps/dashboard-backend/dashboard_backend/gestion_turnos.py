@@ -40,6 +40,7 @@ from turnos_dominio import (
 )
 from turnos_dominio import HorarioOcupado as HorarioOcupadoDelDominio
 from turnos_dominio import TurnoNoEncontrado as TurnoNoEncontradoDelDominio
+from turnos_dominio.enlace_turno import revocar_enlaces
 from turnos_negocio import (
     MAX_TURNOS_AGRUPADOS,
     PLANTILLA_CAMBIO_HORARIO_APROBADO,
@@ -300,7 +301,20 @@ async def detalle(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> dict[
     anonimos = await _anonimizados(conn, tenant_id, [fila])
     (turno,) = await _con_seguimiento(conn, tenant_id, [t.presentar_turno(fila, fila["end_customer_id"] in anonimos)])
     ficha = await conn.fetchrow(t.SQL_NOTAS, tenant_id, fila["end_customer_id"])
-    return {**turno, "notas": None if ficha is None else ficha["notas"]}
+    enlace = await conn.fetchval(t.SQL_ENLACE_EN_USO, tenant_id, turno_id)
+    return {**turno, "notas": None if ficha is None else ficha["notas"], "enlace_en_uso": bool(enlace)}
+
+
+async def anular_enlace(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> dict[str, bool]:
+    """Revoca los enlaces privados del turno (el permiso ya está verificado). El próximo mensaje emite uno nuevo.
+
+    El turno se toma antes de revocar, así un mensaje que se prepara a la vez queda antes o después, nunca en el
+    medio. Repetirlo da lo mismo y solo se audita cuando había algo para revocar.
+    """
+    await _cargar(conn, tenant_id, turno_id)
+    if await revocar_enlaces(conn, tenant_id=tenant_id, booking_id=turno_id):
+        await registrar(conn, "booking_link_revoked", "bookings", turno_id)
+    return {"enlace_en_uso": False}
 
 
 async def crear(conn: Any, tenant_id: uuid.UUID, datos: AltaTurno) -> CambioConfirmado:

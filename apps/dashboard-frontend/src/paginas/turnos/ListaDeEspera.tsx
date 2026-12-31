@@ -100,7 +100,7 @@ export function ListaDeEspera({ puedeGestionar, alCambiar, alCerrar }: Props) {
             </Boton>
           </div>
         )}
-        {carga.estado === "lista" && pedidos.length === 0 && <p>No hay nadie en lista de espera.</p>}
+        {carga.estado === "lista" && pedidos.length === 0 && <p>No hay nadie esperando.</p>}
         {todos.length >= LIMITE_ESPERA && <p>Se muestran los primeros {LIMITE_ESPERA} pedidos.</p>}
         <ul className="espera-lista">
           {pedidos.map((p) => (
