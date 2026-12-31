@@ -44,8 +44,3 @@ export function errorDeCarga(e: unknown, que: string): ErrorApi {
   else if (estado === 429 && e instanceof ErrorApi) mensaje = e.message;
   return new ErrorApi(estado, codigo, mensaje);
 }
-
-/** ¿No se sabe si el cambio llegó a guardarse (sin conexión o falla del servidor)? */
-export function fallaAlGuardar(e: unknown): boolean {
-  return !(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500;
-}

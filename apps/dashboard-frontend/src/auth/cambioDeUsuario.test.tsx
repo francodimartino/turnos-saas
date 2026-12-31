@@ -1028,3 +1028,34 @@ describe("cada protección de la comprobación de la persona", () => {
     await ingreso;
   });
 });
+
+describe("lo que dispara un pedido automático", () => {
+  it("el refresco y la comprobación de la persona tampoco cuentan como uso", async () => {
+    const de = { cuerpo: { user_id: "u-1", tenant_id: "t-1", is_owner: false, aal: "aal1" } };
+    const backend = instalarBackend({
+      ...BASE,
+      // La comprobación falla, queda pendiente y al repetirse encuentra el acceso vencido: pasa por los dos refrescos.
+      "GET /auth/sesion": [de, { status: 503 }, SIN_SESION, de],
+      "POST /auth/refrescar": [{}],
+      "GET /hoy": [SIN_SESION, {}],
+    });
+    await obtenerSesion();
+    const desde = backend.llamadas.length;
+    const solo = () => solicitar("/hoy", { cabeceras: { "X-Pedido-Automatico": "1" } });
+
+    await expect(solo()).rejects.toMatchObject({ estado: 503 });
+    await solo();
+
+    const siguientes = backend.llamadas.slice(desde);
+    expect(siguientes.map((l) => l.clave)).toEqual([
+      "GET /hoy",
+      "POST /auth/refrescar",
+      "GET /auth/sesion",
+      "GET /auth/sesion",
+      "POST /auth/refrescar",
+      "GET /auth/sesion",
+      "GET /hoy",
+    ]);
+    expect(siguientes.filter((l) => !l.cabeceras.has("X-Pedido-Automatico")).map((l) => l.clave)).toEqual([]);
+  });
+});

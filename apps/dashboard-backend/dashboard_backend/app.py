@@ -413,7 +413,7 @@ def crear_app(
         allow_origins=[config.dashboard_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Idempotency-Key", "X-Negocio-Id"],
+        allow_headers=["Content-Type", "Idempotency-Key", "X-Negocio-Id", "X-Pedido-Automatico"],
         # El panel está en otro origen: sin esto no puede leer cuánto esperar ante un 429.
         expose_headers=["Retry-After"],
     )

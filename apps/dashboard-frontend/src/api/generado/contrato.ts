@@ -352,6 +352,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clientes/{cliente_id}/telefono/confirmar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirmar Telefono */
+        post: operations["confirmar_telefono_clientes__cliente_id__telefono_confirmar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clientes/{cliente_id}/unir": {
         parameters: {
             query?: never;
@@ -1085,6 +1102,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/turnos/{turno_id}/enlace/anular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Anular Enlace */
+        post: operations["anular_enlace_turnos__turno_id__enlace_anular_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/turnos/{turno_id}/mover": {
         parameters: {
             query?: never;
@@ -1374,6 +1408,8 @@ export interface components {
         BorradoresDeHuecoOut: {
             /** Borradores */
             borradores: components["schemas"]["BorradorOut"][];
+            /** Restantes */
+            restantes: number;
             /** Sin Telefono */
             sin_telefono: components["schemas"]["SinTelefonoOut"][];
         };
@@ -1511,6 +1547,8 @@ export interface components {
             proximo_turno: string | null;
             /** Sin Cliente Identificable */
             sin_cliente_identificable: boolean;
+            /** Telefono Sin Comprobar */
+            telefono_sin_comprobar: boolean;
             /** Ultima Visita */
             ultima_visita: string | null;
             /** Visitas */
@@ -1569,6 +1607,8 @@ export interface components {
             phone: string | null;
             /** Sin Cliente Identificable */
             sin_cliente_identificable: boolean;
+            /** Telefono Sin Comprobar */
+            telefono_sin_comprobar: boolean;
         };
         /** ClienteParaRecuperarOut */
         ClienteParaRecuperarOut: {
@@ -1592,6 +1632,11 @@ export interface components {
              * Format: date
              */
             ultima_visita: string;
+        };
+        /** ConfirmacionTelefono */
+        ConfirmacionTelefono: {
+            /** Telefono */
+            telefono: string;
         };
         /** ConfirmarCambioEmailIn */
         ConfirmarCambioEmailIn: {
@@ -1711,6 +1756,11 @@ export interface components {
             notas?: string | null;
             /** Phone */
             phone?: string | null;
+        };
+        /** EnlaceAnuladoOut */
+        EnlaceAnuladoOut: {
+            /** Enlace En Uso */
+            enlace_en_uso: boolean;
         };
         /** EnrolarMFAOut */
         EnrolarMFAOut: {
@@ -2630,6 +2680,8 @@ export interface components {
             end_customer_id: string;
             /** Ends At Propuesto */
             ends_at_propuesto: string | null;
+            /** Enlace En Uso */
+            enlace_en_uso: boolean;
             /** Google Calendar Event Id */
             google_calendar_event_id: string | null;
             /**
@@ -3561,6 +3613,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnonimizacionOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirmar_telefono_clientes__cliente_id__telefono_confirmar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cliente_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmacionTelefono"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClienteOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
@@ -5382,6 +5469,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnoCambiadoOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    anular_enlace_turnos__turno_id__enlace_anular_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turno_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnlaceAnuladoOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */

@@ -109,6 +109,10 @@ describe("Disponibilidad: horarios", () => {
     expect(screen.getByRole("dialog", { name: "Lunes" })).toBeInTheDocument();
     poner("Hasta", "12:00");
     await u.click(boton("Listo"));
+    // Una franja nueva no se titula con el día sino con el botón que la abrió.
+    await u.click(boton("+ Otro horario, jueves"));
+    expect(screen.getByRole("dialog", { name: "Otro horario" })).toBeInTheDocument();
+    await u.click(boton("Cerrar"));
     await u.click(boton("14:00 a 18:00, lunes"));
     await u.click(boton("Quitar"));
     expect(boton("+ Otro horario, lunes")).toHaveFocus();
@@ -179,7 +183,7 @@ describe("Disponibilidad: horarios", () => {
     expect(control).toHaveFocus();
     expect(screen.getByRole("alert")).toHaveTextContent(mensaje);
     // Al volver a abrir no queda el error.
-    await u.click(boton("Cancelar"));
+    await u.click(boton("Cerrar"));
     if (pregunta()) await u.click(boton("Salir igual"));
     await u.click(boton("+ Otro horario, miércoles"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -193,10 +197,10 @@ describe("Disponibilidad: horarios", () => {
     expect(backend.cuantas("POST /reglas-disponibilidad")).toBe(1);
   });
 
-  it.each(["Cancelar", "Escape", "velo"])("cerrar la hoja con cambios por %s pregunta antes", async (como) => {
+  it.each(["Cerrar", "Escape", "velo"])("cerrar la hoja con cambios por %s pregunta antes", async (como) => {
     const { u } = await enHorarios();
     const cerrar = async () => {
-      if (como === "Cancelar") await u.click(boton("Cancelar"));
+      if (como === "Cerrar") await u.click(boton("Cerrar"));
       else if (como === "Escape") await u.keyboard("{Escape}");
       else fireEvent.mouseDown(document.querySelector(".ui-velo")!);
     };

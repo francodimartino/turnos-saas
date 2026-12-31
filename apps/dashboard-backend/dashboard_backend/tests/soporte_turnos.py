@@ -16,6 +16,7 @@ from platform_notifications import TelegramAdapter
 from turnos_dominio import alta as dominio
 from turnos_dominio import avisos as avisos_dominio
 from turnos_dominio import cambios as cambios_dominio
+from turnos_dominio import enlace_turno
 from turnos_queries import consultas as q
 
 from dashboard_backend import turnos as t
@@ -105,6 +106,8 @@ class ConnTurnos(ConnFalsa):
         # Turno -> (hay recordatorio enviado, el cliente confirmó); ficha -> sus notas.
         self.seguimiento: dict[uuid.UUID, tuple[bool, bool]] = {}
         self.notas: dict[uuid.UUID, str] = {}
+        # Turno -> cuántos enlaces privados tiene sin revocar.
+        self.enlaces: dict[uuid.UUID, int] = {}
 
     def _ficha(self, cliente):
         if cliente in self.fichas:
@@ -227,6 +230,9 @@ class ConnTurnos(ConnFalsa):
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
+        if sql == t.SQL_ENLACE_EN_USO:
+            self.ejecutado.append((sql, args))
+            return self.enlaces.get(args[1], 0) > 0
         if sql == avisos_dominio.SQL_CLIENTE_DEL_TURNO:
             self.ejecutado.append((sql, args))
             return next(
@@ -257,6 +263,8 @@ class ConnTurnos(ConnFalsa):
                 for i, (r, c) in ((i, self.seguimiento.get(i, (False, False))) for i in args[1])
             ]
         self.ejecutado.append((sql, args))
+        if sql == enlace_turno.SQL_REVOCAR:
+            return [{"id": uuid.uuid4()} for _ in range(self.enlaces.pop(args[1], 0))]
         if sql == dominio.SQL_LIBERAR_VENCIDOS:
             return self.vencidos_liberables
         if sql == t.SQL_TURNOS_FUTUROS_DEL_EMAIL:

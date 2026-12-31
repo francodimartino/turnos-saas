@@ -11,7 +11,8 @@ distinga el caso):
   horario_ocupado       `alternativas` y `de_otros_profesionales`: al reservar o mover, hasta tres horarios libres (409)
 
 `errores` arma el `responses=` de cada ruta: los errores que cualquier pedido puede recibir (el negocio no existe, un
-parámetro fuera de tope, una URL o un cuerpo demasiado grandes, la base ocupada) más los propios de esa ruta.
+parámetro fuera de tope, una URL o un cuerpo demasiado grandes, demasiados pedidos a la vez desde la red, la base
+ocupada) más los propios de esa ruta; las que escriben, además, el origen ajeno y el cuerpo que no llega.
 """
 
 from typing import Any, Literal
@@ -104,6 +105,7 @@ _DESCRIPCIONES = {
     401: "No hay una sesión vigente de este negocio (`sesion_invalida`, que borra la cookie) o el código no sirve.",
     403: "El origen del pedido no es el de la web, o hace falta verificar un código reciente.",
     404: "El negocio, el turno o el recurso pedido no existe o no es de esta persona.",
+    408: "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`).",
     409: "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...).",
     413: "El cuerpo supera el tope, o la ruta no admite cuerpo.",
     414: "La dirección del pedido supera el largo permitido.",
@@ -113,7 +115,7 @@ _DESCRIPCIONES = {
     503: "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
 }
 
-ESTADOS_COMUNES = (404, 413, 414, 422, 500, 503)
+ESTADOS_COMUNES = (404, 413, 414, 422, 429, 500, 503)
 
 
 def errores(
@@ -135,7 +137,7 @@ def errores(
     if sin_404:
         estados.discard(404)
     if escribe:
-        estados.add(403)
+        estados.update((403, 408))
     resultado: dict[int | str, dict[str, Any]] = {}
     for estado in sorted(estados):
         modelo: Any = ErrorOut

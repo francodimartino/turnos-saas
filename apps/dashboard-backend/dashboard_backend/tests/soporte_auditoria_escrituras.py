@@ -599,6 +599,14 @@ async def _unir_clientes(e: Escritura) -> Envio:
     return e.en_b("POST", f"/clientes/{queda}/unir", json={"absorber_id": absorbida})
 
 
+@caso("POST", "/clientes/{cliente_id}/telefono/confirmar", "customer_phone_confirmed")
+async def _confirmar_telefono(e: Escritura) -> Envio:
+    ficha = await e.cliente_nuevo("+5491155550204")
+    # Como si el número se hubiera escrito en la web: lo que carga el panel ya nace comprobado.
+    await e.db.execute("update public.end_customers set telefono_confiable = false where id = $1::uuid", ficha)
+    return e.en_b("POST", f"/clientes/{ficha}/telefono/confirmar", json={"telefono": "+5491155550204"})
+
+
 @caso("POST", "/clientes/{cliente_id}/anonimizar", "anonymize_end_customer")
 async def _anonimizar_cliente(e: Escritura) -> Envio:
     ficha = await e.cliente_nuevo("+5491155550203")
@@ -618,6 +626,12 @@ async def _crear_turno(e: Escritura) -> Envio:
         "start_at": (INICIO_TURNO + timedelta(hours=5)).isoformat(),
     }
     return e.en_b("POST", "/turnos", json=cuerpo)
+
+
+@caso("POST", "/turnos/{turno_id}/enlace/anular", "booking_link_revoked")
+async def _anular_enlace(e: Escritura) -> Envio:
+    await e.antes("POST", "/mensajes/borradores/cambio", json=_turno_de_los_mensajes(e))
+    return e.en_b("POST", f"/turnos/{e.datos['turno']}/enlace/anular")
 
 
 @caso("POST", "/turnos/{turno_id}/aprobar", "booking_approved")

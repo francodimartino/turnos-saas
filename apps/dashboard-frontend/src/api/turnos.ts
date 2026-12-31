@@ -51,6 +51,10 @@ export const completarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos
 export const moverTurno = (id: string, startAt: string) =>
   solicitar<ResultadoTurno>(`/turnos/${id}/mover`, { metodo: "POST", cuerpo: { start_at: startAt } });
 
+/** El enlace privado que tiene el cliente deja de funcionar; el turno no cambia. */
+export const anularEnlace = (id: string) =>
+  solicitar<Esquemas["EnlaceAnuladoOut"]>(`/turnos/${id}/enlace/anular`, { metodo: "POST" });
+
 export const aprobarCambioTurno = (id: string) =>
   solicitar<ResultadoTurno>(`/turnos/${id}/cambio/aprobar`, { metodo: "POST" });
 export const rechazarCambioTurno = (id: string) =>

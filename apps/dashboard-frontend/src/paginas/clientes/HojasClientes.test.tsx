@@ -87,21 +87,21 @@ const FORMULARIOS: Formulario[] = [
   {
     nombre: "Nuevo cliente",
     abrir: "Nuevo cliente",
-    cerrar: "Cancelar",
+    cerrar: "Cerrar",
     ficha: false,
     campos: [["Teléfono", "1"], ["Email", "a@b.co"], ["Nombre", "Zoe"], ["Obra social", "Galeno"]],
   },
   {
     nombre: "Editar cliente",
     abrir: "Editar",
-    cerrar: "Cancelar",
+    cerrar: "Cerrar",
     ficha: true,
     campos: [["Teléfono", "9"], ["Email", "m"], ["Nombre", "s"], ["Obra social", "2"]],
   },
   {
     nombre: "Asignar pack",
     abrir: "Asignar pack",
-    cerrar: "Volver",
+    cerrar: "Cerrar",
     ficha: true,
     campos: [["Servicio", "s-1"], ["Cantidad de sesiones", "5"], ["Vence (opcional)", "2030-06-30T10:00"]],
   },
@@ -294,7 +294,7 @@ const EN_CURSO: {
   {
     nombre: "Nuevo cliente",
     ruta: "POST /clientes",
-    cerrar: "Cancelar",
+    cerrar: "Cerrar",
     espera: "Guardando…",
     llegar: async (u) => {
       await abrirFormulario(u, FORMULARIOS[0]!);
@@ -306,7 +306,7 @@ const EN_CURSO: {
   {
     nombre: "Editar cliente",
     ruta: "PATCH /clientes/c-1",
-    cerrar: "Cancelar",
+    cerrar: "Cerrar",
     espera: "Guardando…",
     llegar: async (u) => {
       await abrirFormulario(u, FORMULARIOS[1]!);
@@ -317,7 +317,7 @@ const EN_CURSO: {
   {
     nombre: "Asignar pack",
     ruta: "POST /packs",
-    cerrar: "Volver",
+    cerrar: "Cerrar",
     espera: "Guardando…",
     llegar: async (u) => {
       await abrirFormulario(u, FORMULARIOS[2]!);

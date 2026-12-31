@@ -336,3 +336,33 @@ async def test_anonimizar_o_unir_mientras_se_usa_el_enlace_espera_sin_interbloqu
         )
         == 0
     )
+
+
+async def test_el_enlace_que_mando_alguien_dado_de_baja_del_equipo_sigue_sirviendo_y_se_anula_como_los_demas(
+    servicio, escenario, panel, db_superuser
+):
+    """El enlace es del cliente y del turno: la baja de quien lo mandó no lo toca (ARCHITECTURE.md §2.12)."""
+    cuenta = uuid.uuid4()
+    await db_superuser.execute(
+        "insert into auth.users (id, email) values ($1, $2)", cuenta, f"{cuenta.hex[:12]}@prueba.invalid"
+    )
+    try:
+        persona = await db_superuser.fetchval(
+            "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) "
+            "values ($1, $2, false, now()) returning id",
+            escenario["a"],
+            cuenta,
+        )
+        async with _en_negocio(panel, escenario["a"]):
+            await panel.execute("select set_config('app.current_actor_id', $1, true)", str(cuenta))
+            token = await emitir_enlace(panel, tenant_id=escenario["a"], booking_id=escenario["turno"])
+        await db_superuser.execute("update public.tenant_users set is_active = false where id = $1", persona)
+
+        assert (await _pedir(servicio, escenario, token)).status_code == 200
+
+        async with _en_negocio(panel, escenario["a"]):
+            assert await revocar_enlaces(panel, tenant_id=escenario["a"], booking_id=escenario["turno"]) == 1
+        assert (await _pedir(servicio, escenario, token)).status_code == 404
+    finally:
+        await _borrar(db_superuser, "delete from public.tenant_users where auth_user_id = $1", cuenta)
+        await _borrar(db_superuser, "delete from auth.users where id = $1", cuenta)

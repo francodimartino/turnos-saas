@@ -10,11 +10,10 @@ import { avisoDeResultado } from "../../compartido/turnos/errores";
 import { EsperanTuOk } from "../../compartido/turnos/EsperanTuOk";
 import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
 import { FormularioTurno } from "./FormularioTurno";
-import { Packs } from "./Packs";
 import { usePedidos } from "../../compartido/turnos/usePedidos";
 import { useAhora } from "../../compartido/turnos/useAhora";
 
-/** La sección Agenda: el día y la semana, los pedidos que esperan el OK, el alta de turnos y los packs. */
+/** La sección Agenda: el día y la semana, los pedidos que esperan el OK, y el alta de turnos. */
 export function PaginaTurnos() {
   // Cambiar un turno pide además poder verlo.
   const puedeVer = usePermiso("view_bookings");
@@ -94,7 +93,6 @@ export function PaginaTurnos() {
             {puedeGestionar && hoja === "pedidos" && (
               <EsperanTuOk pedidos={pedidos} ahora={ahora} alCambiar={alCambiar} alCerrar={cerrarHoja} aviso={nodoAviso} />
             )}
-            <Packs base={carga.datos} puedeGestionar={puedeGestionar} />
           </>
         )}
       </section>
