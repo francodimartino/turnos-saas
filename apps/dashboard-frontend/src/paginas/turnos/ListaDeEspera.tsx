@@ -33,6 +33,7 @@ export function ListaDeEspera({ puedeGestionar, alCambiar, alCerrar }: Props) {
   const caja = useRef<HTMLDivElement>(null);
   const pregunta = useRef<HTMLParagraphElement>(null);
   const estado = useRef<HTMLParagraphElement>(null);
+  const fallo = useRef<HTMLParagraphElement>(null);
   const [enfocarEstado, setEnfocarEstado] = useState(0);
   // Al volver de la pregunta, el foco vuelve al botón que la abrió.
   const volverA = useRef<string | null>(null);
@@ -45,7 +46,8 @@ export function ListaDeEspera({ puedeGestionar, alCambiar, alCerrar }: Props) {
     }
   }, [preguntando]);
   useEffect(() => {
-    if (enfocarEstado > 0) estado.current?.focus();
+    // Con un error el estado queda vacío (y oculto): el foco va a lo que dice qué pasó.
+    if (enfocarEstado > 0) (fallo.current ?? estado.current)?.focus();
   }, [enfocarEstado]);
 
   async function darDeBaja(p: PedidoEnEspera) {
@@ -84,7 +86,11 @@ export function ListaDeEspera({ puedeGestionar, alCambiar, alCerrar }: Props) {
         <p ref={estado} className="espera-estado" role="status" tabIndex={-1}>
           {hecho}
         </p>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p ref={fallo} role="alert" tabIndex={-1}>
+            {error}
+          </p>
+        )}
         {carga.estado === "cargando" && (
           <TrasUnMomento>
             <EstadoCargando />

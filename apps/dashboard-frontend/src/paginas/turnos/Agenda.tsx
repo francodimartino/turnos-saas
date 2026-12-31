@@ -308,8 +308,14 @@ export function Agenda(props: Props) {
       };
     });
 
+  /** El aviso con su "Reintentar" desaparece cuando la carga sale bien: el foco pasa antes al título, que no se va. */
+  function reintentar(accion: () => void) {
+    titulo.current?.focus();
+    accion();
+  }
+
   function cuerpo() {
-    if (carga.estado === "error") return <ErrorDeAgenda alReintentar={recargar} />;
+    if (carga.estado === "error") return <ErrorDeAgenda alReintentar={() => reintentar(recargar)} />;
     if (turnos === null) return <EsqueletoAgenda />;
     if (vista === "semana") {
       return (
@@ -364,7 +370,7 @@ export function Agenda(props: Props) {
   return (
     <section className="agenda" aria-label="Agenda">
       <div className="agenda-cabecera">
-        <h1 ref={titulo} tabIndex={-1}>
+        <h1 ref={titulo} tabIndex={-1} data-foco-de-respaldo>
           {vista === "dia" ? (
             <>
               {tituloDia(dia)}, <span className="voz">turno por turno</span>
@@ -401,7 +407,7 @@ export function Agenda(props: Props) {
       {puedeGestionar && pedidos.error && (
         <div className="agenda-franja agenda-franja-error">
           <p role="alert">No pudimos cargar los pedidos. {pedidos.error}</p>
-          <Boton variante="contorno" onClick={pedidos.reintentar}>
+          <Boton variante="contorno" onClick={() => reintentar(pedidos.reintentar)}>
             Reintentar
           </Boton>
         </div>
@@ -495,7 +501,7 @@ export function Agenda(props: Props) {
       {libres === null && (
         <div className="agenda-franja agenda-franja-error">
           <p role="alert">No pudimos cargar los huecos libres.</p>
-          <Boton variante="contorno" onClick={recargar}>
+          <Boton variante="contorno" onClick={() => reintentar(recargar)}>
             Reintentar
           </Boton>
         </div>

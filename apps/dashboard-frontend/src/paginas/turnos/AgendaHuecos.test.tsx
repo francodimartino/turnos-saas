@@ -130,6 +130,7 @@ async function irA(dia: string) {
   fireEvent.change(within(agenda).getByLabelText("Fecha"), { target: { value: dia } });
 }
 
+const titulo = () => within(screen.getByRole("region", { name: "Agenda" })).getByRole("heading", { level: 1 });
 const panel = () => screen.findByRole("complementary", { name: "El talón que tocaste" });
 const hueco = () => screen.findByRole("button", { name: /Hueco libre/ });
 const velo = () => [...document.querySelectorAll(".ui-velo")].at(-1) as Element;
@@ -187,6 +188,30 @@ describe("huecos libres", () => {
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await hueco()).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(titulo()).toHaveFocus();
+  });
+
+  it("'Reintentar' la agenda entera y los pedidos deja el foco en el título", async () => {
+    let turnos = 1;
+    let pedidos = 1;
+    backend({
+      "GET /turnos": (_c, url) => {
+        if (url.includes("cambio_pendiente")) return pedidos-- > 0 ? { status: 503 } : { cuerpo: { turnos: [], limite: 200, offset: 0 } };
+        // Los pedidos por aprobar solo piden `pending`; la agenda pide también los confirmados.
+        if (!url.includes("estado=confirmed")) return { cuerpo: { turnos: [], limite: 200, offset: 0 } };
+        return turnos-- > 0 ? { status: 503 } : { cuerpo: { turnos: [TURNO], limite: 200, offset: 0 } };
+      },
+    });
+    montarConSesion(<PaginaTurnos />);
+    const usuario = userEvent.setup();
+    const deAgenda = (await screen.findByText("Algo se trabó.")).closest<HTMLElement>(".ui-estado")!;
+    await usuario.click(within(deAgenda).getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(screen.queryByText("Algo se trabó.")).toBeNull());
+    expect(titulo()).toHaveFocus();
+    const dePedidos = screen.getByText(/No pudimos cargar los pedidos/).closest<HTMLElement>(".agenda-franja")!;
+    await usuario.click(within(dePedidos).getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(screen.queryByText(/No pudimos cargar los pedidos/)).toBeNull());
+    expect(titulo()).toHaveFocus();
   });
 
   it("un día sin turnos muestra la grilla si alguien espera el hueco", async () => {
@@ -286,6 +311,32 @@ describe("ofrecer un hueco", () => {
     await waitFor(() => expect(b.cuantas("GET /agenda")).toBe(3));
   });
 
+  it.each([
+    ["en escritorio", 1366],
+    ["en el celular", 390],
+  ])("%s, si el hueco ya no está al cerrar la hoja, el foco va al título de la agenda", async (_donde, ancho) => {
+    conAncho(ancho);
+    let ocupado = false;
+    backend({
+      "GET /agenda": () => agendaCon(ocupado ? [] : [libre("14:00", "15:00")]),
+      "POST /mensajes/borradores/hueco": () => {
+        ocupado = true;
+        return { status: 409, cuerpo: { detail: { codigo: "hueco_ocupado", mensaje: "Ese espacio cambió." } } };
+      },
+    });
+    const usuario = await montar();
+    if (ancho < 768) await usuario.click(await hueco());
+    await usuario.click(await screen.findByRole("button", { name: "Ofrecer este hueco" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Hueco libre/ })).toBeNull());
+    const hoja = screen.getByRole("dialog", { name: "Ofrecer este hueco" });
+    // La hoja del hueco se fue por debajo: el foco no se escapa de la del mensaje.
+    expect(hoja.contains(document.activeElement)).toBe(true);
+    await usuario.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(titulo()).toHaveFocus();
+  });
+
   it("a quien no tiene teléfono lo marca 'Sin teléfono' y, sin nadie a quien escribir, lo dice", async () => {
     backend({
       "POST /mensajes/borradores/hueco": [
@@ -297,6 +348,25 @@ describe("ofrecer un hueco", () => {
     const persona = within(dialogo).getByRole("button", { name: /Nora Inventada/ });
     expect(persona).toHaveTextContent("Sin teléfono");
     expect(persona).toBeDisabled();
+  });
+
+  it("al reintentar el borrador, decir que no y confirmar, el foco no se pierde", async () => {
+    backend({
+      "POST /mensajes/borradores/hueco": [{ status: 503 }, { cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
+      "POST /mensajes/envios": [{ status: 201, cuerpo: { id: "e-1" } }],
+    });
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const { usuario, dialogo } = await ofrecer();
+    await usuario.click(await within(dialogo).findByRole("button", { name: "Reintentar" }));
+    const abrir = await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" });
+    expect(dialogo.contains(document.activeElement)).toBe(true);
+    await usuario.click(abrir);
+    await usuario.click(within(dialogo).getByRole("button", { name: "No" }));
+    expect(abrir).toHaveFocus();
+    await usuario.click(abrir);
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
+    await within(dialogo).findByText("Ya está todo enviado.");
+    expect(dialogo).toHaveFocus();
   });
 
   it("ante un 500 al registrar no afirma que no se hizo", async () => {
@@ -388,11 +458,17 @@ describe("lista de espera", () => {
   });
 
   it("si falla la carga, avisa y deja reintentar", async () => {
-    backend({ "GET /lista-espera": [{ status: 503 }, espera([PEDIDO])] });
+    const b = backend({ "GET /lista-espera": [{ status: 503 }, { status: 503 }, espera([PEDIDO])] });
     const { usuario, dialogo } = await abrir();
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent("No pudimos cargar la lista de espera.");
+    // Si vuelve a fallar, el botón sigue ahí con el foco.
     await usuario.click(within(dialogo).getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(b.cuantas("GET /lista-espera")).toBe(2));
+    expect(within(dialogo).getByRole("button", { name: "Reintentar" })).toHaveFocus();
+    await usuario.keyboard("{Enter}");
     expect(await within(dialogo).findByText("Juana Inventada")).toBeInTheDocument();
+    // El botón ya no está: el foco queda en la hoja.
+    expect(dialogo).toHaveFocus();
     expect(dialogo).toHaveTextContent("Corte · con cualquiera");
     expect(dialogo).toHaveTextContent("jue 8 · Tarde");
     expect(dialogo).toHaveTextContent("+5491155500109");
@@ -447,6 +523,9 @@ describe("lista de espera", () => {
     [409, "El pedido ya estaba cerrado", "Juana Inventada: El pedido ya estaba cerrado"],
     [500, "x", "Juana Inventada: No pudimos confirmar si se dio de baja."],
   ])("con un %i lo explica y vuelve a pedir la lista", async (status, mensaje, texto) => {
+    // Con los estilos de verdad: lo que recibe el foco tiene que estar a la vista.
+    const estilos = document.head.appendChild(document.createElement("style"));
+    estilos.textContent = readFileSync(join(process.cwd(), "src/paginas/turnos/agenda.css"), "utf-8");
     const b = backend({
       "GET /lista-espera": [espera([PEDIDO]), espera([])],
       "DELETE /lista-espera/w-1": [{ status, cuerpo: { detail: { codigo: "pedido_cerrado", mensaje } } }],
@@ -456,7 +535,10 @@ describe("lista de espera", () => {
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent(texto);
     expect(await within(dialogo).findByText("No hay nadie en lista de espera.")).toBeInTheDocument();
     expect(b.cuantas("GET /lista-espera")).toBe(2);
-    expect(document.activeElement).not.toBe(document.body);
+    expect(within(dialogo).getByRole("alert")).toHaveFocus();
+    expect(getComputedStyle(document.activeElement!).display).not.toBe("none");
+    expect(getComputedStyle(dialogo.querySelector(".espera-estado")!).display).toBe("none");
+    estilos.remove();
   });
 });
 
