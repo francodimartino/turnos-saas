@@ -420,6 +420,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hoy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver Hoy */
+        get: operations["ver_hoy_hoy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lista-espera": {
         parameters: {
             query?: never;
@@ -1125,7 +1142,7 @@ export interface components {
             /** Canales */
             canales: components["schemas"]["CanalOut"][];
             /** Staff */
-            staff: components["schemas"]["DestinatarioOut"][];
+            staff: components["schemas"]["dashboard_backend__respuestas_avisos__DestinatarioOut"][];
         };
         /** BloqueoIn */
         BloqueoIn: {
@@ -1378,6 +1395,29 @@ export interface components {
             /** Sin Cliente Identificable */
             sin_cliente_identificable: boolean;
         };
+        /** ClienteParaRecuperarOut */
+        ClienteParaRecuperarOut: {
+            /** Customer Name */
+            customer_name: string;
+            /** Dias Desde Ultima */
+            dias_desde_ultima: number;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /** Enviado */
+            enviado: boolean;
+            /** Enviado At */
+            enviado_at: string | null;
+            /** Intervalo Dias */
+            intervalo_dias: number;
+            /**
+             * Ultima Visita
+             * Format: date
+             */
+            ultima_visita: string;
+        };
         /** ConfirmarCambioEmailIn */
         ConfirmarCambioEmailIn: {
             /** Token */
@@ -1430,29 +1470,6 @@ export interface components {
             habia_conexion: boolean;
             /** Profesional Id */
             profesional_id: string;
-        };
-        /** DestinatarioOut */
-        DestinatarioOut: {
-            /** Canal Email */
-            canal_email: boolean;
-            /** Canal Whatsapp */
-            canal_whatsapp: boolean;
-            /** Email */
-            email: string | null;
-            /** Es Default */
-            es_default: boolean;
-            /** Es Yo */
-            es_yo: boolean | null;
-            /** Id */
-            id: string;
-            /** Is Owner */
-            is_owner: boolean;
-            /** Nombre */
-            nombre: string | null;
-            /** Recibe Avisos */
-            recibe_avisos: boolean;
-            /** Recibe Por Email */
-            recibe_por_email: boolean;
         };
         /** DetalleErrorOut */
         DetalleErrorOut: {
@@ -1547,6 +1564,55 @@ export interface components {
             contrasena_cambiada: boolean;
             /** Otras Sesiones Cerradas */
             otras_sesiones_cerradas: boolean;
+        };
+        /** HoyOut */
+        HoyOut: {
+            /**
+             * Ahora
+             * Format: date-time
+             */
+            ahora: string;
+            /** Apertura */
+            apertura: string | null;
+            /** Cerrado */
+            cerrado: boolean;
+            /** Cierre */
+            cierre: string | null;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            hueco: components["schemas"]["HuecoDeHoyOut"] | null;
+            /** Onda */
+            onda: components["schemas"]["MediaHoraOut"][];
+            /** Tareas */
+            tareas: (components["schemas"]["TareaAprobarOut"] | components["schemas"]["TareaHuecoOut"] | components["schemas"]["TareaConfirmarOut"] | components["schemas"]["TareaRecuperarOut"])[];
+            titular: components["schemas"]["TitularOut"];
+            /** Zona Horaria */
+            zona_horaria: string;
+        };
+        /** HuecoDeHoyOut */
+        HuecoDeHoyOut: {
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /** Personas En Espera */
+            personas_en_espera: number;
+            /**
+             * Professional Id
+             * Format: uuid
+             */
+            professional_id: string;
+            /** Professional Name */
+            professional_name: string;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
         };
         /** IntervaloOut */
         IntervaloOut: {
@@ -1643,6 +1709,27 @@ export interface components {
              * @constant
              */
             siguiente_paso: "listo";
+        };
+        /** MediaHoraOut */
+        MediaHoraOut: {
+            /** Activos */
+            activos: number;
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /** Hueco */
+            hueco: boolean;
+            /** Nivel */
+            nivel: ("alta" | "baja") | null;
+            /** Ocupados */
+            ocupados: number;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
         };
         /** MoverTurno */
         MoverTurno: {
@@ -2096,6 +2183,77 @@ export interface components {
             /** Permission Keys */
             permission_keys: string[];
         };
+        /** TareaAprobarOut */
+        TareaAprobarOut: {
+            /** Cambios */
+            cambios: number;
+            /** Cantidad */
+            cantidad: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "aprobar";
+            /** Turnos Nuevos */
+            turnos_nuevos: number;
+            /**
+             * Vence At
+             * Format: date-time
+             */
+            vence_at: string;
+        };
+        /** TareaConfirmarOut */
+        TareaConfirmarOut: {
+            /** Cantidad */
+            cantidad: number;
+            /** Destinatarios */
+            destinatarios: components["schemas"]["TurnoSinConfirmarOut"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "confirmar";
+        };
+        /** TareaHuecoOut */
+        TareaHuecoOut: {
+            /** Cantidad */
+            cantidad: number;
+            /** Destinatarios */
+            destinatarios: components["schemas"]["dashboard_backend__respuestas_hoy__DestinatarioOut"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "hueco";
+        };
+        /** TareaRecuperarOut */
+        TareaRecuperarOut: {
+            /** Cantidad */
+            cantidad: number;
+            /** Destinatarios */
+            destinatarios: components["schemas"]["ClienteParaRecuperarOut"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "recuperar";
+        };
+        /** TitularOut */
+        TitularOut: {
+            /** Hora */
+            hora: string | null;
+            /** Linea1 */
+            linea1: string;
+            /** Linea2 */
+            linea2: string;
+            /**
+             * Situacion
+             * @enum {string}
+             */
+            situacion: "sin_turnos" | "todo_lleno" | "todo_flojo" | "tranqui_a_full" | "a_full_a_tranqui" | "parejo";
+            /** Turnos */
+            turnos: number;
+        };
         /** TurnoCambiadoOut */
         TurnoCambiadoOut: {
             /** Aviso */
@@ -2307,6 +2465,34 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** TurnoSinConfirmarOut */
+        TurnoSinConfirmarOut: {
+            /**
+             * Booking Id
+             * Format: uuid
+             */
+            booking_id: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /** Enviado */
+            enviado: boolean;
+            /** Enviado At */
+            enviado_at: string | null;
+            /** Professional Name */
+            professional_name: string;
+            /** Service Name */
+            service_name: string;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+        };
         /** UnionClientes */
         UnionClientes: {
             /**
@@ -2345,6 +2531,43 @@ export interface components {
              * Format: uuid
              */
             factor_id: string;
+        };
+        /** DestinatarioOut */
+        dashboard_backend__respuestas_avisos__DestinatarioOut: {
+            /** Canal Email */
+            canal_email: boolean;
+            /** Canal Whatsapp */
+            canal_whatsapp: boolean;
+            /** Email */
+            email: string | null;
+            /** Es Default */
+            es_default: boolean;
+            /** Es Yo */
+            es_yo: boolean | null;
+            /** Id */
+            id: string;
+            /** Is Owner */
+            is_owner: boolean;
+            /** Nombre */
+            nombre: string | null;
+            /** Recibe Avisos */
+            recibe_avisos: boolean;
+            /** Recibe Por Email */
+            recibe_por_email: boolean;
+        };
+        /** DestinatarioOut */
+        dashboard_backend__respuestas_hoy__DestinatarioOut: {
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /** Enviado */
+            enviado: boolean;
+            /** Enviado At */
+            enviado_at: string | null;
         };
     };
     responses: never;
@@ -3255,6 +3478,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SaludOut"];
+                };
+            };
+        };
+    };
+    ver_hoy_hoy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoyOut"];
                 };
             };
         };

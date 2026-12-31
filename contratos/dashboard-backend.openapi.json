@@ -303,7 +303,7 @@
           },
           "staff": {
             "items": {
-              "$ref": "#/components/schemas/DestinatarioOut"
+              "$ref": "#/components/schemas/dashboard_backend__respuestas_avisos__DestinatarioOut"
             },
             "title": "Staff",
             "type": "array"
@@ -1176,6 +1176,59 @@
         "title": "ClienteOut",
         "type": "object"
       },
+      "ClienteParaRecuperarOut": {
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "dias_desde_ultima": {
+            "title": "Dias Desde Ultima",
+            "type": "integer"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "enviado": {
+            "title": "Enviado",
+            "type": "boolean"
+          },
+          "enviado_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enviado At"
+          },
+          "intervalo_dias": {
+            "title": "Intervalo Dias",
+            "type": "integer"
+          },
+          "ultima_visita": {
+            "format": "date",
+            "title": "Ultima Visita",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end_customer_id",
+          "customer_name",
+          "enviado",
+          "enviado_at",
+          "ultima_visita",
+          "dias_desde_ultima",
+          "intervalo_dias"
+        ],
+        "title": "ClienteParaRecuperarOut",
+        "type": "object"
+      },
       "ConfirmarCambioEmailIn": {
         "properties": {
           "token": {
@@ -1295,85 +1348,6 @@
           "habia_conexion"
         ],
         "title": "DesconexionOut",
-        "type": "object"
-      },
-      "DestinatarioOut": {
-        "properties": {
-          "canal_email": {
-            "title": "Canal Email",
-            "type": "boolean"
-          },
-          "canal_whatsapp": {
-            "title": "Canal Whatsapp",
-            "type": "boolean"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "es_default": {
-            "title": "Es Default",
-            "type": "boolean"
-          },
-          "es_yo": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Es Yo"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "is_owner": {
-            "title": "Is Owner",
-            "type": "boolean"
-          },
-          "nombre": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nombre"
-          },
-          "recibe_avisos": {
-            "title": "Recibe Avisos",
-            "type": "boolean"
-          },
-          "recibe_por_email": {
-            "title": "Recibe Por Email",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "nombre",
-          "email",
-          "is_owner",
-          "es_yo",
-          "es_default",
-          "recibe_avisos",
-          "canal_email",
-          "canal_whatsapp",
-          "recibe_por_email"
-        ],
-        "title": "DestinatarioOut",
         "type": "object"
       },
       "DetalleErrorOut": {
@@ -1657,6 +1631,151 @@
         "title": "FijarContrasenaOut",
         "type": "object"
       },
+      "HoyOut": {
+        "properties": {
+          "ahora": {
+            "format": "date-time",
+            "title": "Ahora",
+            "type": "string"
+          },
+          "apertura": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apertura"
+          },
+          "cerrado": {
+            "title": "Cerrado",
+            "type": "boolean"
+          },
+          "cierre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cierre"
+          },
+          "dia": {
+            "format": "date",
+            "title": "Dia",
+            "type": "string"
+          },
+          "hueco": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HuecoDeHoyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onda": {
+            "items": {
+              "$ref": "#/components/schemas/MediaHoraOut"
+            },
+            "title": "Onda",
+            "type": "array"
+          },
+          "tareas": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "aprobar": "#/components/schemas/TareaAprobarOut",
+                  "confirmar": "#/components/schemas/TareaConfirmarOut",
+                  "hueco": "#/components/schemas/TareaHuecoOut",
+                  "recuperar": "#/components/schemas/TareaRecuperarOut"
+                },
+                "propertyName": "tipo"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TareaAprobarOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TareaHuecoOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TareaConfirmarOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TareaRecuperarOut"
+                }
+              ]
+            },
+            "title": "Tareas",
+            "type": "array"
+          },
+          "titular": {
+            "$ref": "#/components/schemas/TitularOut"
+          },
+          "zona_horaria": {
+            "title": "Zona Horaria",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dia",
+          "ahora",
+          "zona_horaria",
+          "cerrado",
+          "apertura",
+          "cierre",
+          "titular",
+          "onda",
+          "hueco",
+          "tareas"
+        ],
+        "title": "HoyOut",
+        "type": "object"
+      },
+      "HuecoDeHoyOut": {
+        "properties": {
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "personas_en_espera": {
+            "title": "Personas En Espera",
+            "type": "integer"
+          },
+          "professional_id": {
+            "format": "uuid",
+            "title": "Professional Id",
+            "type": "string"
+          },
+          "professional_name": {
+            "title": "Professional Name",
+            "type": "string"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "professional_id",
+          "professional_name",
+          "start_at",
+          "end_at",
+          "personas_en_espera"
+        ],
+        "title": "HuecoDeHoyOut",
+        "type": "object"
+      },
       "IntervaloOut": {
         "properties": {
           "end_at": {
@@ -1918,6 +2037,57 @@
           "expira_en"
         ],
         "title": "MFAVerificadaOut",
+        "type": "object"
+      },
+      "MediaHoraOut": {
+        "properties": {
+          "activos": {
+            "title": "Activos",
+            "type": "integer"
+          },
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "hueco": {
+            "title": "Hueco",
+            "type": "boolean"
+          },
+          "nivel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "alta",
+                  "baja"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nivel"
+          },
+          "ocupados": {
+            "title": "Ocupados",
+            "type": "integer"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_at",
+          "end_at",
+          "ocupados",
+          "activos",
+          "nivel",
+          "hueco"
+        ],
+        "title": "MediaHoraOut",
         "type": "object"
       },
       "MoverTurno": {
@@ -3228,6 +3398,171 @@
         "title": "StaffItemOut",
         "type": "object"
       },
+      "TareaAprobarOut": {
+        "properties": {
+          "cambios": {
+            "title": "Cambios",
+            "type": "integer"
+          },
+          "cantidad": {
+            "title": "Cantidad",
+            "type": "integer"
+          },
+          "tipo": {
+            "const": "aprobar",
+            "title": "Tipo",
+            "type": "string"
+          },
+          "turnos_nuevos": {
+            "title": "Turnos Nuevos",
+            "type": "integer"
+          },
+          "vence_at": {
+            "format": "date-time",
+            "title": "Vence At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo",
+          "cantidad",
+          "turnos_nuevos",
+          "cambios",
+          "vence_at"
+        ],
+        "title": "TareaAprobarOut",
+        "type": "object"
+      },
+      "TareaConfirmarOut": {
+        "properties": {
+          "cantidad": {
+            "title": "Cantidad",
+            "type": "integer"
+          },
+          "destinatarios": {
+            "items": {
+              "$ref": "#/components/schemas/TurnoSinConfirmarOut"
+            },
+            "title": "Destinatarios",
+            "type": "array"
+          },
+          "tipo": {
+            "const": "confirmar",
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo",
+          "cantidad",
+          "destinatarios"
+        ],
+        "title": "TareaConfirmarOut",
+        "type": "object"
+      },
+      "TareaHuecoOut": {
+        "properties": {
+          "cantidad": {
+            "title": "Cantidad",
+            "type": "integer"
+          },
+          "destinatarios": {
+            "items": {
+              "$ref": "#/components/schemas/dashboard_backend__respuestas_hoy__DestinatarioOut"
+            },
+            "title": "Destinatarios",
+            "type": "array"
+          },
+          "tipo": {
+            "const": "hueco",
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo",
+          "cantidad",
+          "destinatarios"
+        ],
+        "title": "TareaHuecoOut",
+        "type": "object"
+      },
+      "TareaRecuperarOut": {
+        "properties": {
+          "cantidad": {
+            "title": "Cantidad",
+            "type": "integer"
+          },
+          "destinatarios": {
+            "items": {
+              "$ref": "#/components/schemas/ClienteParaRecuperarOut"
+            },
+            "title": "Destinatarios",
+            "type": "array"
+          },
+          "tipo": {
+            "const": "recuperar",
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo",
+          "cantidad",
+          "destinatarios"
+        ],
+        "title": "TareaRecuperarOut",
+        "type": "object"
+      },
+      "TitularOut": {
+        "properties": {
+          "hora": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hora"
+          },
+          "linea1": {
+            "title": "Linea1",
+            "type": "string"
+          },
+          "linea2": {
+            "title": "Linea2",
+            "type": "string"
+          },
+          "situacion": {
+            "enum": [
+              "sin_turnos",
+              "todo_lleno",
+              "todo_flojo",
+              "tranqui_a_full",
+              "a_full_a_tranqui",
+              "parejo"
+            ],
+            "title": "Situacion",
+            "type": "string"
+          },
+          "turnos": {
+            "title": "Turnos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "situacion",
+          "linea1",
+          "linea2",
+          "hora",
+          "turnos"
+        ],
+        "title": "TitularOut",
+        "type": "object"
+      },
       "TurnoCambiadoOut": {
         "properties": {
           "aviso": {
@@ -3800,6 +4135,65 @@
         "title": "TurnoListadoOut",
         "type": "object"
       },
+      "TurnoSinConfirmarOut": {
+        "properties": {
+          "booking_id": {
+            "format": "uuid",
+            "title": "Booking Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "enviado": {
+            "title": "Enviado",
+            "type": "boolean"
+          },
+          "enviado_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enviado At"
+          },
+          "professional_name": {
+            "title": "Professional Name",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end_customer_id",
+          "customer_name",
+          "enviado",
+          "enviado_at",
+          "booking_id",
+          "service_name",
+          "professional_name",
+          "start_at"
+        ],
+        "title": "TurnoSinConfirmarOut",
+        "type": "object"
+      },
       "UnionClientes": {
         "properties": {
           "absorber_id": {
@@ -3887,6 +4281,122 @@
           "codigo"
         ],
         "title": "VerificarMFAIn",
+        "type": "object"
+      },
+      "dashboard_backend__respuestas_avisos__DestinatarioOut": {
+        "properties": {
+          "canal_email": {
+            "title": "Canal Email",
+            "type": "boolean"
+          },
+          "canal_whatsapp": {
+            "title": "Canal Whatsapp",
+            "type": "boolean"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "es_default": {
+            "title": "Es Default",
+            "type": "boolean"
+          },
+          "es_yo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Es Yo"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "nombre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nombre"
+          },
+          "recibe_avisos": {
+            "title": "Recibe Avisos",
+            "type": "boolean"
+          },
+          "recibe_por_email": {
+            "title": "Recibe Por Email",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "email",
+          "is_owner",
+          "es_yo",
+          "es_default",
+          "recibe_avisos",
+          "canal_email",
+          "canal_whatsapp",
+          "recibe_por_email"
+        ],
+        "title": "DestinatarioOut",
+        "type": "object"
+      },
+      "dashboard_backend__respuestas_hoy__DestinatarioOut": {
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "enviado": {
+            "title": "Enviado",
+            "type": "boolean"
+          },
+          "enviado_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enviado At"
+          }
+        },
+        "required": [
+          "end_customer_id",
+          "customer_name",
+          "enviado",
+          "enviado_at"
+        ],
+        "title": "DestinatarioOut",
         "type": "object"
       }
     }
@@ -5154,6 +5664,27 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/hoy": {
+      "get": {
+        "operationId": "ver_hoy_hoy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ver Hoy",
+        "tags": [
+          "hoy"
+        ]
       }
     },
     "/lista-espera": {
