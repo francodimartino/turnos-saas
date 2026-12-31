@@ -17,7 +17,7 @@ import { normalizarNombre, validarDatos, type CampoDelFormulario, type ErroresDe
 import { FormularioDeDatos } from "../FormularioDeDatos";
 import { textoDelPedido } from "../mensajes";
 import { Hoja } from "../talon/Hoja";
-import { normalizarTelefono } from "../telefono";
+import { normalizarTelefono } from "../../../../compartido/telefono";
 import { useDuenoDeLoEscrito, type LoEscrito } from "../useLoEscrito";
 import { sesionConLoEscrito, useSesionDelNegocio } from "../useSesionDelNegocio";
 import { useUnoALaVez } from "../useUnoALaVez";

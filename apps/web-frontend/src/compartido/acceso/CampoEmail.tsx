@@ -30,7 +30,7 @@ export function CampoEmail({ valor, onCambio, error, ayuda = "Te mandamos ahí u
         aria-invalid={error !== undefined ? true : undefined}
         aria-describedby={error !== undefined ? ID_ERROR : undefined}
       />
-      <p className="campo-ayuda">{ayuda}</p>
+      {ayuda !== "" && <p className="campo-ayuda">{ayuda}</p>}
       {error !== undefined && (
         <p id={ID_ERROR} className="campo-error" role="alert">
           {error}
