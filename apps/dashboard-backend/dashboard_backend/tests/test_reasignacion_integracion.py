@@ -260,3 +260,24 @@ async def test_repetir_con_la_misma_clave_no_mueve_ni_avisa_dos_veces(
     assert segunda.json() == primera.json() and len(primera.json()["pasados"]) == 1
     assert len(calendario.llamadas) == 1
     assert await _avisos(db_superuser, negocio) == 1
+
+
+async def test_cancelar_mientras_se_pasa_el_turno_cancela_en_vez_de_decir_que_no_existe(
+    conectar_como,
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    turno = await _turno(db_superuser, negocio, INICIO)
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(await conectar_como("dashboard_service")))
+    traspaso = db_superuser.transaction()
+    await traspaso.start()
+    await db_superuser.execute("update public.bookings set professional_id = $2 where id = $1", turno, negocio["pedro"])
+    pedido = asyncio.ensure_future(http(app).post(f"/turnos/{turno}/cancelar", headers=_h(escenario, "owner")))
+    await asyncio.sleep(1)  # el pedido queda esperando el candado del turno
+    await traspaso.commit()
+
+    r = await pedido
+
+    assert r.status_code == 200, r.text
+    assert await db_superuser.fetchval("select status from public.bookings where id = $1", turno) == "cancelled"

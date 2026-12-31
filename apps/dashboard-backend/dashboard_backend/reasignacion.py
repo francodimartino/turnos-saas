@@ -142,10 +142,7 @@ async def pasar(
     no_pasados: list[dict[str, Any]] = []
     ahora = datetime.now(timezone.utc)  # noqa: UP017
     for turno_id, destino in sorted(asignaciones):  # mismo orden siempre: dos pedidos a la vez no se traban
-        fila = await conn.fetchrow(t.SQL_TURNO, tenant, turno_id)  # bloquea el turno hasta el COMMIT
-        if fila is None:
-            # otro pedido lo cambió de persona mientras se esperaba el candado: el join ya no calzaba; se relee
-            fila = await conn.fetchrow(t.SQL_TURNO, tenant, turno_id)
+        fila = await t.leer_bloqueado(conn, tenant, turno_id)  # bloquea el turno hasta el COMMIT
         motivo = None
         if fila is None:
             motivo = "turno_no_encontrado"

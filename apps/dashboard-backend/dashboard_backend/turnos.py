@@ -79,6 +79,16 @@ where b.tenant_id = $1 and b.id = $2 and ec.deleted_at is null
 for share of ec
 """
 
+
+async def leer_bloqueado(conn: Any, tenant_id: Any, turno_id: Any) -> Any:
+    """El turno de `SQL_TURNO`, bloqueado hasta el COMMIT, o `None` si no existe en el negocio.
+
+    Si otro pedido lo pasó a otra persona mientras se esperaba el candado, Postgres reevalúa el turno nuevo contra el
+    profesional viejo del join y no devuelve ninguna fila: una segunda lectura ya ve el estado vigente."""
+    fila = await conn.fetchrow(SQL_TURNO, tenant_id, turno_id)
+    return fila if fila is not None else await conn.fetchrow(SQL_TURNO, tenant_id, turno_id)
+
+
 __all__ = ["SQL_BLOQUEAR_PROFESIONAL"]  # re-export: la misma sentencia de lock que usa el dominio al crear y mover
 
 # El id solo se guarda si el turno sigue con el que se leyó ($4: nulo si no tenía): el enviador puede haber guardado el

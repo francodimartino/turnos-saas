@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from dashboard_backend import gestion_turnos as g
 from dashboard_backend import reasignacion as r
 from dashboard_backend import rutas_reasignacion as rutas
 from dashboard_backend import turnos as t
@@ -212,3 +213,47 @@ def test_solo_retira_del_calendario_anterior_si_el_turno_todavia_tiene_evento(mo
     assert retirados == retiros
     assert creados == [(DESTINO, True)]
     assert hechos[0]["calendario"] == {"estado": "creado"}
+
+
+class ConnQueCambiaBajoElCandado:
+    """La primera lectura con candado no devuelve nada (otro pedido cambió a la persona mientras se esperaba, y el
+    join ya no calza); la siguiente ve el turno como quedó."""
+
+    def __init__(self, fila_vigente):
+        self.lecturas = [None, fila_vigente]
+
+    async def fetchrow(self, sql, tenant, ident):
+        if sql == r.SQL_PROFESIONAL:
+            return {"id": ident}
+        assert sql == t.SQL_TURNO
+        return self.lecturas.pop(0)
+
+    async def fetchval(self, sql, *args):
+        return 0
+
+
+def test_si_cambio_de_persona_mientras_se_esperaba_el_candado_ya_no_es_suyo(dobles):
+    movido = fila(1, professional_id=OTRO)
+
+    pasados, no_pasados, _ = asyncio.run(
+        r.pasar(ConnQueCambiaBajoElCandado(movido), Sesion(), ANTERIOR, [(movido["id"], DESTINO)])
+    )
+
+    assert pasados == [] and dobles["pasados"] == []
+    assert no_pasados == [{"turno_id": movido["id"], "motivo": "ya_no_es_suyo"}]
+
+
+def test_cancelar_o_mover_a_la_vez_que_un_traspaso_lee_el_turno_vigente(monkeypatch):
+    """Cancelar, mover, aprobar, rechazar y completar leen por acá: el turno existe, no es un 404."""
+
+    async def con_permiso(*args):
+        return None
+
+    monkeypatch.setattr(g, "verificar_permiso", con_permiso)
+    movido = fila(1, professional_id=OTRO)
+
+    leido = asyncio.run(
+        g.autorizar_y_cargar(ConnQueCambiaBajoElCandado(movido), Sesion(), movido["id"], profesional_vinculado=False)
+    )
+
+    assert leido == movido
