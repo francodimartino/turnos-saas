@@ -101,7 +101,7 @@ class _Conn(TransaccionPorExecute):
             self._pendiente.append(lambda: self.base.filas.__setitem__(auth_id, fila))
             self._pendiente.append(lambda: self.base.tenant_users.__setitem__(auth_id, nuevo))
             return {"id": nuevo}
-        if "from public.tenant_users" in sql and "aceptada_at is not null" in sql:
+        if "from public.tenant_users" in sql and "aceptada_at is not null as aceptada" in sql:
             auth_id = args[1]
             existente = self.base.tenant_users.get(auth_id)
             if existente is None:
@@ -407,7 +407,7 @@ async def test_si_el_alta_choca_y_la_fila_ya_no_esta_el_error_es_reintentable():
 
     class _ConnCarrera(_Conn):
         async def fetchrow(self, sql, *args):
-            if "insert into public.tenant_users" in sql or "aceptada_at is not null" in sql:
+            if "insert into public.tenant_users" in sql or "aceptada_at is not null as aceptada" in sql:
                 self.base.sql.append(sql)
                 return None
             return await super().fetchrow(sql, *args)
