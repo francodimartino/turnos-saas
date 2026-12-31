@@ -8,6 +8,7 @@ import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 
@@ -315,3 +316,43 @@ async def test_un_negocio_no_ve_ni_modifica_la_configuracion_de_otro(dashboard, 
     assert len(await _auditoria(db_superuser, escenario["b"])) == 1
     vista_a = await http(app).get("/local/avisos", headers=_h(escenario, "owner", escribe=False))
     assert str(ajeno) not in vista_a.text
+
+
+def _ajuste_de_la_migracion() -> str:
+    """El `delete` de la migración 005630, leído del archivo: se prueba la sentencia que corre, no una copia."""
+    raiz = Path(__file__).resolve().parents[4]
+    sql = (raiz / "supabase/migrations/20260103005630_avisos_negocio_exigen_ver_turnos.sql").read_text("utf-8")
+    desde = sql.index("delete from public.avisos_negocio_config c")
+    return sql[desde : sql.index(";", desde) + 1]
+
+
+async def test_la_migracion_devuelve_al_default_solo_al_negocio_que_quedaba_sin_destinatarios(escenario, db_superuser):
+    a, b, filas = escenario["a"], escenario["b"], escenario["fila"]
+    # Como podía quedar con la regla anterior: en A recibía solo quien aprueba sin ver turnos; en B, alguien que cumple.
+    await _borrar(
+        db_superuser,
+        "delete from public.tenant_user_permissions where tenant_user_id = $1 and permission_key = 'view_bookings'",
+        filas["aprobador"],
+    )
+    await db_superuser.execute(
+        "insert into public.tenant_user_permissions (tenant_user_id, permission_key) values ($1, 'approve_bookings')",
+        filas["b_staff"],
+    )
+    for tenant, owner in ((a, filas["owner"]), (b, filas["b_owner"])):
+        await _borrar(
+            db_superuser,
+            "insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) "
+            "values ($1, $2, false, false)",
+            tenant,
+            owner,
+        )
+    contar = "select public.avisos_negocio_destinatarios_email($1)"
+    assert (await db_superuser.fetchval(contar, a), await db_superuser.fetchval(contar, b)) == (0, 1)
+
+    await db_superuser.execute(_ajuste_de_la_migracion())
+
+    quedan = await db_superuser.fetch(
+        "select tenant_user_id from public.avisos_negocio_config where tenant_id = any($1::uuid[])", [a, b]
+    )
+    assert [f["tenant_user_id"] for f in quedan] == [filas["b_owner"]]
+    assert (await db_superuser.fetchval(contar, a), await db_superuser.fetchval(contar, b)) == (1, 1)

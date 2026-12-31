@@ -24,12 +24,35 @@ export function InvitacionANegocio() {
   const [error, setError] = useState<string | null>(null);
   const [noDisponible, setNoDisponible] = useState(!esIdDeInvitacion(invitacionId));
   const [enviando, setEnviando] = useState(false);
-  /** Negocio del que la cuenta ya era parte: se dice y se entra recién cuando lo pide. */
-  const [yaEraParte, setYaEraParte] = useState<string | null>(null);
+  /**
+   * Negocio del que la cuenta ya era parte: se dice y se entra recién cuando lo pide. Va con la sesión en la que se
+   * aceptó: si cambia la persona, vence o se cierra, se descarta.
+   */
+  const [yaEraParte, setYaEraParte] = useState<{ negocio: string; sesion: number } | null>(null);
   const irAlPanel = useRef<HTMLButtonElement>(null);
+  const botonAceptar = useRef<HTMLButtonElement>(null);
+  const descartado = useRef(false);
   useEffect(() => {
     if (yaEraParte !== null) irAlPanel.current?.focus();
   }, [yaEraParte]);
+  const descartar = useCallback(() => {
+    descartado.current = true;
+    setYaEraParte(null);
+    setError(null);
+    setEnviando(false);
+  }, []);
+  // Sin dependencias: la sesión cambia fuera de React y lo que se ve es el redibujo que provoca.
+  useEffect(() => {
+    if (yaEraParte !== null) {
+      if (yaEraParte.sesion !== contarSesiones()) descartar();
+      return;
+    }
+    // El botón que tenía el foco ya no está: pasa al de aceptar apenas se puede usar.
+    const boton = botonAceptar.current;
+    if (!descartado.current || !boton || boton.disabled) return;
+    descartado.current = false;
+    if (document.activeElement === document.body) boton.focus();
+  });
   const retomada = useRef(false);
   /**
    * Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. Va con la sesión
@@ -74,7 +97,7 @@ export function InvitacionANegocio() {
         return;
       }
       if (yaEra) {
-        setYaEraParte(tenant_id);
+        setYaEraParte({ negocio: tenant_id, sesion });
         setEnviando(false);
         return;
       }
@@ -116,11 +139,13 @@ export function InvitacionANegocio() {
     }
   }, [entrar, invitacionId, irAIngresar, navegar, negocios, estado.estado, preguntar]);
 
-  async function verElPanel(tenantId: string) {
+  async function verElPanel({ negocio, sesion }: { negocio: string; sesion: number }) {
+    // Puede haber cambiado sin que la pantalla se redibujara.
+    if (contarSesiones() !== sesion) return descartar();
     setError(null);
     setEnviando(true);
     try {
-      const resultado = await entrar(tenantId, () => navegar("/", { replace: true }));
+      const resultado = await entrar(negocio, () => navegar("/", { replace: true }));
       if (resultado !== "ok") navegar(resultado);
     } catch (e) {
       if (!abierta.current) return;
@@ -176,7 +201,11 @@ export function InvitacionANegocio() {
           <p>Te invitaron a sumarte al equipo de un negocio con tu cuenta.</p>
           {estado.estado === "anonima" && <p>Si hace falta, primero te vamos a pedir tu email y tu contraseña.</p>}
           {error && <p role="alert">{error}</p>}
-          <Boton disabled={enviando || estado.estado === "cargando"} onClick={() => void aceptar()}>
+          <Boton
+            ref={botonAceptar}
+            disabled={enviando || estado.estado === "cargando"}
+            onClick={() => void aceptar()}
+          >
             {enviando ? "Aceptando…" : "Aceptar invitación"}
           </Boton>
           {conSesion && (

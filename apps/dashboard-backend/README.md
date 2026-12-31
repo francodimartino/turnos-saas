@@ -240,9 +240,9 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 - Una pertenencia sin aceptar no tiene efectos: no puede ser owner, no cuenta como último owner ni como destinataria de
   avisos, y no los recibe.
 - Último owner activo: lo protege el trigger de la base; el rechazo sale como 409 `ultimo_owner` con mensaje claro.
-- Destinatarios de avisos: el local no puede quedar sin nadie que reciba los avisos por email (el owner y quienes
-  aprueban turnos reciben por defecto, salvo que la configuración diga otra cosa). Si `PUT /staff/{id}/permisos` (quitar
-  `approve_bookings`), `PUT /staff/{id}/owner` (quitar `is_owner`) o `POST /staff/{id}/desactivar` dejaría al local sin
+- Destinatarios de avisos: el local no puede quedar sin nadie que reciba los avisos por email (reciben el owner y quienes
+  ven y gestionan turnos, `view_bookings` y `approve_bookings`, salvo que su configuración los apague). Si
+  `PUT /staff/{id}/permisos` (quitar `view_bookings` o `approve_bookings`), `PUT /staff/{id}/owner` (quitar `is_owner`) o `POST /staff/{id}/desactivar` dejaría al local sin
   ningún destinatario, la base lo rechaza y la respuesta es 409 `sin_destinatario_de_avisos` con un mensaje que pide elegir
   a otra persona para recibirlos; no se escribe nada ni se audita.
 - Invitaciones: `crear_app(cliente_admin=...)`. `main.py` crea el cliente una vez al arrancar con
@@ -256,11 +256,12 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 
 | Método y ruta | Exige | Resultado |
 |---|---|---|
-| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas que aceptaron su invitación, con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp` y `recibe_por_email` (`recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
+| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas que aceptaron su invitación, con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp`, `puede_recibir` (owner, o con `view_bookings` y `approve_bookings`) y `recibe_por_email` (`puede_recibir`, `recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
 | `PUT /local/avisos` `{cambios: [...]}` | `manage_staff` | Aplica los cambios y devuelve lo mismo que el `GET`. Cada cambio es `{staff_id, por_defecto: true}` (la persona vuelve al default: se borra su fila) o `{staff_id, recibe_avisos, canal_email}` (se crea o actualiza su fila). De 1 a 100 cambios por pedido. |
 
-- Default por rol (sin fila): reciben, por email, el owner y quienes tienen el permiso `approve_bookings`. Una fila reemplaza
-  al default de esa persona; borrarla lo devuelve.
+- Los avisos llevan datos del turno: solo puede recibirlos el owner o quien tiene `view_bookings` y `approve_bookings`
+  (ver y gestionar turnos). Sin fila, todos ellos los reciben por email. Una fila solo puede apagarlos, no sumar a quien no
+  cumple; borrarla devuelve el default.
 - `canal_whatsapp` solo admite falso (todavía no hay envío por WhatsApp): activarlo es 422 `canal_no_disponible`.
 - Errores 4xx con código propio (nunca 500): 422 `cambio_invalido` (mezcla `por_defecto` con preferencias, o falta una de las
   dos), `staff_repetido`, `staff_inexistente` (persona inexistente o de otro negocio, sin distinguirlas), `canal_no_disponible`;

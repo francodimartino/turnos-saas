@@ -627,4 +627,83 @@ describe("aceptar la invitación de un equipo del que ya se es parte", () => {
     await waitFor(() => expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(1));
     await waitFor(() => expect(screen.queryByText("Ya sos parte de este equipo.")).not.toBeInTheDocument());
   });
+
+  const ENTRAR = `POST /auth/negocios/${NEGOCIO.id}/entrar`;
+  const MENSAJE = "Ya sos parte de este equipo.";
+
+  async function conElMensaje(extra: Record<string, ManejadorFalso> = {}) {
+    const backend = miembro(extra);
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await screen.findByText(MENSAJE);
+    return { backend, usuario };
+  }
+
+  async function quedaDescartado() {
+    await waitFor(() => expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Ir al panel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toHaveFocus());
+  }
+
+  /** Un pedido cualquiera con el acceso vencido: ahí es donde la pestaña se entera. */
+  const pedirConElAccesoVencido = () =>
+    act(async () => {
+      await solicitar("/turnos").catch(() => undefined);
+    });
+
+  it.each([
+    ["ingresó otra persona", "u-2"],
+    ["la sesión venció", null],
+  ])("si %s, el mensaje se descarta", async (_caso, otra) => {
+    let cambio = false;
+    const sesion = (userId: string) => ({
+      cuerpo: { user_id: userId, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+    });
+    const { backend } = await conElMensaje({
+      "GET /auth/sesion": () => sesion(cambio && otra ? otra : "u-1"),
+      "POST /auth/refrescar": () => (cambio && !otra ? SIN_SESION : { cuerpo: { expira_en: 3600 } }),
+      "GET /turnos": () => SIN_SESION,
+    });
+    cambio = true;
+    await pedirConElAccesoVencido();
+    await quedaDescartado();
+    expect(backend.cuantas(ENTRAR)).toBe(0);
+  });
+
+  it("si la sesión se cerró, tocar «Ir al panel» no entra al negocio de la anterior", async () => {
+    const { backend, usuario } = await conElMensaje({ "POST /auth/logout": () => ({ status: 204 }) });
+    await act(() => cerrarSesion());
+    const ir = screen.queryByRole("button", { name: "Ir al panel" });
+    if (ir) await usuario.click(ir);
+    await quedaDescartado();
+    expect(backend.cuantas(ENTRAR)).toBe(0);
+  });
+
+  it("si no se puede entrar, lo dice, conserva el foco y se puede reintentar", async () => {
+    const { backend, usuario } = await conElMensaje({ [ENTRAR]: () => ({ status: 500 }) });
+    const ir = screen.getByRole("button", { name: "Ir al panel" });
+    await usuario.click(ir);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText(MENSAJE)).toBeInTheDocument();
+    expect(ir).toHaveFocus();
+    expect(ir).toHaveAttribute("aria-disabled", "false");
+    await usuario.click(ir);
+    await waitFor(() => expect(backend.cuantas(ENTRAR)).toBe(2));
+  });
+
+  it("si la sesión se cerró mientras se entraba, el fallo no queda para quien siga", async () => {
+    const lenta = retenida();
+    const { backend, usuario } = await conElMensaje({
+      [ENTRAR]: lenta.manejador,
+      "POST /auth/logout": () => ({ status: 204 }),
+    });
+    await usuario.click(screen.getByRole("button", { name: "Ir al panel" }));
+    await waitFor(() => expect(backend.cuantas(ENTRAR)).toBe(1));
+    const salida = cerrarSesion();
+    await lenta.responder({ status: 500 });
+    await act(() => salida);
+    await quedaDescartado();
+  });
 });
