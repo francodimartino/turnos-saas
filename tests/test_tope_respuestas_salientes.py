@@ -229,3 +229,18 @@ def test_jwks(red):
 
     with pytest.raises(RespuestaDemasiadoGrande):
         asyncio.run(probar())
+
+
+@pytest.mark.parametrize("sobran", [1, 8, 20])
+def test_una_respuesta_comprimida_y_cortada_es_un_error(red, sobran):
+    """Sin el final del gzip lo descomprimido puede estar incompleto: no se entrega como si fuera la respuesta."""
+    red["cuerpo"] = gzip.compress(b'{"ok": true, "datos": "0123456789"}')[:-sobran]
+    red["cabeceras"] = {"content-encoding": "gzip"}
+    with pytest.raises(httpx.DecodingError):
+        _pedir()
+
+
+def test_una_respuesta_sin_cuerpo_que_se_declara_comprimida_no_es_un_error(red):
+    red["cuerpo"] = b""
+    red["cabeceras"] = {"content-encoding": "gzip"}
+    assert _pedir().content == b""
