@@ -80,13 +80,14 @@ from turnos_config import (
     validar_url_supabase,
 )
 from turnos_email import ConfigEmail
+from turnos_http.tope_pedidos import LIMITE_SESION_DEFECTO
 from turnos_proteccion_login import ConfigIp, LimitesLogin
 from turnos_proteccion_login.limitador import LIMITE_EMAIL_DEFECTO, LIMITE_IP_DEFECTO, VENTANA_SEG_DEFECTO
 from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
 
-from dashboard_backend.tope_pedidos import LIMITE_NEGOCIO_DEFECTO, LIMITE_SESION_DEFECTO
+from dashboard_backend.tope_pedidos import LIMITE_NEGOCIO_DEFECTO
 
 # Duración de la sesión del panel (12 horas sin uso y 7 días desde el ingreso): la única definición; la cookie de
 # refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
