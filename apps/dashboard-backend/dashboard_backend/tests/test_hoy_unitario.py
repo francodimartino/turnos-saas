@@ -1,10 +1,11 @@
 """`GET /hoy`: titular, onda, hueco y tareas del día, sobre la conexión falsa."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from turnos_dominio.visitas import SQL_TURNOS_DE_CLIENTES
 
 from dashboard_backend import hoy as h
+from dashboard_backend import rutas_hoy
 from dashboard_backend.tests.soporte import http
 from dashboard_backend.tests.soporte_agenda import LUNES, armar, hora
 from dashboard_backend.tests.soporte_hoy import ConnHoy
@@ -414,24 +415,30 @@ async def test_las_consultas_no_crecen_con_el_volumen():
 # --- HTTP ---------------------------------------------------------------------------------------------------------
 
 
-async def test_el_endpoint_responde_en_la_zona_del_negocio_sin_telefonos():
+class _Reloj(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return AHORA.astimezone(tz)
+
+
+async def test_el_endpoint_responde_en_la_zona_del_negocio_sin_telefonos(monkeypatch):
+    monkeypatch.setattr(rutas_hoy, "datetime", _Reloj)
     conn = ConnHoy()
-    hoy = datetime.now(AHORA.tzinfo).date()
-    ana = conn.profesional("Ana", (0, 23), dia_semana=(hoy.weekday() + 1) % 7)
-    conn.turno(ana, hora(0, 0, hoy), hora(1, 0, hoy), recordatorios=1, ultimo_recordatorio=hora(0, 0, hoy))
-    conn.por_aprobar = {"turnos_nuevos": 1, "cambios": 0, "vence_at": hora(20, 0, date(2030, 3, 5)).astimezone(UTC)}
+    ana = conn.profesional("Ana", (9, 18))
+    conn.turno(ana, hora(16), hora(17), recordatorios=1, ultimo_recordatorio=hora(8).astimezone(UTC))
+    conn.por_aprobar = {"turnos_nuevos": 1, "cambios": 0, "vence_at": hora(20).astimezone(UTC)}
     app, headers = armar(conn, permisos=("view_bookings",))
 
     r = await http(app).get("/hoy", headers=headers)
 
     assert r.status_code == 200, r.text
     cuerpo = r.json()
-    assert cuerpo["dia"] == hoy.isoformat()
+    assert cuerpo["dia"] == "2030-03-04"
     assert cuerpo["zona_horaria"] == "America/Argentina/Buenos_Aires"
-    assert cuerpo["apertura"] == f"{hoy.isoformat()}T00:00:00-03:00"
+    assert cuerpo["apertura"] == "2030-03-04T09:00:00-03:00"
     assert [t["tipo"] for t in cuerpo["tareas"]] == ["aprobar", "confirmar"]
-    assert cuerpo["tareas"][0]["vence_at"] == "2030-03-05T20:00:00-03:00"
-    assert cuerpo["tareas"][1]["destinatarios"][0]["start_at"] == f"{hoy.isoformat()}T00:00:00-03:00"
+    assert cuerpo["tareas"][0]["vence_at"] == "2030-03-04T20:00:00-03:00"
+    assert cuerpo["tareas"][1]["destinatarios"][0]["start_at"] == "2030-03-04T16:00:00-03:00"
     assert "phone" not in r.text and "telefono" not in r.text
 
 
