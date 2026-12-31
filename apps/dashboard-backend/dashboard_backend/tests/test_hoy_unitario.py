@@ -282,6 +282,34 @@ async def test_sin_confirmar_son_los_de_hoy_con_recordatorio_y_sin_respuesta():
     }
 
 
+async def test_sin_confirmar_son_solo_los_que_todavia_no_empezaron():
+    conn = ConnHoy()
+    ana = conn.profesional("Ana", (9, 18))
+    conn.turno(ana, hora(9), hora(10), nombre="Pasado", recordatorios=1)
+    conn.turno(ana, hora(10, 30), hora(11, 30), nombre="En curso", recordatorios=1)
+    conn.turno(ana, hora(11), hora(12), nombre="Empieza ahora", recordatorios=1)
+    conn.turno(ana, hora(16), hora(17), nombre="Futuro", recordatorios=1)
+
+    tarea = _tarea(await _ver(conn, hora(11).astimezone(UTC)), "confirmar")
+
+    assert tarea["cantidad"] == 1
+    assert [d["customer_name"] for d in tarea["destinatarios"]] == ["Futuro"]
+
+
+async def test_sin_nadie_por_confirmar_no_hay_tarea_y_la_de_recuperar_ocupa_el_lugar():
+    conn = ConnHoy()
+    ana = conn.profesional("Ana", (9, 18))
+    conn.turno(ana, hora(9), hora(10), recordatorios=1)
+    conn.en_espera()
+    conn.por_aprobar = {"turnos_nuevos": 1, "cambios": 0, "vence_at": hora(20)}
+    _atrasada(conn, "Julia", cada=10, hace=40)
+
+    cuerpo = await _ver(conn, hora(11))
+
+    assert _tipos(cuerpo) == ["aprobar", "hueco", "recuperar"]
+    assert cuerpo["titular"]["turnos"] == 1
+
+
 def _atrasada(conn, nombre, cada, hace, **datos):
     """Tres visitas separadas `cada` días, la última hace `hace` días."""
     return conn.cliente(nombre, _hace(hace + 2 * cada), _hace(hace + cada), _hace(hace), **datos)

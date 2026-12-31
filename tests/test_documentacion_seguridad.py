@@ -608,12 +608,13 @@ def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_c
     panel = RAIZ / "apps/dashboard-backend/dashboard_backend"
     assert "contar_negocio(" in (panel / "dependencias.py").read_text(encoding="utf-8")
     modulo = (panel / "tope_pedidos.py").read_text(encoding="utf-8")
-    assert "LIMITE_SESION_DEFECTO = 300" in modulo and "LIMITE_NEGOCIO_DEFECTO = 300" in modulo
+    assert "LIMITE_SESION_DEFECTO = 300" in modulo and "LIMITE_NEGOCIO_DEFECTO = 900" in modulo
     assert "VENTANA_SEG = 60" in modulo and "LimitadorIntentos(" in modulo
     fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
     for texto in (
         "tope de pedidos por sesión y por negocio",
-        "300 por minuto",
+        "300 por minuto por sesión",
+        "900 por negocio",
         "demasiados_pedidos",
         "invitaciones de staff",
         "cambio de email",
