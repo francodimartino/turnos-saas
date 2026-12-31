@@ -11,7 +11,7 @@ legítimamente viejas (una de nacimiento, por ejemplo).
 from datetime import date, datetime, time
 from typing import Annotated, TypeVar
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, AwareDatetime
 
 PRIMER_DIA = date(2000, 1, 1)
 ULTIMO_DIA = date(2100, 12, 31)
@@ -38,5 +38,6 @@ def _exigir_sin_zona(valor: time) -> time:
 
 
 Instante = Annotated[datetime, AfterValidator(_exigir_en_rango)]
+InstanteConZona = Annotated[AwareDatetime, AfterValidator(_exigir_en_rango)]
 Dia = Annotated[date, AfterValidator(_exigir_en_rango)]
 HoraLocal = Annotated[time, AfterValidator(_exigir_sin_zona)]

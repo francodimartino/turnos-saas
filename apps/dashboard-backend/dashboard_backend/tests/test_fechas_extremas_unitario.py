@@ -1,7 +1,7 @@
 """Ninguna ruta del panel que recibe una fecha o una hora responde 500 ante un año o un desfase extremo.
 
 La conexión falsa hace con cada instante lo mismo que el controlador de la base (pasarlo a UTC): así un valor que allá
-no se puede codificar falla acá también. `POST /mensajes/borradores/hueco` tiene sus propios tests.
+no se puede codificar falla acá también.
 """
 
 import uuid
@@ -18,6 +18,10 @@ EXTREMOS = [
     "0001-01-01T00:00:00Z",
     "9999-12-31T23:59:59-12:00",
     "9999-12-31T23:59:59+14:00",
+    "0001-01-01T00:00:00+12:00",
+    "0001-01-01T00:00:00-12:00",
+    "9999-12-31T23:59:59+12:00",
+    "9999-12-31T23:59:59-14:00",
 ]
 DIAS_EXTREMOS = ["0001-01-01", "9999-12-31"]
 NORMAL = "2030-03-04T10:00:00-03:00"
@@ -81,6 +85,18 @@ RUTAS = [
         lambda v: "/packs",
         lambda v: {"end_customer_id": ID, "service_id": ID, "total_sessions": 2, "expires_at": v},
     ),
+    (
+        "hueco-inicio",
+        "POST",
+        lambda v: "/mensajes/borradores/hueco",
+        lambda v: {"professional_id": ID, "start_at": v, "end_at": NORMAL},
+    ),
+    (
+        "hueco-fin",
+        "POST",
+        lambda v: "/mensajes/borradores/hueco",
+        lambda v: {"professional_id": ID, "start_at": NORMAL, "end_at": v},
+    ),
 ]
 
 
@@ -124,8 +140,32 @@ async def test_una_hora_de_regla_con_zona_es_422(metodo, ruta, base, hora):
     assert r.json()["detail"]["codigo"] == "parametros_invalidos"
 
 
-@pytest.mark.parametrize("valor", ["2000-01-01T00:00:00+14:00", "2100-12-31T23:59:59-12:00"])
-async def test_los_bordes_del_rango_se_aceptan(valor):
-    _, r = await _pedir("GET", "/turnos" + "?" + urlencode({"desde": valor, "hasta": valor}), None)
+def _turnos_entre(desde, hasta):
+    return _pedir("GET", "/turnos?" + urlencode({"desde": desde, "hasta": hasta}), None)
 
-    assert r.json()["detail"]["codigo"] != "parametros_invalidos", r.text
+
+@pytest.mark.parametrize(
+    ("desde", "hasta"),
+    [
+        ("2000-01-01T00:00:00+14:00", "2000-01-02T00:00:00+14:00"),
+        ("2100-12-30T23:59:59-12:00", "2100-12-31T23:59:59-12:00"),
+    ],
+)
+async def test_los_bordes_del_rango_se_aceptan(desde, hasta):
+    _, r = await _turnos_entre(desde, hasta)
+
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize(
+    ("desde", "hasta"),
+    [
+        ("1999-12-31T23:59:59-03:00", "2000-01-02T00:00:00-03:00"),
+        ("2100-12-31T00:00:00-03:00", "2101-01-01T00:00:00-03:00"),
+    ],
+)
+async def test_los_anios_pegados_al_rango_se_rechazan(desde, hasta):
+    conn, r = await _turnos_entre(desde, hasta)
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (422, "parametros_invalidos"), r.text
+    assert conn.instantes == []

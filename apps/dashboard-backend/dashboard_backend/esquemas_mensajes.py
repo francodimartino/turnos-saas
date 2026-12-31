@@ -1,22 +1,10 @@
 """Cuerpos de entrada de `/mensajes`: validación de forma, sin reglas de negocio ni FastAPI."""
 
 import uuid
-from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict
-
-# Fuera de estos años, pasar la hora a la zona del negocio o sumarle un día se sale de lo que `datetime` puede guardar.
-ANIO_MINIMO, ANIO_MAXIMO = 2000, 2100
-
-
-def _fecha_admitida(valor: datetime) -> datetime:
-    if not ANIO_MINIMO <= valor.year <= ANIO_MAXIMO:
-        raise ValueError(f"el año tiene que estar entre {ANIO_MINIMO} y {ANIO_MAXIMO}")
-    return valor
-
-
-Fecha = Annotated[AwareDatetime, AfterValidator(_fecha_admitida)]
+from pydantic import BaseModel, ConfigDict
+from turnos_http.fechas import InstanteConZona
 
 
 class _Entrada(BaseModel):
@@ -35,8 +23,8 @@ class BorradorDeHueco(_Entrada):
     """El espacio libre que se ofrece, con las horas que da `GET /agenda` (entre los años 2000 y 2100)."""
 
     professional_id: uuid.UUID
-    start_at: Fecha
-    end_at: Fecha
+    start_at: InstanteConZona
+    end_at: InstanteConZona
 
 
 class EnvioCuerpo(_Entrada):
