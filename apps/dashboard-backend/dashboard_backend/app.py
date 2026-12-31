@@ -82,6 +82,7 @@ from dashboard_backend.rutas_catalogo import router as router_catalogo
 from dashboard_backend.rutas_clientes import router as router_clientes
 from dashboard_backend.rutas_cuenta import router as router_cuenta
 from dashboard_backend.rutas_disponibilidad import router as router_disponibilidad
+from dashboard_backend.rutas_hoy import router as router_hoy
 from dashboard_backend.rutas_lista_espera import router as router_lista_espera
 from dashboard_backend.rutas_marca import router as router_marca
 from dashboard_backend.rutas_recuperacion import router as router_recuperacion
@@ -379,6 +380,7 @@ def crear_app(
     app.include_router(router_catalogo)
     app.include_router(router_disponibilidad)
     app.include_router(router_agenda)
+    app.include_router(router_hoy)
     app.include_router(router_lista_espera)
     app.include_router(router_settings)
     app.include_router(router_avisos)
