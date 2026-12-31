@@ -810,6 +810,36 @@ describe("salida de las confirmaciones dentro de una hoja", () => {
   });
 });
 
+describe("'Esperan tu OK' con un pedido en curso", () => {
+  it.each(["aprobar", "rechazar"])("al %s no se cierra con 'Cerrar', Escape ni el velo, y al terminar sí", async (ruta) => {
+    let soltar: (r: RespuestaFalsa) => void = () => undefined;
+    const retenida = new Promise<RespuestaFalsa>((resolver) => (soltar = resolver));
+    backend({ "GET /turnos": turnosDe({ agenda: [], pendientes: [PENDIENTE] }), [`POST /turnos/t-2/${ruta}`]: () => retenida });
+    const u = userEvent.setup();
+    montarConSesion(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const hoja = await screen.findByRole("dialog", { name: "Esperan tu OK" });
+    if (ruta === "aprobar") {
+      await u.click(await within(hoja).findByRole("button", { name: "Aprobar" }));
+    } else {
+      await u.click(await within(hoja).findByRole("button", { name: "Rechazar" }));
+      await u.click(within(hoja).getByRole("button", { name: "Sí, rechazar" }));
+    }
+
+    const cerrar = within(hoja).queryByRole("button", { name: "Cerrar" });
+    // Con la confirmación de rechazo abierta no hay "Cerrar": la salida es "Volver", también deshabilitado.
+    expect(cerrar ?? within(hoja).getByRole("button", { name: "Volver" })).toBeDisabled();
+    await u.keyboard("{Escape}");
+    fireEvent.mouseDown(hoja.parentElement!);
+    expect(screen.getByRole("dialog", { name: "Esperan tu OK" })).toBeInTheDocument();
+
+    soltar({ cuerpo: { ...PENDIENTE, status: ruta === "aprobar" ? "confirmed" : "cancelled" } });
+    await waitFor(() => expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeEnabled());
+    await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("alta de turnos", () => {
   it("la Agenda no tiene la lista de packs ni el formulario para asignarlos", async () => {
     conAncho(1366);

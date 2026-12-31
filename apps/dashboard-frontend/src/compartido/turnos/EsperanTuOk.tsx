@@ -6,6 +6,7 @@ import { Hoja } from "../ui/Hoja";
 import { TrasUnMomento } from "../TrasUnMomento";
 import { AccionesTurno } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
+import { useEnVuelo } from "./enVuelo";
 import { cambioVencido, cuando, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreCompleto, pedidoVencido } from "./personas";
 import type { Pedidos } from "./usePedidos";
@@ -53,15 +54,17 @@ interface Props {
   alCerrar: () => void;
   /** Lo que se hizo o falló: se muestra dentro de la hoja mientras está abierta. */
   aviso: ReactNode;
-  /** Ver `Hoja`: mientras se espera al servidor no se cierra. */
-  bloqueada?: boolean;
 }
 
-/** Hoja "Esperan tu OK": turnos nuevos y cambios de horario, cada grupo ordenado por vencimiento. */
-export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloqueada }: Props) {
+/**
+ * Hoja "Esperan tu OK": turnos nuevos y cambios de horario, cada grupo ordenado por vencimiento. Con una acción en
+ * curso no se cierra. Va dentro de `ProveedorEnVuelo`.
+ */
+export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Props) {
+  const { ocupados } = useEnVuelo();
   const { nuevos, cambios, carga, error, reintentar } = pedidos;
   return (
-    <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={bloqueada}>
+    <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={ocupados.size > 0}>
       {aviso}
       {carga === "cargando" && (
         <TrasUnMomento>
