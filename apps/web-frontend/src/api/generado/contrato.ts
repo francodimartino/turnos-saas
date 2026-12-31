@@ -1153,6 +1153,8 @@ export interface components {
             inicio_propuesto: string | null;
             /** Profesional */
             profesional: string;
+            /** Resultado Cambio */
+            resultado_cambio: ("aprobado" | "rechazado" | "vencido") | null;
             /** Servicio */
             servicio: string;
         };
@@ -2849,6 +2851,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
