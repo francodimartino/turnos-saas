@@ -4,7 +4,6 @@ import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { ProveedorEnVuelo, useEnVuelo } from "../../compartido/turnos/enVuelo";
 import { avisoDeResultado } from "../../compartido/turnos/errores";
 import { EsperanTuOk } from "../../compartido/turnos/EsperanTuOk";
-import { nombreDePila } from "../../compartido/turnos/personas";
 import { useAhora } from "../../compartido/turnos/useAhora";
 import { usePedidos } from "../../compartido/turnos/usePedidos";
 
@@ -12,11 +11,6 @@ interface Props {
   alCerrar: () => void;
   /** Algo pudo haber cambiado: hay que volver a pedir Hoy. */
   alCambiar: () => void;
-}
-
-function sinRespuesta(turno: Turno): string {
-  const nombre = nombreDePila(turno);
-  return `No pudimos confirmar si ${nombre ? `el pedido de ${nombre}` : "el pedido"} quedó resuelto. Revisá la lista antes de probar de nuevo.`;
 }
 
 const clave = (t: Turno) => `${t.id}|${t.starts_at_propuesto}`;
@@ -49,7 +43,6 @@ function Contenido({ alCerrar, alCambiar }: Props) {
       alCambiar={cambiar}
       alCerrar={alCerrar}
       bloqueada={ocupados.size > 0}
-      sinRespuesta={sinRespuesta}
       aviso={
         aviso && (
           <p className="hoy-aviso" role={aviso.esError ? "alert" : "status"}>

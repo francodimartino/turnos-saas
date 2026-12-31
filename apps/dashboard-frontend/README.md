@@ -74,7 +74,10 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   vencimiento. La grilla marca el turno que pide cambio y, mientras el pedido está vigente, el horario pedido, aunque
   caiga otro día (esto se ve también sin el permiso de aprobar).
 - Si al aprobar el horario pedido ya está ocupado, se dice "Ese horario ya no está libre." y queda solo rechazar. Ante un
-  corte de red o un 5xx al guardar un turno o una acción se dice "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+  corte de red o un 5xx en una acción sobre un turno (aprobar, rechazar, mover, cancelar, completar, resolver un cambio)
+  no se afirma que no se hizo: se dice que no se pudo confirmar y se vuelve a pedir la agenda. Lo mismo al crear un turno,
+  que además conserva lo escrito y reintenta con la misma `Idempotency-Key`. "No se guardó" no se usa para estos casos; un
+  rechazo (4xx) muestra su motivo.
 - Aprobar un cambio se aplica al tocar y rechazarlo pide confirmación (`POST /turnos/{id}/cambio/aprobar` y `/rechazar`).
   Un cambio vencido (venció, el horario propuesto ya pasó o el turno original ya empezó: la misma regla del servidor,
   `cambioVencido` en `fechas.ts`) solo admite rechazar.

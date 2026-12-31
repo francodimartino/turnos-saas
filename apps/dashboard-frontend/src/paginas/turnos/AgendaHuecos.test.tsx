@@ -286,6 +286,19 @@ describe("ofrecer un hueco", () => {
     await waitFor(() => expect(b.cuantas("GET /agenda")).toBe(3));
   });
 
+  it("a quien no tiene teléfono lo marca 'Sin teléfono' y, sin nadie a quien escribir, lo dice", async () => {
+    backend({
+      "POST /mensajes/borradores/hueco": [
+        { cuerpo: { borradores: [], sin_telefono: [{ end_customer_id: "c-8", customer_name: "Nora Inventada" }] } },
+      ],
+    });
+    const { dialogo } = await ofrecer();
+    expect(await within(dialogo).findByText("No hay a quién escribirle por WhatsApp.")).toBeInTheDocument();
+    const persona = within(dialogo).getByRole("button", { name: /Nora Inventada/ });
+    expect(persona).toHaveTextContent("Sin teléfono");
+    expect(persona).toBeDisabled();
+  });
+
   it("ante un 500 al registrar no afirma que no se hizo", async () => {
     backend({
       "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
@@ -542,6 +555,18 @@ describe("notas en el talón", () => {
 describe("rechazar con motivo", () => {
   const PENDIENTE = { ...TURNO, status: "pending", pending_expires_at: `${DIA}T00:00:00+00:00` };
 
+  it("mientras confirma, el motivo queda deshabilitado", async () => {
+    conAncho(1366);
+    const respuesta = retenida();
+    backend({ "POST /turnos/t-1/rechazar": respuesta.manejador }, OWNER, [PENDIENTE]);
+    const usuario = await montar();
+    await usuario.click(await screen.findByRole("button", { name: /Lucía/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Rechazar" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, rechazar" }));
+    expect(screen.getByRole("textbox", { name: "Motivo (opcional)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+  });
+
   it.each([
     ["Ese día no abrimos", { motivo: "Ese día no abrimos" }],
     ["", undefined],
@@ -556,6 +581,131 @@ describe("rechazar con motivo", () => {
     await usuario.click(screen.getByRole("button", { name: "Sí, rechazar" }));
     await waitFor(() => expect(b.cuantas("POST /turnos/t-1/rechazar")).toBe(1));
     expect(b.llamadas.find((l) => l.clave === "POST /turnos/t-1/rechazar")?.cuerpo).toEqual(cuerpo);
+  });
+});
+
+describe("notas sin guardar al salir de la pantalla", () => {
+  it("un enlace pregunta antes, y 'Seguir editando' deja lo escrito", async () => {
+    conAncho(1366);
+    const retenidas = retenida();
+    backend({ "GET /clientes/c-1": retenidas.manejador });
+    montarConSesion(
+      <>
+        <a href="/clientes">Clientes</a>
+        <PaginaTurnos />
+      </>,
+    );
+    const usuario = userEvent.setup();
+    await irA(DIA);
+    await usuario.click(await screen.findByRole("button", { name: /Lucía/ }));
+    await usuario.type(await screen.findByRole("textbox", { name: "Notas internas" }), " y más");
+    await usuario.click(screen.getByRole("link", { name: "Clientes" }));
+    expect(await screen.findByText("Tenés cambios sin guardar.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Seguir editando" }));
+    expect(screen.queryByText("Tenés cambios sin guardar.")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Notas internas" })).toHaveValue("Alérgica al látex y más");
+  });
+});
+
+describe("respuesta perdida en una acción sobre el turno", () => {
+  beforeEach(() => conAncho(390));
+
+  const HORA = { starts_at_propuesto: `${DIA}T15:00:00+00:00`, ends_at_propuesto: `${DIA}T15:30:00+00:00`, cambio_pendiente_expira_at: `${DIA}T00:00:00+00:00` };
+  const CONFIRMADO = TURNO;
+  const PENDIENTE = { ...TURNO, status: "pending", pending_expires_at: `${DIA}T00:00:00+00:00` };
+  const CON_CAMBIO = { ...TURNO, ...HORA };
+  const PASADO = { ...TURNO, start_at: "2020-10-08T13:00:00+00:00", end_at: "2020-10-08T13:30:00+00:00" };
+
+  type Paso = { boton: string; confirmar?: string };
+  const ACCIONES: [string, Record<string, unknown>, string, Paso, Record<string, unknown>][] = [
+    ["aprobar", PENDIENTE, "aprobar", { boton: "Aprobar" }, { status: "confirmed", pending_expires_at: null }],
+    ["rechazar", PENDIENTE, "rechazar", { boton: "Rechazar", confirmar: "Sí, rechazar" }, { status: "cancelled" }],
+    ["cancelar", CONFIRMADO, "cancelar", { boton: "Cancelar turno", confirmar: "Sí, cancelar" }, { status: "cancelled" }],
+    ["mover", CONFIRMADO, "mover", { boton: "Mover", confirmar: "Guardar cambio" }, { start_at: `${DIA}T16:00:00+00:00` }],
+    ["completar", PASADO, "completar", { boton: "Marcar completado", confirmar: "Sí" }, { status: "completed" }],
+    ["aprobar el cambio", CON_CAMBIO, "cambio/aprobar", { boton: "Aprobar cambio" }, { starts_at_propuesto: null }],
+    ["rechazar el cambio", CON_CAMBIO, "cambio/rechazar", { boton: "Rechazar cambio", confirmar: "Sí, rechazar" }, { starts_at_propuesto: null }],
+  ];
+  const FALLAS: [string, () => RespuestaFalsa | Promise<RespuestaFalsa>][] = [
+    ["red caída", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["500", () => ({ status: 500, cuerpo: {} })],
+  ];
+
+  describe.each(FALLAS)("con %s", (_falla, falla) => {
+    it.each(ACCIONES)("%s: no afirma que no se hizo, relee y no se puede repetir lo aplicado", async (_n, turno, ruta, paso, despues) => {
+      let actual: Record<string, unknown> = turno;
+      const dia = String(turno["start_at"]).slice(0, 10);
+      const b = backend({
+        "GET /turnos": (_c, url) => ({
+          cuerpo: {
+            turnos: url.includes("cambio_pendiente") ? (actual["starts_at_propuesto"] ? [actual] : []) : url.includes("estado=pending&") && !url.includes("estado=confirmed") ? [] : [actual],
+            limite: 200,
+            offset: 0,
+          },
+        }),
+        // La acción se aplica, pero la respuesta se pierde.
+        [`POST /turnos/t-1/${ruta}`]: () => {
+          actual = { ...actual, ...despues };
+          return falla();
+        },
+      });
+      montarConSesion(<PaginaTurnos />);
+      const usuario = userEvent.setup();
+      await irA(dia);
+      await usuario.click((await screen.findAllByRole("button", { name: /Lucía/ }))[0]!);
+      const hoja = screen.getByRole("dialog");
+      const boton = await within(hoja).findByRole("button", { name: paso.boton });
+      const lecturas = b.cuantas("GET /turnos");
+      await usuario.click(boton);
+      if (paso.confirmar) await usuario.click(within(hoja).getByRole("button", { name: paso.confirmar }));
+      const aviso = await screen.findByText(/No pudimos confirmar si se guardó el cambio en el turno de Lucía\./);
+      expect(aviso).toHaveAttribute("role", "alert");
+      expect(screen.queryByText(/No se guardó/)).toBeNull();
+      await waitFor(() => expect(b.cuantas("GET /turnos")).toBeGreaterThan(lecturas));
+      // Lo releído es lo que quedó: la acción ya no se ofrece (o, al mover, se ve el horario nuevo).
+      if (ruta === "mover") expect(await screen.findByText(/13:00 a/)).toBeInTheDocument();
+      else await waitFor(() => expect(screen.queryByRole("button", { name: paso.boton })).toBeNull());
+      expect(b.cuantas(`POST /turnos/t-1/${ruta}`)).toBe(1);
+    });
+
+    it("crear: relee y el reintento lleva la misma clave", async () => {
+      const claves: string[] = [];
+      let intento = 0;
+      const b = backend({
+        "GET /clientes": [{ cuerpo: { clientes: [{ id: "c-1", name: "Lucía Pérez", phone: null, sin_cliente_identificable: false }] } }],
+        "GET /servicios": [{ cuerpo: [{ id: "s-1", name: "Corte", duration_minutes: 30, is_active: true }] }],
+        "GET /profesionales/p-1/servicios": [{ cuerpo: [{ professional_id: "p-1", service_id: "s-1" }] }],
+        "POST /turnos": () => (++intento === 1 ? falla() : { status: 201, cuerpo: { ...TURNO, aviso: "no_aplica" } }),
+      });
+      const usuario = await montar();
+      await usuario.click(await screen.findByRole("button", { name: "Nuevo turno" }));
+      const hoja = screen.getByRole("dialog", { name: "Nuevo turno" });
+      await usuario.selectOptions(within(hoja).getByLabelText("Cliente"), "c-1");
+      await usuario.selectOptions(within(hoja).getByLabelText("Servicio"), "s-1");
+      await usuario.selectOptions(within(hoja).getByLabelText("Profesional"), "p-1");
+      fireEvent.change(within(hoja).getByLabelText("Día y hora (Buenos Aires)"), { target: { value: `${DIA}T12:00` } });
+      const lecturas = b.cuantas("GET /turnos");
+      await usuario.click(within(hoja).getByRole("button", { name: "Crear turno" }));
+      expect(await within(hoja).findByRole("alert")).toHaveTextContent(
+        "No pudimos confirmar si el turno quedó creado. Si probás de nuevo sin cambiar nada, no se crea dos veces.",
+      );
+      await waitFor(() => expect(b.cuantas("GET /turnos")).toBeGreaterThan(lecturas));
+      await usuario.click(within(hoja).getByRole("button", { name: "Crear turno" }));
+      expect(await within(hoja).findByText("Turno creado.")).toBeInTheDocument();
+      for (const l of b.llamadas) if (l.clave === "POST /turnos") claves.push(l.claveIdempotencia ?? "");
+      expect(claves).toHaveLength(2);
+      expect(claves[1]).toBe(claves[0]);
+    });
+  });
+
+  it("un rechazo seguro (403) se muestra junto a los botones, sin decir que no se pudo confirmar", async () => {
+    backend({ "POST /turnos/t-1/cancelar": [{ status: 403, cuerpo: { detail: { codigo: "sin_permiso", mensaje: "Falta" } } }] });
+    const usuario = await montar();
+    await usuario.click(await screen.findByRole("button", { name: /Lucía/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Cancelar turno" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, cancelar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tenés permiso para hacer este cambio");
+    expect(screen.queryByText(/No pudimos confirmar/)).toBeNull();
   });
 });
 

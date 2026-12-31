@@ -819,9 +819,9 @@ describe("alta de turnos y packs", () => {
   it.each([
     ["un 500", () => ({ status: 500, cuerpo: {} })],
     ["un corte de red", () => Promise.reject(new TypeError("Failed to fetch"))],
-  ])("ante %s al crear dice que no se guardó y conserva lo escrito", async (_caso, falla) => {
+  ])("ante %s al crear dice que no se pudo confirmar y conserva lo escrito", async (_caso, falla) => {
     const f = await completarAlta(falla);
-    expect(await within(f).findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
+    expect(await within(f).findByRole("alert")).toHaveTextContent("No pudimos confirmar si el turno quedó creado.");
     expect(within(f).getByLabelText("Cliente")).toHaveValue("c-1");
     expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveValue("2026-10-08T10:00");
     expect(within(f).getByRole("button", { name: "Crear turno" })).toBeEnabled();

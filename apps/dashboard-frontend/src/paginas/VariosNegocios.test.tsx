@@ -38,7 +38,7 @@ interface Opciones {
   negocios?: (typeof NORTE)[];
   conSesion?: boolean;
   /** Respuestas que reemplazan a las de siempre, por "METODO /ruta". */
-  rutas?: Record<string, (negocio: string | null) => RespuestaFalsa | undefined>;
+  rutas?: Record<string, (negocio: string | null) => RespuestaFalsa | Promise<RespuestaFalsa> | undefined>;
 }
 
 /** Un backend con estado: responde según el `X-Negocio-Id` de cada pedido. */
@@ -46,7 +46,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
   const pedidos: Pedido[] = [];
   let ingresado = conSesion;
 
-  function responder(clave: string, negocio: string | null): RespuestaFalsa {
+  function responder(clave: string, negocio: string | null): RespuestaFalsa | Promise<RespuestaFalsa> {
     const propia = rutas[clave]?.(negocio);
     if (propia) {
       if (clave === "POST /auth/login" || clave === "POST /auth/invitacion/aceptar") ingresado = true;
@@ -85,7 +85,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
       const cabeceras = new Headers(init?.headers);
       const negocio = cabeceras.get("X-Negocio-Id");
       pedidos.push({ clave, negocio, claveIdempotencia: cabeceras.get("Idempotency-Key") });
-      const r = responder(clave, negocio);
+      const r = await responder(clave, negocio);
       const status = r.status ?? 200;
       return new Response(status === 204 ? null : JSON.stringify(r.cuerpo ?? {}), { status });
     }),
@@ -313,6 +313,58 @@ describe("cambiar de negocio desde el encabezado", () => {
     expect(await screen.findByRole("heading", { name: "Titular de Sur. Vas bien." })).toBeInTheDocument();
     expect(screen.queryByText(/Norte\.|Clienta de Norte|Julia|Clienta/)).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("con notas sin guardar pregunta, y lo del negocio anterior no queda en pantalla ni se guarda en el nuevo", async () => {
+    conAncho(1366);
+    const fila = {
+      id: "c-1",
+      name: "Clienta de Norte",
+      phone: "+5491155500101",
+      email: null,
+      sin_cliente_identificable: false,
+      canales: [],
+      ultima_visita: null,
+      proximo_turno: null,
+      para_recuperar: false,
+    };
+    const ficha = { ...fila, visitas: 0, intervalo_dias: null, extra_data: {}, notas: "Nota de Norte" };
+    let soltar: () => void = () => undefined;
+    let lecturas = 0;
+    const retenida = new Promise<RespuestaFalsa>((ok) => (soltar = () => ok({ cuerpo: ficha })));
+    const puede = { is_owner: false, permisos: ["view_bookings", "manage_customers"] };
+    const { backend, usuario } = await enNorte(
+      {
+        rutas: {
+          "GET /auth/sesion": (negocio) => ({
+            cuerpo: { user_id: "u-1", tenant_id: negocio, aal: "aal1", factor_mfa_id: null, ...puede },
+          }),
+          [`POST /auth/negocios/${SUR.id}/entrar`]: () => ({ cuerpo: { tenant_id: SUR.id, ...puede } }),
+          "GET /clientes": (negocio) => ({ cuerpo: { clientes: negocio === NORTE.id ? [fila] : [], limite: 50, offset: 0 } }),
+          // La primera lectura abre la ficha; la segunda es la de antes de guardar, y queda retenida.
+          "GET /clientes/c-1": () => (++lecturas === 1 ? { cuerpo: ficha } : retenida),
+          "PATCH /clientes/c-1": () => ({ cuerpo: {} }),
+          "GET /packs": () => ({ cuerpo: { packs: [] } }),
+          "GET /servicios": () => ({ cuerpo: [] }),
+        },
+      },
+      "/clientes",
+    );
+    await usuario.click(await screen.findByRole("button", { name: /Clienta de Norte/ }));
+    await usuario.type(await screen.findByRole("textbox", { name: "Notas internas" }), " y algo más");
+
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+    expect(await screen.findByText("Tenés cambios sin guardar.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Salir igual" }));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
+    await act(async () => soltar());
+
+    expect(backend.de("PATCH /clientes/c-1")).toHaveLength(0);
+    expect(backend.de("GET /clientes/c-1").every((p) => p.negocio === NORTE.id)).toBe(true);
+    expect(screen.queryByText(/de Norte/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Notas internas" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Notas de|Nota de/)).not.toBeInTheDocument();
   });
 
   it("el negocio nuevo no aparece nunca con la pantalla en la que estaba el anterior", async () => {

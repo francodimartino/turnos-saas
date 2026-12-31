@@ -17,11 +17,10 @@ interface PropsDeFila {
   turno: Turno;
   ahora: number;
   alCambiar: AlCambiar;
-  sinRespuesta?: (turno: Turno) => string;
   children: ReactNode;
 }
 
-function Fila({ turno, ahora, alCambiar, sinRespuesta, children }: PropsDeFila) {
+function Fila({ turno, ahora, alCambiar, children }: PropsDeFila) {
   const id = useId();
   return (
     <li className="pedido" aria-labelledby={id}>
@@ -29,7 +28,7 @@ function Fila({ turno, ahora, alCambiar, sinRespuesta, children }: PropsDeFila) 
         {nombreCompleto(turno)}
       </p>
       {children}
-      <AccionesTurno turno={turno} ahora={ahora} alCambiar={alCambiar} variante="fila" descritoPor={id} sinRespuesta={sinRespuesta} />
+      <AccionesTurno turno={turno} ahora={ahora} alCambiar={alCambiar} variante="fila" descritoPor={id} />
     </li>
   );
 }
@@ -55,12 +54,10 @@ interface Props {
   aviso: ReactNode;
   /** Ver `Hoja`: mientras se espera al servidor no se cierra. */
   bloqueada?: boolean;
-  /** Ver `AccionesTurno`. */
-  sinRespuesta?: (turno: Turno) => string;
 }
 
 /** Hoja "Esperan tu OK": turnos nuevos y cambios de horario, cada grupo ordenado por vencimiento. */
-export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloqueada, sinRespuesta }: Props) {
+export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloqueada }: Props) {
   const { nuevos, cambios, carga, error, reintentar } = pedidos;
   return (
     <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={bloqueada}>
@@ -81,7 +78,7 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloque
       {nuevos.length > 0 && (
         <Grupo titulo="Turnos nuevos">
           {nuevos.map((t) => (
-            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar} sinRespuesta={sinRespuesta}>
+            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar}>
               <p>
                 {t.service_name} con {t.professional_name} · {diaCorto(diaDe(t.start_at))}, {horaDe(t.start_at)}
               </p>
@@ -97,7 +94,7 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloque
       {cambios.length > 0 && (
         <Grupo titulo="Cambios de horario">
           {cambios.map((t) => (
-            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar} sinRespuesta={sinRespuesta}>
+            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar}>
               <p>
                 {corto(t.start_at)} <span aria-hidden="true">→</span>
                 <span className="ui-solo-lectores">pide pasar a</span> {corto(t.starts_at_propuesto ?? "")}
