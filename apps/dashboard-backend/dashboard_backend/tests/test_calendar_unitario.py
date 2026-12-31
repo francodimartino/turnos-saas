@@ -7,6 +7,7 @@ import json
 import secrets
 import time
 import uuid
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -416,13 +417,44 @@ async def test_estado_de_conexion_sin_exponer_credenciales():
         "conectado_desde": None,
         "google_configurado": True,
         "puede_conectar": True,
+        "retiro": None,
     }
 
     conn.conectar(prof)
     r = await http(app).get(f"/profesionales/{prof}/calendar", headers=_h(escribe=False))
     cuerpo = r.json()
     assert cuerpo["conectado"] is True and cuerpo["conectado_desde"].startswith("2030-01-01")
-    assert set(cuerpo) == {"profesional_id", "conectado", "conectado_desde", "google_configurado", "puede_conectar"}
+    assert set(cuerpo) == {
+        "profesional_id",
+        "conectado",
+        "conectado_desde",
+        "google_configurado",
+        "puede_conectar",
+        "retiro",
+    }
+
+
+async def test_el_estado_cuenta_como_termino_el_retiro_solo_en_el_propio_negocio():
+    app, conn, _ = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    fila = {
+        "estado": "vencido",
+        "eventos_sin_borrar": 3,
+        "creado_at": datetime(2030, 1, 1, tzinfo=timezone.utc),  # noqa: UP017
+        "cerrado_at": None,
+    }
+    conn.retiros[(uuid.uuid4(), prof)] = fila
+    r = await http(app).get(f"/profesionales/{prof}/calendar", headers=_h(escribe=False))
+    assert r.json()["retiro"] is None
+    conn.retiros[(TENANT, prof)] = fila
+    r = await http(app).get(f"/profesionales/{prof}/calendar", headers=_h(escribe=False))
+    assert r.json()["retiro"] == {
+        "estado": "vencido",
+        "eventos_sin_borrar": 3,
+        "desde": "2030-01-01T00:00:00+00:00",
+        "cerrado": None,
+    }
 
 
 async def test_estado_funciona_sin_google_configurado_e_informa_que_no_lo_esta(monkeypatch):

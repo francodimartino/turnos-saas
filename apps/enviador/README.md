@@ -2,6 +2,10 @@
 
 Servicio siempre activo que procesa el outbox de avisos (`notification_outbox`): envía por Telegram y por email, y sincroniza Google Calendar de los turnos que cambia la web. Corre con el rol de base `enviador`, que solo ejecuta funciones. El diseño está en `ARCHITECTURE.md` (§5.4.1 y §6.4); las variables de entorno, en `.env.example` y `docs/deploy.md`.
 
+## Retiro de Google Calendar tras una baja
+
+Además del outbox, cada 30 segundos atiende los retiros pendientes (`retiro_calendario.py`, `ARCHITECTURE.md` §7.1): borra los eventos futuros, revoca el permiso y borra la conexión. Usa las mismas variables de Google que la sincronización; sin ellas espera y, al vencer el plazo, borra la conexión y registra cuántos eventos pudieron quedar.
+
 ## Emails de aviso
 
 - **Motivo del rechazo**: el aviso `turno_rechazado` agrega el motivo que escribió el negocio, si lo hay. No viaja en el outbox: el enviador lo pide al enviar con `motivo_rechazo_outbox`.

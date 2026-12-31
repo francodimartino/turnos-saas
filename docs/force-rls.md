@@ -64,6 +64,9 @@ Capacidades:
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
 | `podar_pedidos_codigo_web_global` | resolucion | Poda por antigüedad el tope general de pedidos de código: tabla sin negocio. |
 | `cuenta_tiene_calendar_conectado` | resolucion | Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano. |
+| `reclamar_retiro_calendar` | outbox | El enviador reclama retiros de Calendar de todos los negocios; el negocio sale de cada fila. |
+| `retiro_calendar_permiso_en_uso` | resolucion | Dice si otra conexión de la misma cuenta, en cualquier negocio, impide revocar; solo un booleano. |
+| `borrar_retiros_calendar_de_tenant_purgado` | purga | Disparador al purgar: borra los retiros de Calendar del negocio y sus secrets. |
 | `descartar_solicitudes_cambio_email` | resolucion | Borra las solicitudes de cambio de email pendientes de la cuenta del actor; cada borrado va con el contexto de su negocio. |
 | `store_tenant_integration` | plataforma | Plataforma carga la integración de un negocio puntual sin contexto. |
 | `cambiar_slug_tenant` | plataforma | Plataforma cambia el slug de un negocio puntual sin contexto. |
@@ -88,6 +91,7 @@ que esas funciones activan. Las que no figuran no tienen ninguna vía de cruce: 
 | `bookings` | purga, vencimiento, outbox, plataforma |  |
 | `bot_sessions` | purga |  |
 | `calendar_conexiones` | purga |  |
+| `calendar_retiros` | outbox, resolucion, purga |  |
 | `canales_cliente` | purga, vencimiento |  |
 | `claves_idempotencia_panel` | purga |  |
 | `claves_reserva_web` | purga |  |
@@ -138,7 +142,9 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `podar_codigos_web_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
 | `podar_fallos_codigo_web_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
 | `podar_reservas_web_ip_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
-| `professionals_baja_secret_calendar` | Disparador sobre un profesional: opera sobre su negocio. |
+| `calendar_retiros_borrar_secret` | Disparador al borrar un retiro: borra el secret de esa fila. |
+| `professionals_baja_retira_calendar` | Disparador sobre un profesional: retira la conexión de esa fila en su negocio. |
+| `bookings_evento_tras_retiro` | Disparador sobre un turno: toca solo el retiro y la conexión de su negocio. |
 | `pseudonymize_channel_user` | No lee tablas de negocios: solo calcula un hash con la clave de Vault. |
 | `revoke_user_sessions` | Cierra las sesiones de una sola cuenta de owner (schema auth): no recorre negocios. |
 | `tenant_users_conocer_identidad` | Disparador sobre una pertenencia: lee de Auth solo la cuenta de esa fila y la guarda en ella. |

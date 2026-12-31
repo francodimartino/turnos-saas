@@ -3,6 +3,8 @@
 Ninguno trae el `code`, el `state` ni un token: la conexión se guarda en la base y la respuesta solo la describe.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 from dashboard_backend.respuestas_comunes import FechaHora
@@ -19,12 +21,22 @@ class ResultadoCallbackOut(BaseModel):
     profesional_id: str
 
 
+class RetiroCalendarOut(BaseModel):
+    """El retiro de la conexión tras una baja: `pendiente` mientras se borran eventos; `vencido` si pudieron quedar."""
+
+    estado: Literal["pendiente", "completo", "vencido"]
+    eventos_sin_borrar: int
+    desde: FechaHora
+    cerrado: FechaHora | None
+
+
 class EstadoCalendarOut(BaseModel):
     profesional_id: str
     conectado: bool
     conectado_desde: FechaHora | None
     google_configurado: bool
     puede_conectar: bool
+    retiro: RetiroCalendarOut | None
 
 
 class DesconexionOut(BaseModel):
