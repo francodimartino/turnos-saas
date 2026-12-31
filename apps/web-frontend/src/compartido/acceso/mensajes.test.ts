@@ -38,3 +38,10 @@ describe("falloAlIngresarCodigo", () => {
     expect(falloAlPedirCodigo(api(500, "error_interno")).mensaje).not.toMatch(/texto del servidor/);
   });
 });
+
+describe("el 429 de pedidos a la vez desde una conexión", () => {
+  it("no dice que se pidieron demasiados códigos y dice cuánto esperar", () => {
+    const mensaje = falloAlPedirCodigo(api(429, "demasiados_intentos", 1)).mensaje;
+    expect(mensaje).toBe("Hay demasiados pedidos a la vez. Probá de nuevo en 1 segundo.");
+  });
+});

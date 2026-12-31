@@ -29,6 +29,8 @@
 }
 
 .aviso-cambios-hoja h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 1.25rem;
 }

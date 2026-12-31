@@ -152,3 +152,29 @@ async def test_el_principal_inexistente_en_el_tenant_es_404_antes_de_unir():
     conn.union_error = ErrorDeBase("UF001")
     r = await _unir(app, principal=uuid.uuid4())
     assert r.status_code == 404
+
+
+def _con_notas(conn, principal, absorbida):
+    conn.clientes[PRINCIPAL]["notas"] = principal
+    conn.clientes[ABSORBIDA] = conn._fila(id=ABSORBIDA, tenant_id=TENANT, phone="+5491155500103", name="Cai B")
+    conn.clientes[ABSORBIDA]["notas"] = absorbida
+
+
+async def test_unir_con_notas_que_no_entran_juntas_es_409_y_no_une_nada():
+    app, conn = _app()
+    _con_notas(conn, "a" * 600, "b" * 400)  # 600 + el salto de línea + 400 = 1001
+    r = await _unir(app)
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "notas_demasiado_largas"), r.text
+    assert _llamadas_a_la_union(conn) == []
+
+
+@pytest.mark.parametrize(
+    ("principal", "absorbida"),
+    [("a" * 600, "b" * 399), ("a" * 1000, None), (None, "b" * 1000), ("a" * 900, "a" * 900), (None, None)],
+)
+async def test_unir_con_notas_que_entran_une(principal, absorbida):
+    app, conn = _app()
+    _con_notas(conn, principal, absorbida)
+    r = await _unir(app)
+    assert r.status_code == 200, r.text
+    assert _llamadas_a_la_union(conn) == [(PRINCIPAL, ABSORBIDA)]

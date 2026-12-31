@@ -30,7 +30,7 @@ from turnos_negocio import ZONA_HORARIA
 from turnos_proteccion_login import LimitadorIntentos
 from turnos_telefonos import TelefonoInvalido, normalizar_e164
 
-from dashboard_backend import agenda
+from dashboard_backend import agenda, hoy
 from dashboard_backend import textos_mensajes as textos
 
 TIPO_RECORDATORIO = "recordatorio"
@@ -45,6 +45,9 @@ AUDIT_ENVIO = "manual_message_confirmed"
 BORRADORES_POR_HORA = 300
 ENVIOS_POR_HORA = 300
 VENTANA_HORA_SEG = 3600
+# Avisos de un hueco que se preparan por pedido; el resto sale en las tandas siguientes. Menor que el tope por hora, así
+# un hueco con mucha gente en espera no lo agota de una vez ni lo supera siempre.
+TANDA_DE_AVISOS = 100
 
 # Los estados en los que tiene sentido cada mensaje de un turno que todavía no empezó.
 _ESTADOS = {TIPO_RECORDATORIO: ("confirmed",), TIPO_CAMBIO: ("pending", "confirmed")}
@@ -324,16 +327,38 @@ async def _compatibles(
     return elegidos
 
 
+async def _tanda(
+    c: Contexto, profesional_id: uuid.UUID, ventana: Ventana, fichas: list[uuid.UUID]
+) -> tuple[list[uuid.UUID], int]:
+    """A quiénes se les prepara el aviso ahora y cuántas de las que faltan avisar quedan para después."""
+    filas = await c.conn.fetch(
+        hoy.SQL_PERSONAS_DEL_HUECO, c.tenant_id, fichas, profesional_id, ventana.inicio, ventana.fin
+    )
+    avisadas = {f["end_customer_id"]: f["enviado_at"] for f in filas if f["enviado_at"] is not None}
+    faltan = [i for i in fichas if i not in avisadas]
+    ya = sorted(avisadas, key=lambda i: avisadas[i])
+    # Si todos entran en una tanda van juntos; si no, no se mezcla a quienes faltan con quienes ya lo recibieron, para
+    # que la pantalla sepa cuándo se terminó.
+    tanda = faltan if faltan and len(fichas) > TANDA_DE_AVISOS else faltan + ya
+    return tanda[:TANDA_DE_AVISOS], max(0, len(faltan) - TANDA_DE_AVISOS)
+
+
 async def borradores_de_hueco(
     c: Contexto, profesional_id: uuid.UUID, inicio: datetime, fin: datetime
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Any]:
     """Un aviso con su enlace y su mensaje por cada persona de la lista de espera a la que le sirve el espacio libre
     [inicio, fin) de ese profesional: mismo día, su franja, su servicio y el profesional que pidió (o cualquiera).
 
     El espacio tiene que seguir libre y ser ofrecible con la regla de la agenda. Las personas sin teléfono válido
-    vuelven aparte en `sin_telefono`, sin aviso. El cupo de todos los enlaces se toma antes de emitir el primero: si no
-    alcanza, no se emite ninguno ni se gasta cupo. No revoca los avisos anteriores: uno deja de servir cuando empieza su
-    horario o su pedido se cierra, y la web no deja tomar un horario ocupado.
+    vuelven aparte en `sin_telefono`, sin aviso.
+
+    Se preparan de a `TANDA_DE_AVISOS`: primero quienes todavía no recibieron el aviso de este espacio (en el orden en
+    que se anotaron) y después quienes lo recibieron hace más tiempo; si no entran todos en una tanda, estos vuelven
+    recién cuando no falta nadie. `restantes` cuenta a quienes
+    faltan avisar y quedaron fuera de la tanda: con los envíos de esta confirmados, el pedido siguiente sigue por ellos.
+    El cupo de todos los enlaces de la tanda se toma antes de emitir el primero: si no alcanza, no se emite ninguno
+    ni se gasta cupo. No revoca los avisos anteriores: uno deja de servir cuando empieza su horario o su pedido se
+    cierra, y la web no deja tomar un horario ocupado.
     """
     if fin <= inicio:
         raise RangoInvalido
@@ -362,20 +387,23 @@ async def borradores_de_hueco(
     }
     if not elegidos:
         raise SinPersonasEnEspera
-    pedidos = [pedido["id"] for pedido, _ in elegidos.values()]
+    telefonos = {i: telefono for i in elegidos if (telefono := _telefono(fichas[i]["phone"])) is not None}
+    tanda, restantes = await _tanda(c, profesional_id, ventana, list(telefonos))
+    pedidos = [elegidos[ficha_id][0]["id"] for ficha_id in tanda]
     servicios = {f["id"]: f["service_name"] for f in await c.conn.fetch(SQL_SERVICIOS_DE_PEDIDOS, c.tenant_id, pedidos)}
 
-    telefonos = {ficha_id: _telefono(fichas[ficha_id]["phone"]) for ficha_id in elegidos}
-    c.tope.borrador(c.tenant_id, sum(t is not None for t in telefonos.values()))
+    c.tope.borrador(c.tenant_id, len(tanda))
 
+    sin_telefono = [
+        {"end_customer_id": ficha_id, "customer_name": fichas[ficha_id]["name"]}
+        for ficha_id in elegidos
+        if ficha_id not in telefonos
+    ]
     borradores: list[dict[str, Any]] = []
-    sin_telefono: list[dict[str, Any]] = []
-    for ficha_id, (pedido, comienzo) in elegidos.items():
+    for ficha_id in tanda:
+        pedido, comienzo = elegidos[ficha_id]
         nombre = fichas[ficha_id]["name"]
         telefono = telefonos[ficha_id]
-        if telefono is None:
-            sin_telefono.append({"end_customer_id": ficha_id, "customer_name": nombre})
-            continue
         token = generar_clave_de_enlace()
         aviso = await c.conn.fetchrow(
             SQL_INSERTAR_AVISO,
@@ -403,7 +431,7 @@ async def borradores_de_hueco(
                 inicio=comienzo,
             )
         )
-    return {"borradores": borradores, "sin_telefono": sin_telefono}
+    return {"borradores": borradores, "sin_telefono": sin_telefono, "restantes": restantes}
 
 
 @dataclass(frozen=True)

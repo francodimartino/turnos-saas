@@ -37,11 +37,21 @@ _CANAL_DE_CHAT = (
     " order by (cc.canal = 'telegram') desc, cc.created_at, cc.id limit 1) as channel"
 )
 # `notas` son internas del negocio: salen en la ficha, el alta, la edición y la unión, nunca en el listado.
-_COLUMNAS = f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, notas, deleted_at, created_at"
+_COLUMNAS = (
+    f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, notas, deleted_at, created_at,"
+    " telefono_confiable"
+)
 
 SQL_SETTINGS = "select settings from public.tenants where id = $1"
 
 SQL_DETALLE = f"select {_COLUMNAS} from public.end_customers where tenant_id = $1 and id = $2"
+
+SQL_NOMBRE = "select name from public.end_customers where tenant_id = $1 and id = $2"
+
+# Marca como comprobado el teléfono que la persona del negocio tenía en pantalla ($2). La función toma el negocio del
+# contexto y no marca si el número ya es otro, si la ficha se anonimizó o si ya estaba comprobado: devuelve false.
+# Ningún rol de aplicación puede escribir la columna de otra forma.
+SQL_CONFIRMAR_TELEFONO = "select public.confirmar_telefono_cliente($1, $2)"
 
 SQL_EXISTE = "select 1 from public.end_customers where tenant_id = $1 and id = $2"
 
@@ -97,6 +107,16 @@ SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
 # Unir dos fichas ($1 = la que queda, $2 = la que se absorbe). Todo ocurre dentro de la función de la base: bloquea
 # las dos filas, mueve turnos, packs, canales y avisos, anonimiza la absorbida y deja la constancia en `audit_log`.
 SQL_UNIR = "select public.unir_end_customers($1, $2)"
+
+# Las notas de las dos fichas ($2), bloqueadas en el mismo orden que la unión (por id): no cambian hasta que termina.
+SQL_NOTAS_PARA_UNIR = """
+select id, notas from public.end_customers
+where tenant_id = $1 and id = any($2::uuid[]) and deleted_at is null
+order by id
+for update
+"""
+# El máximo de la columna `notas` (check `end_customers_notas_largo`).
+MAX_LARGO_NOTAS = 1000
 
 # SQLSTATE propios de `unir_end_customers`.
 UNION_FICHA_INEXISTENTE = "UF001"
@@ -187,6 +207,9 @@ def presentar(fila: Any, canales: list[dict[str, Any]] | None = None) -> dict[st
         "created_at": d.get("created_at"),
         "sin_cliente_identificable": d.get("deleted_at") is not None,
     }
+    # El listado no la trae: la marca solo va en las respuestas de una ficha.
+    if "telefono_confiable" in d:
+        salida["telefono_sin_comprobar"] = d.get("phone") is not None and not d["telefono_confiable"]
     if "notas" in d:
         salida["notas"] = d["notas"]
     if "extra_data" in d:

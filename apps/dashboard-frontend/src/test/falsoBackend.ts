@@ -21,6 +21,7 @@ export interface Llamada {
   tipoContenido: string | undefined;
   /** Valor de `Idempotency-Key` enviado, si lo hubo. */
   claveIdempotencia: string | undefined;
+  cabeceras: Headers;
 }
 
 /**
@@ -51,7 +52,7 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
     const cabeceras = new Headers(init?.headers);
     const tipoContenido = cabeceras.get("Content-Type") ?? undefined;
     const claveIdempotencia = cabeceras.get("Idempotency-Key") ?? undefined;
-    llamadas.push({ clave, url: String(entrada), cuerpo, credentials: init?.credentials, tipoContenido, claveIdempotencia });
+    llamadas.push({ clave, url: String(entrada), cuerpo, credentials: init?.credentials, tipoContenido, claveIdempotencia, cabeceras });
 
     const manejador = rutas[clave] ?? porOmision(clave);
     if (!manejador) return new Response(JSON.stringify({ detail: "no existe" }), { status: 404 });

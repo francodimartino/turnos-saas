@@ -247,8 +247,8 @@ describe("cambiar de negocio desde el encabezado", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Cambiar de negocio/ })).toHaveTextContent(SUR.nombre));
     await usuario.click(screen.getByRole("link", { name: "Agenda" }));
 
-    expect(await screen.findByRole("heading", { name: "Primera de Sur" })).toBeInTheDocument();
-    expect(within(panel()).getByRole("heading", { name: "Primera de Sur" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Primera/ })).toBeInTheDocument();
+    expect(within(panel()).getByText("Tocá un turno o un hueco para verlo.")).toBeInTheDocument();
     expect(screen.queryByText(/de Norte/)).not.toBeInTheDocument();
   });
 

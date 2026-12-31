@@ -24,6 +24,7 @@ Respuestas que NO se declaran por ruta, porque no pertenecen a ninguna ruta, y l
   y se provoca en cada ruta.
 """
 
+import asyncio
 import copy
 import uuid
 from dataclasses import dataclass, field
@@ -33,7 +34,9 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import TypeAdapter
+from turnos_proteccion_login import PedidosSimultaneos
 
+from web_backend import entrada
 from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
 from web_backend.lista_espera import MAX_PEDIDOS_ACTIVOS, MAX_PEDIDOS_IP_HORA
 from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
@@ -228,6 +231,13 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
     MOVER_ENLACE: {**ENLACE, 409: {"fuera_de_plazo", "horario_ocupado"}},
 }
 
+# Toda ruta de un negocio tiene el máximo de pedidos en curso por IP, y las que escriben, el plazo del cuerpo.
+for _ruta, _esperados in list(TABLA.items()):
+    if _ruta != SALUD:
+        TABLA[_ruta] = {**_esperados, 429: _esperados.get(429, set()) | {"demasiados_intentos"}}
+        if _ruta[0] != "get":
+            TABLA[_ruta][408] = {"pedido_incompleto"}
+
 # Pedido válido de cada ruta: lo que hay que mandarle para que llegue a donde falla por lo que se quiere provocar.
 CUERPOS_VALIDOS: dict[tuple[str, str], Any] = {
     CODIGOS: {"email": EMAIL, "turnstile_token": "captcha"},
@@ -310,6 +320,21 @@ async def _pedir_a(app, pedido: dict[str, Any]) -> httpx.Response:
 # Cada una es (ruta, función async que devuelve la respuesta). Las comunes se arman para todas las rutas.
 
 
+async def _con_el_cuerpo_a_medias(pedido: dict[str, Any]) -> httpx.Response:
+    async def nunca_termina():
+        yield b"{"
+        await asyncio.Event().wait()
+
+    app, _ = _escenario()
+    plazo, entrada.PLAZO_CUERPO_SEG = entrada.PLAZO_CUERPO_SEG, 0.05
+    try:
+        sin_json = {k: v for k, v in pedido.items() if k != "json"}
+        declarado = {**pedido["headers"], "Content-Length": "100"}  # un DELETE sin largo declarado es 413
+        return await _pedir_a(app, _con(sin_json, headers=declarado, content=nunca_termina()))
+    finally:
+        entrada.PLAZO_CUERPO_SEG = plazo
+
+
 async def _comunes(ruta: tuple[str, str]) -> list[httpx.Response]:
     pedido = _base(ruta)
     respuestas = []
@@ -325,6 +350,10 @@ async def _comunes(ruta: tuple[str, str]) -> list[httpx.Response]:
     if ruta in ESCRIBEN:
         ajeno = {**pedido["headers"], "Origin": "https://otro.ejemplo.test"}
         respuestas.append(await _pedir_a(app, _con(pedido, headers=ajeno)))  # 403
+        respuestas.append(await _con_el_cuerpo_a_medias(pedido))  # 408
+    app, _ = _escenario()
+    app.state.pedidos_simultaneos = PedidosSimultaneos(0)  # la IP sin ningún lugar libre
+    respuestas.append(await _pedir_a(app, pedido))  # 429
     for error in (RuntimeError("falla imprevista"), OSError("base caída")):  # 500 y 503
         app, pool = _escenario()
         pool.conn.error = error

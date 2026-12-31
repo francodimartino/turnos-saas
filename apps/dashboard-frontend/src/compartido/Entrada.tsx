@@ -1,5 +1,6 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { Logo } from "./ui/Logo";
+import { useTituloAjustado } from "./ui/useTituloAjustado";
 import "./entrada.css";
 
 interface Props {
@@ -15,11 +16,13 @@ interface Props {
 /** Marco de las pantallas para entrar al panel: logo arriba, tarjeta angosta y sin menú. */
 export function Entrada({ titulo, proposito, children }: Props) {
   const id = useId();
+  const encabezado = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(encabezado);
   return (
     <main className="entrada">
       <Logo />
       <div className="entrada-tarjeta">
-        <h1>{titulo}</h1>
+        <h1 ref={encabezado}>{titulo}</h1>
         {proposito === undefined ? (
           children
         ) : (

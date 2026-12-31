@@ -9,11 +9,18 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
                                            de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
+  POST  /clientes/{id}/telefono/confirmar  `manage_customers`  (dar por comprobado un teléfono escrito en la web; el
+                                           409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`)
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
                                            quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
 Las `notas` internas de la ficha salen en el detalle, el alta, la edición y la unión, nunca en el listado, y se
 escriben con el PATCH (la auditoría nombra el campo, no su valor).
+
+Escribir una ficha no es poder leerla: sin `view_bookings`, el alta (también la repetida con su clave de idempotencia),
+la edición, la unión y la confirmación del teléfono se hacen igual, pero la respuesta trae `phone`, `email`, `notas` y
+`extra_data` en null. Con ese permiso, la ficha entregada cuenta como lectura, igual que en el detalle. Un PATCH que no
+manda ningún dato es 422 `sin_cambios`.
 
 No hay ruta DELETE: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
@@ -28,11 +35,13 @@ calendario nunca deshace ni oculta un borrado ya confirmado. Esa segunda etapa e
 transacción por request". La fábrica de Calendar sale de `app.state.calendario` con `Depends`.
 """
 
+import json
 import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from platform_auth import IdentidadDashboard, Permiso
+from fastapi.responses import JSONResponse
+from platform_auth import IdentidadDashboard, Permiso, PermisoDenegado, verificar_permiso
 from turnos_http import error_http
 from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
@@ -50,8 +59,8 @@ from dashboard_backend.dependencias import (
     transaccion_con_permiso,
 )
 from dashboard_backend.errores_db import traducir_errores_db
-from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
-from dashboard_backend.idempotencia_http import ClaveIdempotencia
+from dashboard_backend.esquemas_clientes import AltaCliente, ConfirmacionTelefono, EdicionCliente, UnionClientes
+from dashboard_backend.idempotencia_http import CABECERA_REPETIDA, ClaveIdempotencia
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.reautenticacion import reautenticar_accion_irreversible
 from dashboard_backend.respuestas_clientes import (
@@ -83,6 +92,28 @@ def fabrica_calendario(request: Request) -> Any:
     return request.app.state.calendario
 
 
+# Lo de la ficha que solo ve quien puede ver turnos.
+DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
+
+
+async def _puede_ver(tx: Transaccion) -> bool:
+    try:
+        await verificar_permiso(tx.conn, tx.sesion, PERMISO_VER)
+    except PermisoDenegado:
+        return False
+    return True
+
+
+async def _ficha_segun_permiso(tx: Transaccion, ficha: dict[str, Any]) -> dict[str, Any]:
+    """La ficha que responde una escritura: entera y contada como lectura para quien ve turnos; si no, sin sus datos
+    privados."""
+    if not await _puede_ver(tx):
+        return {**ficha, **dict.fromkeys(DATOS_PRIVADOS)}
+    sesion, cliente_id = tx.sesion, ficha["id"]
+    tx.tras_confirmar(lambda: eventos.lectura_cliente(sesion, cliente_id))
+    return ficha
+
+
 def _traducir(e: Exception) -> HTTPException:
     """Errores de dominio de la gestión de clientes -> respuesta HTTP."""
     if isinstance(e, TelefonoInvalido):
@@ -97,6 +128,8 @@ def _traducir(e: Exception) -> HTTPException:
         return error_http(422, "notas_invalidas", "Las notas contienen caracteres no válidos")
     if isinstance(e, g.ErrorCampoNulo):
         return error_http(422, "campo_nulo", "phone y name no pueden ser nulos")
+    if isinstance(e, g.ErrorSinCambios):
+        return error_http(422, "sin_cambios", "No mandaste ningún dato para cambiar.")
     if isinstance(e, g.ErrorClienteInexistente):
         return error_http(404, "cliente_no_encontrado", "Cliente no encontrado")
     if isinstance(e, g.ErrorUnionClienteAnonimizado):
@@ -105,12 +138,20 @@ def _traducir(e: Exception) -> HTTPException:
         return error_http(409, "cliente_anonimizado", "El cliente fue anonimizado y no se puede editar")
     if isinstance(e, g.ErrorUnionMismaFicha):
         return error_http(422, "union_misma_ficha", "No se puede unir una ficha consigo misma")
+    if isinstance(e, g.ErrorUnionNotasLargas):
+        return error_http(
+            409,
+            "notas_demasiado_largas",
+            "Las notas de las dos fichas no entran juntas (1000 caracteres). Acortá las de una y volvé a unirlas.",
+        )
     if isinstance(e, g.ErrorCanalEnConflicto):
         return error_http(
             409,
             "canal_en_conflicto",
             "Las fichas tienen el mismo canal con identificadores distintos y no se pueden unir",
         )
+    if isinstance(e, g.ErrorTelefonoCambiado):
+        return error_http(409, "telefono_cambiado", "El teléfono de esta ficha cambió. Revisalo antes de confirmarlo.")
     if isinstance(e, g.ErrorClienteDuplicado):
         return error_http(
             409, "cliente_duplicado", "Ya existe un cliente con ese teléfono", cliente_id=str(e.cliente_id)
@@ -147,7 +188,7 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            return await ejecutar_idempotente(
+            resultado = await ejecutar_idempotente(
                 tx,
                 clave,
                 idempotencia.OPERACION_CLIENTE,
@@ -166,13 +207,19 @@ async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> A
             )
     except _ERRORES as e:
         raise _traducir(e) from None
+    if not isinstance(resultado, JSONResponse):
+        return await _ficha_segun_permiso(tx, resultado)
+    # La repetición trae la respuesta guardada entera: el permiso es el de ahora.
+    ficha = await _ficha_segun_permiso(tx, json.loads(bytes(resultado.body)))
+    repetida = {CABECERA_REPETIDA: "true"}
+    return JSONResponse(status_code=resultado.status_code, content=ficha, headers=repetida)
 
 
 @router.patch("/{cliente_id}", response_model=ClienteOut)
 async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) -> Any:
     try:
         with traducir_errores_db():
-            return await g.editar(
+            ficha = await g.editar(
                 tx.conn,
                 tx.sesion.tenant_id,
                 cliente_id,
@@ -185,14 +232,34 @@ async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) ->
             )
     except _ERRORES as e:
         raise _traducir(e) from None
+    return await _ficha_segun_permiso(tx, ficha)
 
 
 @router.post("/{cliente_id}/unir", response_model=UnionClientesOut)
 async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> Any:
     try:
-        return await g.unir(tx.conn, tx.sesion.tenant_id, cliente_id, datos.absorber_id)
+        union = await g.unir(tx.conn, tx.sesion.tenant_id, cliente_id, datos.absorber_id)
     except _ERRORES as e:
         raise _traducir(e) from None
+    return {**union, "cliente": await _ficha_segun_permiso(tx, union["cliente"])}
+
+
+@router.post("/{cliente_id}/telefono/confirmar", response_model=ClienteOut)
+async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono, tx: Gestionar) -> Any:
+    try:
+        with traducir_errores_db():
+            ficha = await g.confirmar_telefono(
+                tx.conn, tx.sesion.tenant_id, cliente_id, datos.telefono, puede_ver=await _puede_ver(tx)
+            )
+    except g.ErrorClienteDuplicado as e:
+        extra = {"cliente_id": str(e.cliente_id)}
+        if e.nombre is not None:
+            extra["cliente_nombre"] = e.nombre
+            eventos.lectura_cliente(tx.sesion, e.cliente_id)
+        raise error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra) from None
+    except _ERRORES as e:
+        raise _traducir(e) from None
+    return await _ficha_segun_permiso(tx, ficha)
 
 
 @router.post(

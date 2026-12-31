@@ -75,7 +75,7 @@ datos personales. En su lugar el servicio loguea método, ruta sin query, estado
 | `GET /negocios/{slug}/reservas/{reserva_id}/huecos?desde=&hasta=` | Exige la sesión y que el turno sea de esa persona. Misma forma que `GET /negocios/{slug}/huecos` (incluidos `limite_alcanzado` y `ultima_fecha`), pero el servicio y el profesional son los del turno, el propio turno no cuenta como ocupado (se puede correrlo a un horario que se solape con el actual), su horario actual no se ofrece y cada horario dura lo que dura el turno (mover conserva la duración), aunque el negocio haya cambiado la del servicio después de reservar; `mover` valida el mismo intervalo. Solo para un turno que todavía se puede cambiar: 409 si está fuera de plazo, ya no está vigente o tiene un cambio esperando al negocio. |
 | `GET /negocios/{slug}/mis-turnos` | Exige la sesión del negocio. `{turnos[{id, codigo, servicio, profesional, inicio, fin, estado, inicio_propuesto, fin_propuesto, cambio_vence_en}], cancelados[{id, servicio, profesional, inicio, fin, desenlace, motivo}]}`, siempre de la persona de la sesión. `turnos` trae solo los pendientes o confirmados que todavía no terminaron (hasta 50, del más próximo al más lejano). `cancelados` trae los que no salieron (hasta 50), hasta 7 días después del horario que tenían: `desenlace` es `rechazado`, `vencido` (venció sin respuesta) o `cancelado`, y `motivo` es el que escribió el negocio al rechazar, o `null`. Los tres últimos campos de cada elemento de `turnos` son el cambio de horario que espera la aprobación del negocio (el horario pedido y hasta cuándo vence); son `null` si no hay ninguno o si ya venció. |
 | `POST /negocios/{slug}/sesion/reautenticar` | Cuerpo `{email, codigo}` (el email de la sesión y un código nuevo, pedido con `POST /codigos`). Con el código correcto la sesión vuelve a tener una verificación reciente: 200 `{estado: "reautenticada", vigencia_minutos: 10}`. Sin sesión, 401 `sesion_invalida` (no gasta el código); código que no sirve o email de otra persona, 401 `codigo_invalido`; el mismo tope de intentos fallidos por IP que el ingreso (429 `demasiados_intentos`). |
-| `PATCH /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. Cuerpo `{nombre?, telefono?}` (lo que no se manda no cambia), con las mismas validaciones y normalización que al reservar. Un teléfono que ya es de otra ficha se guarda igual: no une ni pisa nada. 200 con los datos como en `GET`. Hasta 20 cambios por ficha y por hora (429 `demasiados_intentos` con `Retry-After`; lo que no cambia nada no cuenta). |
+| `PATCH /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. Cuerpo `{nombre?, telefono?}` (lo que no se manda no cambia), con las mismas validaciones y normalización que al reservar. Un teléfono que ya es de otra ficha se guarda igual: no une ni pisa nada. 200 con los datos como en `GET`. Hasta 20 pedidos de cambio por ficha y por hora, cambien algo o no (429 `demasiados_intentos` con `Retry-After`). |
 | `POST /negocios/{slug}/mis-datos/email/codigos` | Mismas exigencias. Cuerpo `{email, turnstile_token}`: envía un código al email nuevo, con la vigencia, los intentos y los topes de `POST /codigos`. 202 igual sea de quien sea ese email; 422 `email_sin_cambios` si es el actual. Ese código no abre sesión. |
 | `POST /negocios/{slug}/mis-datos/email` | Sesión y cuerpo `{email, codigo}`. Cambia el email de la ficha de este negocio, avisa al anterior, cierra las otras sesiones y pone una cookie nueva; 200 con los datos como en `GET`. 401 `codigo_invalido`; 409 `email_no_disponible` si es de otra ficha del negocio (no se cambia nada). |
 | `GET /negocios/{slug}/mis-datos` | Exige sesión y un código verificado hace menos de 10 minutos. `{nombre, telefono, email, canales[{canal, identificador, verificado}], politica: {version, aceptada_at} \| null, lista_espera[]}` de la propia ficha, nada más (`lista_espera` trae sus pedidos en cualquier estado). |
@@ -141,10 +141,13 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   misma función de la base con una clave fija (HMAC con dominio propio, sin email ni negocio) y se consulta al final, así un
   pedido rechazado por otro tope no gasta cupo. Al llenarse: 429 `demasiados_pedidos` con `Retry-After`, igual que los
   demás, y una alerta `tope_global_de_codigos_lleno` a Sentry (sin email ni IP).
-- **Pedidos en curso por IP**: las rutas de `enlace-turno` y `aviso-hueco` y las que canjean un código (`/sesion`,
-  `/sesion/reautenticar`, `/mis-datos/email`) admiten juntas hasta 3 a la vez desde una IP, menos que el pool de
-  conexiones (5). Se cuenta en memoria, antes de tomar una conexión; el que sobra es 429 `demasiados_intentos` con
-  `Retry-After: 1`.
+- **Pedidos en curso por IP**: toda ruta que toma una conexión de la base admite, entre todas, hasta 3 conexiones tomadas
+  a la vez por los pedidos de una misma IP, menos que el pool de conexiones (5). El máximo se aplica donde se toma la
+  conexión y dura lo que ella dura; se cuenta en memoria. Sin lugar, el pedido espera sin conexión hasta 3 s, en orden de
+  llegada y con hasta 24 en la fila por IP; pasado eso es 429 `demasiados_intentos` con `Retry-After: 1`. La activación de
+  un código cuyo email ya salió espera su lugar sin ese rechazo. Quienes comparten IP comparten el máximo.
+- **Cuerpo del pedido**: en los métodos que escriben se lee entero antes de llegar a la ruta, con un plazo de 10 s; el que
+  no termina de llegar es 408 `pedido_incompleto` y no ocupa lugar ni conexión.
 - **Topes de intentos fallidos por IP** (al canjear, en `POST /sesion` y en `POST /sesion/reautenticar`, que comparten el
   mismo conteo). Cada código admite 5 intentos en total; quien conozca el email de otra persona podría gastarlos desde su
   conexión y dejarla sin entrar, y un tope solo por hora no alcanza (5 intentos entran en cualquier tope razonable). Por
@@ -291,6 +294,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 405 | `metodo_no_permitido` | Un método que la ruta no admite. |
 | 429 | `demasiados_pedidos` | Tope de códigos por email o por IP, con `Retry-After`. |
 | 429 | `demasiados_intentos` | Tope de intentos fallidos por IP al canjear un código (sobre el código vigente de un email o por hora), con `Retry-After`. |
+| 408 | `pedido_incompleto` | El cuerpo de un método que escribe no terminó de llegar en 10 s. |
 | 413 | `cuerpo_demasiado_grande` | Cuerpo por encima del límite. |
 | 414 | `url_demasiado_larga` | Ruta más query por encima de 2048 bytes. |
 | 422 | `parametros_invalidos` | Parámetro ausente, mal formado o demasiado largo; el cuerpo trae la lista de nombres de los parámetros con problema. |
@@ -311,7 +315,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 404 | `no_encontrado` | Al cancelar, mover o pedir horarios de un turno: no existe, es de otra persona o de otro negocio, o el id no tiene forma de id (todos dan la misma respuesta). |
 | 409 | `fuera_de_plazo` | Faltan menos horas que el plazo del negocio para el turno (o ya pasó); trae `horas_plazo` y, desde el enlace del turno, `contacto` (el del local, si lo cargó). |
 | 404 | `enlace_no_disponible` | El enlace del turno no sirve: inexistente, revocado, vencido, de otro negocio, de un turno cancelado (también el rechazado y el vencido) o que ya empezó, o de una ficha anonimizada (todos dan la misma respuesta). |
-| 429 | `demasiados_intentos` | Demasiados intentos fallidos desde una IP al canjear un código o con un enlace que no sirve, demasiados pedidos a la vez desde una IP o demasiados cambios de los propios datos (con `Retry-After`). |
+| 429 | `demasiados_intentos` | Demasiados intentos fallidos desde una IP al canjear un código o con un enlace que no sirve, demasiados pedidos a la vez desde una IP o demasiados pedidos de cambio de los propios datos (con `Retry-After`). |
 | 409 | `turno_no_modificable`, `cambio_ya_pendiente`, `demasiados_cambios` | El turno ya estaba cancelado o terminado; ya hay un cambio de horario esperando al negocio; o el turno (3) o la persona (10) llegó al tope de movimientos. |
 | 422 | `horario_pasado`, `horario_sin_cambios` | El horario nuevo ya pasó o es el que el turno ya tiene. |
 | 404 | `negocio_inexistente` | El negocio desapareció entre resolver el slug y leer su anticipación máxima. |

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from turnos_negocio import ZONA_HORARIA
 
+from dashboard_backend import hoy
 from dashboard_backend import idempotencia as idem
 from dashboard_backend import mensajes as m
 from dashboard_backend.tests.soporte_agenda import ConnAgenda, hora
@@ -67,7 +68,19 @@ class ConnMensajes(ConnAgenda):
         if sql == m.SQL_SERVICIOS_DE_PEDIDOS:
             self.ejecutado.append((sql, args))
             return [{"id": i, "service_name": "Corte"} for i in args[1]]
+        if sql == hoy.SQL_PERSONAS_DEL_HUECO:
+            self.ejecutado.append((sql, args))
+            return [
+                {"end_customer_id": i, "customer_name": self.fichas[i]["name"], "enviado_at": self._avisado(i)}
+                for i in args[1]
+                if i in self.fichas and args[0] == self.tenant
+            ]
         return await super().fetch(sql, *args)
+
+    def _avisado(self, ficha):
+        avisos = {a["id"] for a in self.avisos}
+        fechas = [e["confirmado_at"] for e in self.envios if e["args"][1] == ficha and e["args"][4] in avisos]
+        return max(fechas, default=None)
 
     async def fetchrow(self, sql, *args):
         propio = bool(args) and args[0] == self.tenant

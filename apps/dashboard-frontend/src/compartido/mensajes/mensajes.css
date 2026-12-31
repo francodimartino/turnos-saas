@@ -14,7 +14,7 @@
   column-gap: var(--ui-e3);
   width: 100%;
   min-width: 2.75rem;
-  min-height: 4rem;
+  min-height: 3.5rem;
   padding: var(--ui-e2) var(--ui-e3);
   border: 3px solid transparent;
   border-bottom: 1px solid var(--ui-linea);
@@ -54,6 +54,25 @@
   font-weight: 700;
 }
 
+.mensajes-enviado {
+  padding: var(--ui-e1) var(--ui-e3);
+  border-radius: 999px;
+  background: var(--menta);
+  color: var(--tinta);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.mensajes-cuenta {
+  margin: calc(var(--ui-e2) * -1) 0 0;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.mensajes-final {
+  margin: 0;
+}
+
 .mensajes-texto,
 .mensajes-pregunta,
 .mensajes-fallo {
@@ -83,7 +102,13 @@
   resize: vertical;
 }
 
+/* "Sí, lo envié" y "Todavía no", lado a lado. */
+.mensajes-pregunta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .mensajes-pregunta p {
+  grid-column: 1 / -1;
   font-family: var(--f-titulo);
   font-size: 1.25rem;
   font-weight: 700;

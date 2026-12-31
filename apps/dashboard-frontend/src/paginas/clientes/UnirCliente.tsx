@@ -12,7 +12,7 @@ import {
 } from "../../api/clientes";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
-import { fallaAlGuardar } from "./estadosClientes";
+import { fallaAlGuardar } from "../../compartido/errores";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 interface Props {
@@ -21,6 +21,11 @@ interface Props {
   alUnir: (resultado: ResultadoUnion) => void;
   /** Tras un intento sin respuesta: hay que volver a pedir la ficha y la lista. */
   alDudar: () => void;
+  /**
+   * Abierta desde otro lado, sin botón propio: ya con la otra ficha elegida o, si no se la conoce, en el buscador.
+   */
+  desde?: { otra: Ficha | null };
+  alCerrar?: (unidas: boolean) => void;
 }
 
 /** Mensaje de un rechazo según el código del backend: nunca se muestra el texto que mande el servidor. */
@@ -33,6 +38,8 @@ export function mensajeDeUnion(e: unknown): string {
       return "Una de las fichas ya fue anonimizada y no se puede unir.";
     case "canal_en_conflicto":
       return "Las dos fichas tienen una cuenta distinta del mismo canal (por ejemplo, dos cuentas de Telegram o dos emails verificados). No se pueden unir sin decidir antes cuál es de la persona.";
+    case "notas_demasiado_largas":
+      return "Las notas de las dos fichas no entran juntas (hasta 1000 caracteres). Acortá las de una y volvé a unirlas: todavía no se unió nada.";
     case "cliente_no_encontrado":
       return "No encontramos una de las fichas. Es posible que ya no exista: actualizá la lista.";
     default:
@@ -155,19 +162,19 @@ function ElegirCualQueda({
 }
 
 /** Unir dos fichas de la misma persona: busca la otra, explica qué ficha queda y pide confirmación expresa. */
-export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
-  const [abierto, setAbierto] = useState(false);
+export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props) {
+  const [abierto, setAbierto] = useState(desde !== undefined);
   const [sinSaber, setSinSaber] = useState(false);
   // Cerrar la hoja abandona la búsqueda en curso: su respuesta ya no se muestra.
   const busqueda = useRef(0);
   const [escrito, setEscrito] = useState("");
   const [resultados, setResultados] = useState<ClienteListado[] | null>(null);
   const [truncado, setTruncado] = useState(false);
-  const [elegido, setElegido] = useState<ClienteListado | null>(null);
+  const [elegido, setElegido] = useState<Ficha | null>(desde?.otra ?? null);
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function cerrar() {
+  function cerrar(unidas = false) {
     busqueda.current += 1;
     setTrabajando(false);
     setAbierto(false);
@@ -176,6 +183,7 @@ export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
     setTruncado(false);
     setElegido(null);
     setError(null);
+    alCerrar?.(unidas);
   }
 
   async function buscar(e: FormEvent) {
@@ -201,7 +209,7 @@ export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
     setError(null);
     try {
       const r = await unirClientes(queda.id, seVa.id);
-      cerrar();
+      cerrar(true);
       alUnir(r);
     } catch (err) {
       if (fallaAlGuardar(err)) setSinSaber(true);
@@ -212,14 +220,17 @@ export function UnirCliente({ cliente, alUnir, alDudar }: Props) {
 
   return (
     <>
-      <button type="button" className="clientes-enlace" onClick={() => setAbierto(true)}>
-        Unir con otra ficha
-      </button>
+      {!desde && (
+        <button type="button" className="clientes-enlace" onClick={() => setAbierto(true)}>
+          Unir con otra ficha
+        </button>
+      )}
       {abierto && (
         <Hoja
           titulo={elegido ? "¿Cuál ficha queda?" : "¿Con cuál la unís?"}
-          textoCerrar="Volver"
-          alCerrar={cerrar}
+          // La segunda es una confirmación: se sale con "Volver"; la búsqueda, con "Cerrar".
+          textoCerrar={elegido ? "Volver" : "Cerrar"}
+          alCerrar={() => cerrar()}
           // Con la unión en curso no se puede salir; una búsqueda sí se puede abandonar.
           bloqueada={trabajando && elegido !== null}
         >

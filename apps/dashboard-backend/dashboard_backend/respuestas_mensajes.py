@@ -37,6 +37,8 @@ class BorradoresDeHuecoOut(BaseModel):
     borradores: list[BorradorOut]
     # Les sirve el hueco pero no tienen un teléfono válido: no se les creó aviso.
     sin_telefono: list[SinTelefonoOut]
+    # Les falta el aviso y quedaron fuera de esta tanda: salen en el pedido siguiente.
+    restantes: int
 
 
 class EnvioOut(BaseModel):

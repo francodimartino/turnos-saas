@@ -59,6 +59,14 @@ class TurnoDetalleOut(TurnoBaseOut):
     customer_phone: str | None
     service_duration_minutes: int
     service_price: Numero
+    # Hay un enlace privado del turno que todavía sirve: se puede anular.
+    enlace_en_uso: bool
+
+
+class EnlaceAnuladoOut(BaseModel):
+    """`POST /turnos/{id}/enlace/anular`: ya no queda ningún enlace privado que sirva."""
+
+    enlace_en_uso: bool
 
 
 class CalendarioOut(BaseModel):
