@@ -59,6 +59,10 @@ class ErrorNombreInvalido(ErrorCliente):
     """El nombre quedó vacío tras recortarlo."""
 
 
+class ErrorNotasInvalidas(ErrorCliente):
+    """Las notas llevan caracteres que la base no admite."""
+
+
 class ErrorCampoNulo(ErrorCliente):
     """`phone` o `name` vinieron explícitamente en `null` en una edición."""
 
@@ -253,6 +257,15 @@ async def crear(
     return c.presentar(fila)
 
 
+def _notas(valor: str | None) -> str | None:
+    """Las notas recortadas; vacías (o `None`) es borrarlas. El largo máximo lo controla el esquema de entrada."""
+    if valor is None:
+        return None
+    if "\x00" in valor:
+        raise ErrorNotasInvalidas
+    return valor.strip() or None
+
+
 async def editar(
     conn: Any,
     tenant_id: uuid.UUID,
@@ -262,6 +275,7 @@ async def editar(
     extra_data: dict[str, Any] | None,
     enviados: set[str],
     email: str | None = None,
+    notas: str | None = None,
 ) -> dict[str, Any]:
     if ("name" in enviados and name is None) or ("phone" in enviados and phone is None):
         raise ErrorCampoNulo
@@ -270,6 +284,9 @@ async def editar(
     # `email` enviado en null borra el email de la ficha; sin enviar, no se toca.
     cambia_email = "email" in enviados
     correo = c.normalizar_email(email) if email is not None else None
+    # `notas` en null o vacías las borra; sin enviar, no se tocan.
+    cambia_notas = "notas" in enviados
+    texto_notas = _notas(notas)
     extra = await _extra_data(conn, tenant_id, extra_data) if extra_data is not None else None
     actual = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
     if actual is None:
@@ -296,6 +313,8 @@ async def editar(
         None if extra is None else json.dumps(extra),
         cambia_email,
         correo,
+        cambia_notas,
+        texto_notas,
     )
     if fila is None:
         # Otro request anonimizó o unió la ficha (y confirmó) entre la lectura y este UPDATE: ya no es editable.
@@ -307,6 +326,8 @@ async def editar(
     ]
     if cambia_email:
         cambiados.append("email")
+    if cambia_notas:
+        cambiados.append("notas")
     await registrar(conn, "customer_updated", "end_customers", cliente_id, {"campos": sorted(cambiados)})
     return await _presentar(conn, tenant_id, fila)
 

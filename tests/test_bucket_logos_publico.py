@@ -19,7 +19,9 @@ LINEA_DE_BACKUPS = re.compile(r"R2|backup", re.IGNORECASE)
 def _versionados() -> list[Path]:
     salida = run_git("-C", str(RAIZ), "ls-files", "-z", text=False).stdout.decode("utf-8")
     rutas = [RAIZ / r for r in salida.split("\0") if r]
-    return [r for r in rutas if r.suffix in EXTENSIONES and r.is_file() and "node_modules" not in r.parts]
+    return [
+        r for r in rutas if r.suffix in EXTENSIONES and r.is_file() and "node_modules" not in r.relative_to(RAIZ).parts
+    ]
 
 
 def _infractores(texto: str) -> list[str]:

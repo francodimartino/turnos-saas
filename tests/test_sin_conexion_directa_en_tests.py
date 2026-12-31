@@ -26,7 +26,7 @@ def _archivos_de_test() -> list[Path]:
         *RAIZ.glob("apps/**/conftest.py"),
         *RAIZ.glob("platform/**/conftest.py"),
     ]
-    return sorted({c for c in candidatos if c != HELPER and "node_modules" not in c.parts})
+    return sorted({c for c in candidatos if c != HELPER and "node_modules" not in c.relative_to(RAIZ).parts})
 
 
 def _infracciones(archivos: list[Path]) -> list[str]:

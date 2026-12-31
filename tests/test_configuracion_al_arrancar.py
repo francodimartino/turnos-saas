@@ -27,9 +27,8 @@ EXCEPCIONES = {
 }
 
 
-def _es_de_prueba(ruta: Path) -> bool:
-    partes = set(ruta.parts)
-    return "tests" in partes or ruta.name.startswith("test_") or ruta.name == "conftest.py"
+def _es_de_prueba(relativa: Path) -> bool:
+    return "tests" in relativa.parts or relativa.name.startswith("test_") or relativa.name == "conftest.py"
 
 
 def _lecturas_de_entorno(ruta: Path) -> list[int]:
@@ -54,7 +53,8 @@ def _archivos_de_operacion() -> list[Path]:
     archivos = []
     for carpeta in CARPETAS:
         for ruta in sorted((RAIZ / carpeta).rglob("*.py")):
-            if "node_modules" in ruta.parts or _es_de_prueba(ruta) or ruta.name in MODULOS_DE_CONFIGURACION:
+            relativa = ruta.relative_to(RAIZ)
+            if "node_modules" in relativa.parts or _es_de_prueba(relativa) or ruta.name in MODULOS_DE_CONFIGURACION:
                 continue
             archivos.append(ruta)
     return archivos

@@ -61,7 +61,7 @@ def test_a_uuid():
 def test_ningun_flujo_tiene_su_propia_copia_de_lo_compartido():
     copias = []
     for archivo in RAIZ.rglob("*.py"):
-        if "tests" in archivo.parts or archivo.name == "compartido.py":
+        if "tests" in archivo.relative_to(RAIZ).parts or archivo.name == "compartido.py":
             continue
         texto = archivo.read_text(encoding="utf-8")
         if re.search(
@@ -176,7 +176,8 @@ def test_el_bot_no_tiene_su_propia_lectura_de_la_anticipacion_maxima():
     copias = [
         archivo.name
         for archivo in RAIZ.rglob("*.py")
-        if "tests" not in archivo.parts and "booking_max_advance_days" in archivo.read_text(encoding="utf-8")
+        if "tests" not in archivo.relative_to(RAIZ).parts
+        and "booking_max_advance_days" in archivo.read_text(encoding="utf-8")
     ]
     assert copias == []
 

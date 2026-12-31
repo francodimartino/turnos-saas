@@ -1,4 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ErrorApi, registrarAlPerderNegocio, registrarAlPerderSesion, type NegocioPerdido } from "../api/cliente";
 import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
@@ -41,7 +51,7 @@ interface ValorSesion {
   /** Vuelve a consultar al backend quién es el usuario. Devuelve la sesión o null si no hay un negocio activo. */
   recargar: () => Promise<Sesion | null>;
   /**
-   * Pasa a otro negocio sin cerrar sesión. `alEntrar` corre cuando el backend ya aceptó y antes de cambiar. Si primero
+   * Pasa a otro negocio sin cerrar sesión. `alEntrar` (la navegación) corre cuando el backend ya aceptó, y se pinta junto con el cambio. Si primero
    * falta el segundo factor devuelve la pantalla a la que hay que ir y anota el negocio en `negocioTrasMfa`.
    */
   entrar: (tenantId: string, alEntrar?: () => void) => Promise<ResultadoDeEntrar>;
@@ -203,13 +213,20 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         throw e;
       }
       soltarPasoMfa();
-      alEntrar?.();
       soltarNegocio();
       fijarNegocio(tenantId);
-      await recargar();
+      const resuelta = await resolverSesion();
+      if (alEntrar === undefined) aplicar(resuelta);
+      else
+        // El `navegar` de `alEntrar` es una transición del enrutador y React pinta cada transición por separado: van en
+        // la misma para que el negocio nuevo no se vea nunca con la pantalla en la que estaba el anterior.
+        startTransition(() => {
+          alEntrar();
+          aplicar(resuelta);
+        });
       return "ok";
     },
-    [definirPasoMfa, recargar, soltarNegocio, soltarPasoMfa],
+    [aplicar, definirPasoMfa, soltarNegocio, soltarPasoMfa],
   );
 
   useEffect(

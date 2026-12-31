@@ -195,7 +195,8 @@ def _codigo_fuente() -> str:
     patrones = ("apps/**/*.py", "apps/*-frontend/src/**/*.ts*", "apps/*-frontend/.env.example", "supabase/config.toml")
     for patron in patrones:
         for ruta in RAIZ.glob(patron):
-            if "node_modules" not in ruta.parts and "tests" not in ruta.parts and ".test." not in ruta.name:
+            partes_de_ruta = ruta.relative_to(RAIZ).parts
+            if not {"node_modules", "tests"} & set(partes_de_ruta) and ".test." not in ruta.name:
                 partes.append(ruta.read_text(encoding="utf-8", errors="ignore"))
     return "\n".join(partes)
 
@@ -715,7 +716,7 @@ def _comandos_uvicorn() -> list[str]:
     comandos = [str(s["startCommand"]) for s in SERVICIOS.values() if "uvicorn" in str(s.get("startCommand", ""))]
     comandos += [str(s["command"]) for s in compose["services"].values() if "uvicorn" in str(s.get("command", ""))]
     for dockerfile in RAIZ.rglob("Dockerfile*"):
-        if "node_modules" in dockerfile.parts or dockerfile.name.endswith("dockerignore"):
+        if "node_modules" in dockerfile.relative_to(RAIZ).parts or dockerfile.name.endswith("dockerignore"):
             continue
         comandos += [
             linea for linea in dockerfile.read_text(encoding="utf-8").splitlines() if "uvicorn" in linea.split("#")[0]

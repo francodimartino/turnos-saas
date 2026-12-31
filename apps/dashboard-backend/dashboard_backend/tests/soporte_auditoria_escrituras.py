@@ -495,6 +495,22 @@ async def _borrar_bloqueo(e: Escritura) -> Envio:
     return e.en_b("DELETE", f"/bloqueos-disponibilidad/{await e.bloqueo_nuevo()}")
 
 
+# --- lista de espera ----------------------------------------------------------------------------------------------
+
+
+@caso("DELETE", "/lista-espera/{pedido_id}", "waitlist_entry_cancelled")
+async def _baja_de_pedido(e: Escritura) -> Envio:
+    # Los pedidos los crea la web de reservas: acá se siembra directo.
+    pedido = await e.db.fetchval(
+        "insert into public.lista_espera (end_customer_id, service_id, dia, franja) "
+        "values ($1, $2, $3, 'cualquiera') returning id",
+        e.datos["cliente"],
+        e.datos["servicio"],
+        INICIO_TURNO.date(),
+    )
+    return e.en_b("DELETE", f"/lista-espera/{pedido}")
+
+
 # --- Google Calendar ----------------------------------------------------------------------------------------------
 
 

@@ -221,7 +221,8 @@ def test_los_avisos_de_turnos_no_comparten_el_tope_del_servicio():
 
     raiz = Path(__file__).resolve().parents[3]
     for ruta in (raiz / "apps").rglob("*.py"):
-        if "web_backend" in ruta.parts or "tests" in ruta.parts:
+        partes = ruta.relative_to(raiz).parts
+        if "web_backend" in partes or "tests" in partes:
             continue
         assert "registrar_pedido_codigo_global" not in ruta.read_text(encoding="utf-8"), ruta
 

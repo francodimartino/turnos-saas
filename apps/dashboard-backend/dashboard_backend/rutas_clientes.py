@@ -12,6 +12,9 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
                                            quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
+Las `notas` internas de la ficha salen en el detalle, el alta, la edición y la unión, nunca en el listado, y se
+escriben con el PATCH (la auditoría nombra el campo, no su valor).
+
 No hay ruta DELETE: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
 Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `gestion_clientes` y `clientes`, que no
@@ -90,6 +93,8 @@ def _traducir(e: Exception) -> HTTPException:
         return error_http(422, "email_invalido", "El email no es válido")
     if isinstance(e, g.ErrorNombreInvalido):
         return error_http(422, "nombre_invalido", str(e) or "El nombre es obligatorio")
+    if isinstance(e, g.ErrorNotasInvalidas):
+        return error_http(422, "notas_invalidas", "Las notas contienen caracteres no válidos")
     if isinstance(e, g.ErrorCampoNulo):
         return error_http(422, "campo_nulo", "phone y name no pueden ser nulos")
     if isinstance(e, g.ErrorClienteInexistente):
@@ -176,6 +181,7 @@ async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) ->
                 datos.extra_data,
                 set(datos.model_fields_set),
                 datos.email,
+                datos.notas,
             )
     except _ERRORES as e:
         raise _traducir(e) from None
