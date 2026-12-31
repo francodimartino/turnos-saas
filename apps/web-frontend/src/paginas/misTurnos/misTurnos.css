@@ -93,9 +93,14 @@
   padding: 0;
 }
 
+.turno .ui-talon-cuerpo {
+  padding: 20px;
+}
+
+/* Las muescas en px: con la raíz de 17 px, las de la variante "tarea" (en rem) dan más de 22. */
 .ui-talon.turno .ui-talon-pie {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  --ui-muesca: 22px;
+  padding: 14px 20px;
 }
 
 .lista-anteriores {
@@ -133,6 +138,15 @@
   border: 1.5px solid var(--linea);
 }
 
+.turno-talon .ui-talon-cuerpo {
+  padding: 20px;
+}
+
+.ui-talon.turno-talon .ui-talon-pie {
+  --ui-muesca: 22px;
+  padding: 14px 20px;
+}
+
 .turno-talon-rotulo {
   font-size: 13px;
   font-weight: 700;
@@ -153,6 +167,24 @@
   background: var(--ui-alerta-fondo);
   color: var(--ui-alerta);
   font-size: 15px;
+}
+
+/* Qué pasó con el pedido de cambio: franja dentro de la tarjeta. */
+.mis-turnos .resultado-cambio {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ui-alerta-fondo);
+  color: var(--ui-tinta);
+  font-size: 14px;
+}
+
+.mis-turnos .resultado-cambio-aprobado {
+  background: var(--ui-exito-fondo);
+}
+
+.resultado-cambio strong {
+  display: block;
 }
 
 .panel-turno {

@@ -41,6 +41,7 @@ export function HojaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, sinSal
         <>
           <Talon
             aria-label={`Talón de ${turno.servicio}`}
+            variante="tarea"
             className="turno-talon"
             pie={
               <p>

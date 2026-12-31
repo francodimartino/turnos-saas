@@ -135,7 +135,8 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
     lista.
   - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
     queda en algo que no desaparece (buscador, nombre de la ficha o la confirmación).
-- `/equipo` (`manage_staff`): la lista y, al tocar una persona, su ficha: desactivar (con confirmación) o reactivar;
+- `/equipo` (`manage_staff`): la lista y, al tocar una persona, su ficha: desactivar (con confirmación) o reactivar (queda como
+  invitación pendiente hasta que la persona acepte);
   invitar, editar permisos (un interruptor por permiso) y dar/quitar owner solo lo ve el owner.
   El catálogo de permisos con su descripción está en `src/paginas/staff/catalogoPermisos.ts`.
 - Google Calendar, en la ficha de cada profesional (`/profesionales`). La vuelta de Google puede llegar a

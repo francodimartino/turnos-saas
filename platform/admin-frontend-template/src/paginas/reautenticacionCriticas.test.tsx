@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { ProveedorReautenticacion } from "../auth/Reautenticacion";
 import { instalarBackend } from "../test/falsoBackend";
 import { Settings } from "./Settings";
@@ -164,7 +165,11 @@ describe("configuración de plataforma con reautenticación", () => {
 
   it("ventana vigente: guarda con un solo PUT", async () => {
     const b = instalarBackend({ "GET /settings": [{ cuerpo: { [CLAVE]: 90 } }], [PUT]: [GUARDADO] });
-    conProveedor(<Settings />);
+    conProveedor(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
     await guardar120();
     expect(await screen.findByText(/Guardado: 90 → 120/)).toBeInTheDocument();
     expect(b.cuantas(PUT)).toBe(1);
@@ -176,7 +181,11 @@ describe("configuración de plataforma con reautenticación", () => {
       [PUT]: [REAUTENTICACION, GUARDADO],
       [VERIFICAR]: [OK_MFA],
     });
-    conProveedor(<Settings />);
+    conProveedor(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
     const usuario = await guardar120();
     await escribirCodigo(usuario, "123456");
     expect(await screen.findByText(/Guardado: 90 → 120/)).toBeInTheDocument();
@@ -189,7 +198,11 @@ describe("configuración de plataforma con reautenticación", () => {
       [PUT]: [REAUTENTICACION, GUARDADO],
       [VERIFICAR]: [CODIGO_MAL],
     });
-    conProveedor(<Settings />);
+    conProveedor(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
     const usuario = await guardar120();
     await escribirCodigo(usuario, "000000");
     await screen.findByText(/código/i, { selector: "#error-reautenticacion" });
@@ -200,7 +213,11 @@ describe("configuración de plataforma con reautenticación", () => {
 
   it("cancelar el diálogo no guarda y deja el valor escrito", async () => {
     const b = instalarBackend({ "GET /settings": [{ cuerpo: { [CLAVE]: 90 } }], [PUT]: [REAUTENTICACION, GUARDADO] });
-    conProveedor(<Settings />);
+    conProveedor(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
     const usuario = await guardar120();
     await usuario.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancelar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("la configuración no se guardó");

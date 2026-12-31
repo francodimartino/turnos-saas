@@ -20,6 +20,9 @@ vigente es el 401 `sesion_invalida` de siempre (y no gasta el código); con la s
 
 Los endpoints que cambian datos (`POST`) exigen `Origin` propio (`MiddlewareOrigen`, en `app.py`). Este módulo solo
 traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos` y el SQL en `consultas_acceso`.
+
+Canjear un código (`/sesion` y `/sesion/reautenticar`) admite además un máximo de pedidos en curso por IP, antes de
+tomar una conexión (`dependencias.lugar_por_ip`): el canje hace fila en un candado por IP.
 """
 
 import logging
@@ -33,6 +36,7 @@ from turnos_proteccion_login import ip_real, ip_visitante
 
 from web_backend import acceso, cookie_sesion, datos_propios, eventos, externos
 from web_backend.dependencias import (
+    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     correo_actual,
@@ -236,6 +240,7 @@ async def pedir_codigo(
 
 @router.post(
     "/negocios/{slug}/sesion",
+    dependencies=CON_LUGAR_POR_IP,
     response_model=SesionIniciadaOut,
     responses={**errores(401, 429, escribe=True, borra_cookie_en_401=False), 200: {"headers": COOKIE_DE_SESION}},
 )
@@ -311,6 +316,7 @@ async def cerrar_sesion(slug: Slug, request: Request, response: Response, pool: 
 
 @router.post(
     "/negocios/{slug}/sesion/reautenticar",
+    dependencies=CON_LUGAR_POR_IP,
     response_model=ReautenticadaOut,
     responses=errores(401, 429, escribe=True),
     openapi_extra=cuerpo_json(ReautenticarIn),

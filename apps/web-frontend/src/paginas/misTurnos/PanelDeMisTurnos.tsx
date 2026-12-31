@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { Negocio } from "../../api/negocios";
 import { ErrorApi } from "../../api/cliente";
 import { cerrarSesion } from "../../api/sesion";
@@ -7,6 +7,7 @@ import { cancelarTurno, moverTurno, verMisTurnos, type TurnoCancelado, type Turn
 import { instanteDe, zonaValida } from "../../compartido/horarios/fechas";
 import type { Horario } from "../../compartido/horarios/tipos";
 import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
+import { motivoDeNoVer, NoSabemos, type EstadoAlVerMisTurnos } from "../../compartido/NoSabemos";
 import { Boton } from "../../compartido/ui/Boton";
 import { mensajeAlCerrarSesion } from "../../compartido/mensajesDeError";
 import { descripcion as texto, resultadoIncierto } from "../../compartido/turnos";
@@ -75,6 +76,9 @@ function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: 
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [foco, setFoco] = useState(0);
+  /** Lo que se pidió y no se sabe si se hizo (`inicio`: el horario pedido al mover; `null`: una cancelación). */
+  const [duda, setDuda] = useState<{ turno: TurnoPropio; inicio: string | null } | null>(null);
+  const pidieronFoco = (useLocation().state as Partial<EstadoAlVerMisTurnos> | null)?.enfocarTitulo === true;
   const titulo = useRef<HTMLHeadingElement>(null);
   /** Ya se vieron los turnos de alguien: si después no hay sesión, es un cambio de persona. */
   const vioTurnos = useRef(false);
@@ -82,8 +86,8 @@ function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: 
   // Tras un cambio de persona el foco va al título: lo que lo tenía ya no existe.
   const vuelta = entrada.vuelta;
   useEffect(() => {
-    if (vuelta > 0) titulo.current?.focus();
-  }, [vuelta]);
+    if (vuelta > 0 || pidieronFoco) titulo.current?.focus();
+  }, [vuelta, pidieronFoco]);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
 
@@ -176,36 +180,59 @@ function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: 
       ? `Listo: tu turno de ${servicio} ahora es el ${texto(r.inicio, zona)}.`
       : `Pedimos mover tu turno de ${servicio} al ${texto(r.inicio_propuesto, zona)}. Tu turno sigue en su horario original (${texto(r.inicio, zona)}) hasta que el negocio responda.`;
 
-  /** El pedido pudo haberse hecho: se relee la lista para saber cómo quedó (`inicio`: el horario pedido al mover). */
-  const releer = async (turno: TurnoPropio, inicio: string | null, senal: AbortSignal) => {
-    const duda = inicio === null ? "No pudimos confirmar si se canceló." : "No pudimos confirmar si se cambió.";
+  const dudaDe = (inicio: string | null) => (inicio === null ? "No pudimos confirmar si se canceló." : "No pudimos confirmar si se cambió.");
+
+  /** Muestra la lista recién leída y lo que dice de un pedido sin respuesta. */
+  const mostrarComoQuedo = (leido: Awaited<ReturnType<typeof verMisTurnos>>, turno: TurnoPropio, inicio: string | null) => {
+    const sinSaber = dudaDe(inicio);
+    setLista({ tipo: "listo", turnos: porInicio(leido.turnos), cancelados: leido.cancelados });
+    const vigente = leido.turnos.find((t) => t.id === turno.id);
+    if (inicio === null) {
+      if (vigente !== undefined) terminar(`${sinSaber} Tu turno de ${turno.servicio} por ahora sigue agendado: esperá unos instantes antes de volver a intentar.`);
+      else if (leido.cancelados.some((t) => t.id === turno.id && t.desenlace === "cancelado")) terminar(`Cancelaste tu turno de ${turno.servicio} del ${texto(turno.inicio, zona)}.`);
+      else terminar(`${sinSaber} Ese turno ya no está entre los próximos.`);
+    } else if (vigente === undefined) {
+      terminar(`${sinSaber} Ese turno ya no está entre los próximos.`);
+    } else if (mismoInstante(vigente.inicio, inicio) || mismoInstante(vigente.inicio_propuesto, inicio)) {
+      terminar(avisoDeCambio(vigente, turno.servicio));
+    } else {
+      terminar(`${sinSaber} Tu turno de ${turno.servicio} por ahora sigue el ${texto(vigente.inicio, zona)}.`);
+    }
+  };
+
+  /** Si la lista prueba que el pedido se hizo. */
+  const quedoHecho = (leido: Awaited<ReturnType<typeof verMisTurnos>>, turno: TurnoPropio, inicio: string | null) =>
+    inicio === null
+      ? leido.cancelados.some((t) => t.id === turno.id && t.desenlace === "cancelado")
+      : leido.turnos.some((t) => t.id === turno.id && (mismoInstante(t.inicio, inicio) || mismoInstante(t.inicio_propuesto, inicio)));
+
+  /**
+   * El pedido pudo haberse hecho: se relee la lista y, si no lo prueba, se dice que no se sabe. `aPedido`: la persona tocó
+   * "Ver cómo quedó" y se le muestra lo que haya. Devuelve por qué no se pudo ver.
+   */
+  const releer = async (turno: TurnoPropio, inicio: string | null, senal: AbortSignal, aPedido = false): Promise<string | null> => {
     let leido;
     try {
       leido = await verMisTurnos(slug, senal);
     } catch (e) {
-      if (senal.aborted) return;
+      if (senal.aborted) return null;
       if (e instanceof ErrorApi && e.estado === 401) {
-        sesionVencida(`${duda} Tu sesión venció: pedí un código nuevo para ver cómo quedó.`, null);
-        return;
+        sesionVencida(`${dudaDe(inicio)} Tu sesión venció: pedí un código nuevo para ver cómo quedó.`, null);
+        return null;
       }
-      setLista({ tipo: "error", mensaje: `${duda} Revisá tu conexión y fijate cómo quedó antes de volver a intentar.` });
       setAccion(null);
-      return;
+      setDuda({ turno, inicio });
+      return motivoDeNoVer(e, mensajeAlListar(e));
     }
-    if (senal.aborted) return;
-    setLista({ tipo: "listo", turnos: porInicio(leido.turnos), cancelados: leido.cancelados });
-    const vigente = leido.turnos.find((t) => t.id === turno.id);
-    if (inicio === null) {
-      if (vigente !== undefined) terminar(`${duda} Tu turno de ${turno.servicio} por ahora sigue agendado: esperá unos instantes antes de volver a intentar.`);
-      else if (leido.cancelados.some((t) => t.id === turno.id && t.desenlace === "cancelado")) terminar(`Cancelaste tu turno de ${turno.servicio} del ${texto(turno.inicio, zona)}.`);
-      else terminar(`${duda} Ese turno ya no está entre los próximos.`);
-    } else if (vigente === undefined) {
-      terminar(`${duda} Ese turno ya no está entre los próximos.`);
-    } else if (mismoInstante(vigente.inicio, inicio) || mismoInstante(vigente.inicio_propuesto, inicio)) {
-      terminar(avisoDeCambio(vigente, turno.servicio));
-    } else {
-      terminar(`${duda} Tu turno de ${turno.servicio} por ahora sigue el ${texto(vigente.inicio, zona)}.`);
+    if (senal.aborted) return null;
+    if (!aPedido && !quedoHecho(leido, turno, inicio)) {
+      setAccion(null);
+      setDuda({ turno, inicio });
+      return null;
     }
+    setDuda(null);
+    mostrarComoQuedo(leido, turno, inicio);
+    return null;
   };
 
   const confirmarCancelar = (turno: TurnoPropio) =>
@@ -305,7 +332,11 @@ function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: 
         />
       )}
 
-      {lista.tipo === "listo" && (
+      {duda !== null && lista.tipo === "listo" && (
+        <NoSabemos que={duda.inicio === null ? "baja" : "cambio"} estilo="panel" onVer={(senal) => releer(duda.turno, duda.inicio, senal, true)} />
+      )}
+
+      {duda === null && lista.tipo === "listo" && (
         <>
           {lista.turnos.length === 0 ? (
             <p>No tenés turnos por venir.</p>
@@ -318,7 +349,7 @@ function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: 
           )}
           {lista.cancelados.length > 0 && (
             <>
-              <h3 id="mis-turnos-anteriores">Anteriores</h3>
+              <h3 id="mis-turnos-anteriores">No se hicieron</h3>
               <ul className="lista-anteriores" aria-labelledby="mis-turnos-anteriores">
                 {lista.cancelados.map((turno) => (
                   <FilaAnterior key={turno.id} turno={turno} zona={zona} />

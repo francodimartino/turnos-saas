@@ -10,6 +10,7 @@ Reglas:
   - Cada workflow declara `permissions` de nivel superior y son de solo lectura
     (`read-all`, `{}` o solo valores `read`/`none`). Un job que necesite más lo
     pide explícitamente en su propio bloque.
+  - Ningún paso interpola `${{ ... }}` dentro de `run:`: el valor se pegaría como código del script. Se pasa por `env:`.
 
 Uso: politica_workflows.py <archivo-o-directorio> [...]
 
@@ -98,6 +99,18 @@ def _violaciones_del_backup(wf: dict, texto: str, nombre_archivo: str | None) ->
     return violaciones
 
 
+def _violaciones_de_interpolacion(wf: dict) -> list[Violacion]:
+    jobs = wf.get("jobs")
+    violaciones = []
+    for nombre, job in (jobs if isinstance(jobs, dict) else {}).items():
+        pasos = job.get("steps") if isinstance(job, dict) else None
+        for paso in pasos if isinstance(pasos, list) else []:
+            if isinstance(paso, dict) and "${{" in str(paso.get("run", "")):
+                detalle = f"el job `{nombre}` interpola `${{{{ }}}}` dentro de `run:`; pasalo por `env:`"
+                violaciones.append(Violacion("interpolacion_en_run", detalle))
+    return violaciones
+
+
 def revisar(texto: str, nombre_archivo: str | None = None) -> list[Violacion]:
     """Devuelve las violaciones de un workflow; levanta `ErrorPolitica` si no se puede interpretar.
 
@@ -129,6 +142,7 @@ def revisar(texto: str, nombre_archivo: str | None = None) -> list[Violacion]:
                 )
         else:
             violaciones.append(Violacion("permisos_de_escritura", f"`permissions: {permisos}` no es de solo lectura"))
+    violaciones.extend(_violaciones_de_interpolacion(wf))
     violaciones.extend(_violaciones_del_backup(wf, texto, nombre_archivo))
     return violaciones
 

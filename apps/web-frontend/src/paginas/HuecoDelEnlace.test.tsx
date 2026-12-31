@@ -37,7 +37,7 @@ const RESERVA: Esquemas["ReservaOut"] = {
   fin: HUECO.fin,
   vence_en: null,
 };
-const PROPIO = { ...RESERVA, codigo: "K7M4", inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null };
+const PROPIO = { ...RESERVA, codigo: "K7M4", inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null, resultado_cambio: null };
 
 const CON_SESION: RespuestaFalsa = { cuerpo: { autenticada: true, email_enmascarado: "m***@correo.com" } };
 const FICHA: RespuestaFalsa = { cuerpo: { nombre: "Marta Pérez", telefono: "+5493415551234", email: "marta@correo.com", canales: [], politica: null, lista_espera: [] } };
@@ -156,7 +156,7 @@ describe("/<slug>/hueco: ver", () => {
     const talon = screen.getByRole("article", { name: "El horario que se liberó" });
     for (const texto of ["Hueco libre", "15:00", "jueves", "Corte de pelo con Ana · 30 min"]) expect(talon).toHaveTextContent(texto);
     expect(talon).not.toHaveTextContent("AGENDADO");
-    expect(screen.getByText("El primero que confirme se lo queda.")).toBeInTheDocument();
+    expect(screen.getByText("Es para el primero que lo pida.")).toBeInTheDocument();
     expect(screen.getByText("marta@correo.com")).toBeInTheDocument();
     expect(await boton("Confirmar turno")).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reportar este negocio" })).toBeInTheDocument();
@@ -305,19 +305,34 @@ describe("/<slug>/hueco: tomar", () => {
     sinConfirmar();
   });
 
+  const SIN_SABER = "No sabemos si tu turno quedó guardado.";
+
   it.each([
     ["5xx", () => error(500, "error_interno")],
     ["503", () => error(503, "base_no_disponible")],
     ["sin red", CAIDA],
-  ] as const)("%s al confirmar: no afirma que no se tomó y deja reintentar", async (_n, falla) => {
-    let pedidos = 0;
-    backend({ [TOMAR]: () => (++pedidos === 1 ? falla() : TOMADO) });
+  ] as const)("%s al confirmar: no ofrece repetir y Ver cómo quedó lleva a Mis turnos", async (_n, falla) => {
+    const b = backend({ [TOMAR]: () => falla() });
     abrir();
     await tocar("Confirmar turno");
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si el turno quedó a tu nombre. Reintentá o fijate en Mis turnos.");
-    expect(enlaceA("Ver mis turnos")).toBeInTheDocument();
-    await tocar("Reintentar");
-    await titulo("Listo, Marta.");
+    expect(await titulo(SIN_SABER)).toHaveFocus();
+    sinConfirmar();
+    await tocar("Ver cómo quedó");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Mis turnos" })).toHaveFocus());
+    expect(b.cuantas(TOMAR)).toBe(1);
+  });
+
+  it.each([
+    ["500", 500, "error_interno"],
+    ["409", 409, "horario_ocupado"],
+  ] as const)("%s y sesión vencida al buscar el turno: dice que no se sabe y no vuelve a confirmar solo", async (_n, estado, codigo) => {
+    const b = backend({ [TOMAR]: [error(estado, codigo)], [TURNOS]: [error(401, "sesion_invalida")] });
+    abrir();
+    await tocar("Confirmar turno");
+    await titulo(SIN_SABER);
+    await tocar("Ver cómo quedó");
+    expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+    expect(b.cuantas(TOMAR)).toBe(1);
   });
 
   it("sin respuesta a tiempo pero el turno figura: lo muestra tomado, con su código", async () => {
@@ -359,8 +374,6 @@ describe("/<slug>/hueco: nada de la persona anterior", () => {
   type Camino = { nombre: string; tomar: RespuestaFalsa; turnos?: RespuestaFalsa; salida?: string };
   it.each<Camino>([
     { nombre: "401 al confirmar", tomar: error(401, "sesion_invalida") },
-    { nombre: "401 al buscar el turno después de un 500", tomar: error(500, "error_interno"), turnos: error(401, "sesion_invalida") },
-    { nombre: "401 al buscar el turno después de un 409", tomar: error(409, "horario_ocupado"), turnos: error(401, "sesion_invalida") },
     { nombre: "Ingresar con otro email", tomar: error(403, "hueco_de_otro_email"), salida: "Ingresar con otro email" },
     { nombre: "No soy Marta", tomar: error(422, "telefono_invalido"), salida: "No soy Marta" },
   ])("$nombre: entra otra persona, con su respuesta retenida y después fallida", async ({ tomar, turnos, salida }) => {
@@ -424,7 +437,7 @@ describe("/<slug>/hueco: nada de la persona anterior", () => {
     await deLaOtra.llego;
     sinRastros();
     await deLaOtra.soltar(error(500, "error_interno"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si el turno quedó a tu nombre.");
+    await titulo("No sabemos si tu turno quedó guardado.");
     sinRastros();
   });
 });
@@ -489,7 +502,7 @@ describe("/<slug>/hueco: carga y textos de espera", () => {
     await userEvent.click(await screen.findByRole("checkbox"));
     await tocar("Confirmar turno");
     expect(await boton("Confirmando…")).toBeDisabled();
-    await confirmacion.soltar(error(500, "error_interno"));
+    await confirmacion.soltar(error(409, "reserva_no_completada"));
     await tocar("No soy Marta");
     expect(await boton("Confirmar turno")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Confirmando…" })).not.toBeInTheDocument();

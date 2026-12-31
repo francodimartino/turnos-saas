@@ -5,25 +5,21 @@ import { avisoDeEmail, falloAlReservar } from "./mensajes";
 const api = (estado: number, codigo: string, reintentarEnSeg: number | null = null) => new ErrorApi(estado, codigo, "texto del servidor", { reintentarEnSeg });
 
 describe("falloAlReservar: red y mensajes", () => {
-  it.each([
-    ["sin_conexion", /No hay conexión/],
-    ["respuesta_invalida", /Algo salió mal/],
-  ] as const)("%s se puede reintentar", (causa, esperado) => {
-    expect(falloAlReservar(new ErrorRed(causa))).toMatchObject({ tipo: "reintentar", mensaje: expect.stringMatching(esperado) });
-  });
-
   it("nunca muestra el texto que mandó el servidor", () => {
     expect(falloAlReservar(api(500, "error_interno"))).not.toMatchObject({ mensaje: expect.stringMatching(/texto del servidor/) });
   });
 });
 
-describe("falloAlReservar: tiempo agotado", () => {
-  it("no afirma que la reserva falló: dice que no se pudo confirmar y que puede haberse hecho", () => {
-    const f = falloAlReservar(new ErrorRed("tiempo_agotado"));
-    expect(f.tipo).toBe("incierto");
-    expect(f.mensaje).toMatch(/No pudimos confirmar tu reserva/);
-    expect(f.mensaje).toMatch(/puede haberse hecho/);
-    expect(f.mensaje).toMatch(/no se va a duplicar/);
+describe("falloAlReservar: no se sabe si se guardó", () => {
+  it.each([new ErrorRed("tiempo_agotado"), new ErrorRed("sin_conexion"), new ErrorRed("respuesta_invalida"), api(500, "error_interno"), api(502, "error_desconocido"), api(503, "error_desconocido")])(
+    "%s: incierto, nunca se ofrece repetir",
+    (e) => {
+      expect(falloAlReservar(e)).toEqual({ tipo: "incierto", mensaje: "No sabemos si tu turno quedó guardado." });
+    },
+  );
+
+  it("un 503 con código propio es un rechazo declarado: se puede reintentar", () => {
+    expect(falloAlReservar(api(503, "base_no_disponible")).tipo).toBe("reintentar");
   });
 });
 
@@ -51,7 +47,7 @@ describe("falloAlReservar", () => {
     ["clave_reutilizada", 409, "nueva_clave"],
     ["clave_idempotencia_invalida", 422, "nueva_clave"],
     ["operacion_para_reintentar", 503, "reintentar"],
-    ["error_interno", 500, "reintentar"],
+    ["error_interno", 500, "incierto"],
     ["algo_que_no_conocemos", 418, "reintentar"],
   ])("%s -> %s", (codigo, estado, tipo) => expect(falloAlReservar(api(estado, codigo)).tipo).toBe(tipo));
 });

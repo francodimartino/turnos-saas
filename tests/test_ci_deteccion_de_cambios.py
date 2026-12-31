@@ -5,6 +5,7 @@ una lista de archivos cambiados simulada, y se leen los outputs que escribe.
 """
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,19 +23,26 @@ def _script_detectar() -> str:
     ci = yaml.safe_load((RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     paso = next(p for p in ci["jobs"]["cambios"]["steps"] if p.get("id") == "detectar")
     script = paso["run"]
-    assert "${{ github.event_name }}" in script and "${{ github.base_ref }}" in script
+    assert paso["env"] == {"EVENTO": "${{ github.event_name }}", "RAMA_BASE": "${{ github.base_ref }}"}
+    assert '"$EVENTO"' in script and "origin/$RAMA_BASE...HEAD" in script
     return script
 
 
 def _detectar(tmp_path: Path, archivos: list[str], evento: str = "pull_request") -> dict[str, str]:
-    script = _script_detectar().replace("${{ github.event_name }}", evento).replace("${{ github.base_ref }}", "main")
+    script = _script_detectar()
     # `git diff --name-only` devuelve la lista simulada; el resto del script corre tal cual.
     (tmp_path / "detectar.sh").write_text(
         'git() { printf "%s\\n" "$ARCHIVOS_FALSOS"; }\n' + script, encoding="utf-8", newline="\n"
     )
     salida = tmp_path / "salida.txt"
     salida.write_text("", encoding="utf-8")
-    entorno = {**os.environ, "ARCHIVOS_FALSOS": "\n".join(archivos), "GITHUB_OUTPUT": "salida.txt"}
+    entorno = {
+        **os.environ,
+        "ARCHIVOS_FALSOS": "\n".join(archivos),
+        "GITHUB_OUTPUT": "salida.txt",
+        "EVENTO": evento,  # las variables que el paso declara en `env:`
+        "RAMA_BASE": "main",
+    }
     resultado = subprocess.run(  # noqa: S603 - bash del PATH y un script generado por el propio test
         [BASH, "detectar.sh"],
         cwd=tmp_path,
@@ -86,3 +94,13 @@ def test_el_contrato_dispara_los_frontends_pero_no_la_base(tmp_path):
     resultado = _detectar(tmp_path, ["contratos/web-backend.openapi.json"])
     assert resultado["frontends"] == "true"
     assert resultado["db"] == "false"
+
+
+@pytest.mark.parametrize("documento", ["ARCHITECTURE.md", "AGENTS.md"])
+def test_la_documentacion_nombra_todos_los_jobs_que_corren_siempre(documento):
+    jobs = yaml.safe_load((RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    # Sin `if` ni `needs` corren en toda PR; `cambios` es el detector que decide sobre los demás.
+    siempre = {j["name"] for clave, j in jobs.items() if clave != "cambios" and not {"if", "needs"} & set(j)}
+    texto = (RAIZ / documento).read_text(encoding="utf-8")
+    frase = texto.split(" corren siempre")[0].rsplit(". ", 1)[-1]
+    assert set(re.findall(r"`([^`]+)`", frase)) == siempre

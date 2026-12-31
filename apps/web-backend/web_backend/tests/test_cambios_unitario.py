@@ -1051,3 +1051,27 @@ async def test_los_avisos_al_cliente_de_cancelar_y_mover_desde_la_web_llevan_ori
         ("turno_movido", "web"),
         ("turno_cancelado", "web"),
     ]
+
+
+# --- Qué pasó con el último pedido de cambio --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("resultado", ["aprobado", "rechazado", "vencido"])
+async def test_mis_turnos_informa_el_resultado_del_ultimo_pedido_de_cambio(resultado):
+    app, pool, cookie, turno = await _con_turno()
+    _booking(pool, turno).update(cambio_resultado=resultado, cambio_resuelto_at=AHORA - timedelta(days=6, hours=23))
+    [propio] = await _mis_turnos(app, cookie)
+    assert propio["resultado_cambio"] == resultado
+
+
+async def test_el_resultado_del_cambio_deja_de_informarse_a_los_siete_dias():
+    app, pool, cookie, turno = await _con_turno()
+    _booking(pool, turno).update(cambio_resultado="aprobado", cambio_resuelto_at=AHORA - timedelta(days=7))
+    [propio] = await _mis_turnos(app, cookie)
+    assert propio["resultado_cambio"] is None
+
+
+async def test_mis_turnos_sin_resultado_lo_informa_nulo():
+    app, _, cookie, _ = await _con_turno()
+    [propio] = await _mis_turnos(app, cookie)
+    assert propio["resultado_cambio"] is None

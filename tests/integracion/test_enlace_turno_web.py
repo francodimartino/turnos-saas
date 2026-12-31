@@ -216,7 +216,9 @@ async def test_inexistente_revocado_y_de_otro_negocio_responden_igual_con_tope(
     nuevo = await _emitir(panel, escenario)
     for n in range(MAX_FALLOS_ENLACE_IP_HORA):
         assert (await _pedir(servicio, escenario, "B" * 43, ACCIONES[n % 3], ip=_ip(1))).status_code == 404
-    assert (await _pedir(servicio, escenario, nuevo, ip=_ip(1))).status_code == 429
+    # El tope es de los fallos: desde esa IP el enlace que sirve sigue andando y el siguiente inventado ya no.
+    assert (await _pedir(servicio, escenario, nuevo, ip=_ip(1))).status_code == 200
+    assert (await _pedir(servicio, escenario, "B" * 43, ip=_ip(1))).status_code == 429
     assert (await _pedir(servicio, escenario, nuevo, ip=_ip(2))).status_code == 200
 
 

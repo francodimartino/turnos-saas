@@ -5,12 +5,17 @@
   PUT  /staff/{id}/permisos            owner vivo       reemplaza el set de permisos de otro (o propio)
   PUT  /staff/{id}/owner               owner vivo       da o quita `is_owner`
   POST /staff/{id}/desactivar          manage_staff     `is_active = false` (si el objetivo es owner: owner vivo)
-  POST /staff/{id}/reactivar           manage_staff     `is_active = true`  (si el objetivo es owner: owner vivo)
+  POST /staff/{id}/reactivar           manage_staff     `is_active = true`  (si el objetivo es owner: owner vivo);
+                                                        queda como invitación pendiente hasta que la persona acepte
 
 Escalación de privilegios: `manage_staff` NO alcanza para dar permisos ni `is_owner` (un empleado con ese permiso
 podría auto-promoverse); el chequeo es de owner vivo, en la misma transacción que la escritura. Tampoco alcanza para
 desactivar o reactivar a un owner. Un staff desactivado pierde el acceso en su próximo request (el estado se lee en
 vivo) y la baja nunca borra la fila: `dashboard_service` no tiene DELETE sobre `tenant_users` (§3.2).
+
+Reactivar no devuelve el acceso: la base deja la pertenencia sin aceptar y, después de confirmar, se avisa a la persona
+como en una invitación nueva. Cada reactivación consume los topes de invitaciones (429 `demasiadas_invitaciones`, sin
+cambiar nada); volver a enviarla es invitar de nuevo ese email (owner).
 
 Escalada con TOTP reciente (§3.6): invitar, cambiar permisos, dar o quitar `is_owner` y desactivar a un owner exigen
 un código TOTP verificado hace poco (403 `reautenticacion_requerida`), además de `aal2`: un panel abierto en una PC
@@ -47,6 +52,7 @@ import json
 import logging
 import math
 import uuid
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
@@ -171,6 +177,15 @@ async def invitar(
     return respuesta
 
 
+def _demasiadas_invitaciones(error: staff.ErrorTopeInvitaciones) -> Any:
+    _log.warning("invitaciones_tope_excedido")
+    exc = error_http(
+        429, "demasiadas_invitaciones", "Enviaste demasiadas invitaciones. Esperá un rato antes de volver a probar."
+    )
+    exc.headers = {"Retry-After": str(max(1, math.ceil(error.espera_seg)))}
+    return exc
+
+
 async def _invitar(
     datos: Invitacion,
     request: Request,
@@ -190,12 +205,7 @@ async def _invitar(
             limites=request.app.state.limites_invitacion,
         )
     except staff.ErrorTopeInvitaciones as e:
-        _log.warning("invitaciones_tope_excedido")
-        exc = error_http(
-            429, "demasiadas_invitaciones", "Enviaste demasiadas invitaciones. Esperá un rato antes de volver a probar."
-        )
-        exc.headers = {"Retry-After": str(max(1, math.ceil(e.espera_seg)))}
-        raise exc from None
+        raise _demasiadas_invitaciones(e) from None
     except ErrorAuth as e:
         raise http_desde_error_auth(e) from None
     except EmailInvalido:
@@ -287,15 +297,23 @@ async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) 
         raise error_http(409, "sin_destinatario_de_avisos", _MENSAJE_SIN_DESTINATARIO) from None
 
 
-async def _cambiar_activo(request: Request, tx: Transaccion, staff_id: uuid.UUID, activo: bool) -> Any:
+async def _cambiar_activo(
+    request: Request,
+    tx: Transaccion,
+    staff_id: uuid.UUID,
+    activo: bool,
+    al_reactivar: Callable[[], None] = lambda: None,
+) -> Any:
     def exigir_totp() -> None:
         # Dar de baja a un owner es una escalada: pide un código reciente aunque la sesión sea `aal2` de hace horas.
         exigir_totp_de_la_identidad(request, tx.sesion.identidad, requiere=requiere_totp(tx.sesion))
 
     try:
         return await staff.cambiar_activo(
-            tx.conn, tx.sesion, staff_id, activo, _evento_del_cambio(tx, staff_id), exigir_totp
+            tx.conn, tx.sesion, staff_id, activo, _evento_del_cambio(tx, staff_id), exigir_totp, al_reactivar
         )
+    except staff.ErrorTopeInvitaciones as e:
+        raise _demasiadas_invitaciones(e) from None
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorAuth as e:
@@ -312,5 +330,22 @@ async def desactivar(staff_id: uuid.UUID, request: Request, tx: GestionaPersonal
 
 
 @router.post("/staff/{staff_id}/reactivar", response_model=EstadoStaffOut)
-async def reactivar(staff_id: uuid.UUID, request: Request, tx: GestionaPersonal) -> Any:
-    return await _cambiar_activo(request, tx, staff_id, True)
+async def reactivar(
+    staff_id: uuid.UUID, request: Request, tareas: BackgroundTasks, tx: GestionaPersonal, pool: Pool
+) -> Any:
+    def al_reactivar() -> None:
+        request.app.state.limites_invitacion.consumir(tx.sesion)
+        # Recién con el cambio confirmado, y después de responder: el envío no afecta la respuesta ni su tiempo.
+        tx.tras_confirmar(
+            lambda: tareas.add_task(
+                staff.invitar_de_nuevo,
+                pool,
+                tx.sesion,
+                staff_id,
+                cliente=request.app.state.cliente_admin,
+                correo=request.app.state.cliente_email,
+                origen_panel=request.app.state.config.dashboard_origin,
+            )
+        )
+
+    return await _cambiar_activo(request, tx, staff_id, True, al_reactivar)
