@@ -188,6 +188,7 @@ select is((select count(*) from public.calendar_retiros where tenant_id = '00000
   'desactivar el perfil también abre un retiro');
 select is((select count(*) from vault.secrets where name = 'retiro-125-b3'), 1::bigint, 'con su secret');
 update public.tenants set status = 'inactive' where id = '00000000-0000-0000-0000-0000012500a2';
+update public.tenants set status = 'purging' where id = '00000000-0000-0000-0000-0000012500a2';
 update public.tenants set status = 'purged' where id = '00000000-0000-0000-0000-0000012500a2';
 select is((select count(*) from public.calendar_retiros where tenant_id = '00000000-0000-0000-0000-0000012500a2'), 0::bigint, 'la purga borra el retiro');
 select is((select count(*) from vault.secrets where name = 'retiro-125-b3'), 0::bigint, 'y su secret');
