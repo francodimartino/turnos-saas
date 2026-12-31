@@ -31,6 +31,15 @@ AUDITADAS = {
     ("apps/shared/turnos_almacenamiento/cliente.py", "_pedir"),
 }
 
+# (archivo, host) de direcciones que se le entregan a una persona para que las abra en su navegador: el servidor no las
+# consulta, así que no van a la lista de destinos permitidos.
+ENLACES_PARA_PERSONAS = {
+    # enlace que abre WhatsApp con el mensaje escrito
+    ("apps/dashboard-backend/dashboard_backend/textos_mensajes.py", "wa.me"),
+    # origen de la web pública (configurable con WEB_ORIGIN) para los enlaces que van dentro del mensaje
+    ("apps/dashboard-backend/dashboard_backend/config.py", "agendemos.ar"),
+}
+
 
 def _produccion() -> list[Path]:
     salida = run_git("ls-files", "-z", "*.py", cwd=RAIZ).stdout
@@ -79,7 +88,7 @@ def test_todo_literal_de_url_apunta_a_un_host_permitido():
                 for url in re.findall(r"https?://[^\s\"'<>]+", nodo.value):
                     vistos += 1
                     host = (urlsplit(url).hostname or "").lower()
-                    if host not in HOSTS_EXTERNOS_FIJOS:
+                    if host not in HOSTS_EXTERNOS_FIJOS and (_relativa(ruta), host) not in ENLACES_PARA_PERSONAS:
                         prohibidos.append(f"{_relativa(ruta)}:{nodo.lineno} {host}")
     assert vistos >= 5
     assert not prohibidos, "URL fija a un host fuera de la lista permitida: " + ", ".join(prohibidos)

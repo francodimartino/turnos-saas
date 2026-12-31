@@ -11,9 +11,18 @@ export function CargandoHoy() {
   return (
     <div className="hoy-cargando" role="status" aria-busy="true">
       <span className="ui-solo-lectores">Cargando…</span>
-      {tarda && ["fecha", "linea1", "linea2", "onda", "tarea", "tarea", "tarea"].map((forma, i) => (
-        <span key={i} className={`hoy-bloque hoy-bloque-${forma}`} aria-hidden="true" />
-      ))}
+      {tarda && (
+        <>
+          {["fecha", "linea1", "linea2", "onda"].map((forma) => (
+            <span key={forma} className={`hoy-bloque hoy-bloque-${forma}`} aria-hidden="true" />
+          ))}
+          <div className="hoy-tareas" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="hoy-bloque hoy-bloque-tarea" />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

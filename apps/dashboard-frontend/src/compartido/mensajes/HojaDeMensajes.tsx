@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
+import { TrasUnMomento } from "../TrasUnMomento";
 import { borradoresDeHueco, borradorDeRecordatorio, borradorDeRecuperacion, confirmarEnvio } from "../../api/hoy";
 import type { Borrador, Hueco, PedidoDeEnvio, TareaDeHoy } from "../../api/tiposDeHoy";
 import { AvisoDeCambios, HojaDePregunta } from "../AvisoDeCambios";
@@ -211,7 +212,11 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
           </li>
         ))}
       </ul>
-      {faltaPedir && !fallo && <EstadoCargando />}
+      {faltaPedir && !fallo && (
+        <TrasUnMomento>
+          <EstadoCargando />
+        </TrasUnMomento>
+      )}
       {faltaPedir && fallo && (
         <div className="mensajes-fallo">
           <p role="alert">{fallo.mensaje}</p>

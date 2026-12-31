@@ -13,12 +13,13 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from PIL import Image
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_negocio import ZONA_HORARIA
 
 from dashboard_backend.tests.soporte import ORIGEN, SUPABASE_URL, http, sesion_json
 from dashboard_backend.tests.soporte_cuenta_email import AuthAdminSimulado as AuthAdminCambioEmail
@@ -509,6 +510,58 @@ async def _baja_de_pedido(e: Escritura) -> Envio:
         INICIO_TURNO.date(),
     )
     return e.en_b("DELETE", f"/lista-espera/{pedido}")
+
+
+# --- mensajes a mano ----------------------------------------------------------------------------------------------
+
+
+def _turno_de_los_mensajes(e: Escritura):
+    return {"booking_id": str(e.datos["turno"])}
+
+
+@caso("POST", "/mensajes/borradores/recordatorio", "manual_message_drafted")
+async def _borrador_de_recordatorio(e: Escritura) -> Envio:
+    return e.en_b("POST", "/mensajes/borradores/recordatorio", json=_turno_de_los_mensajes(e))
+
+
+@caso("POST", "/mensajes/borradores/cambio", "manual_message_drafted")
+async def _borrador_de_cambio(e: Escritura) -> Envio:
+    return e.en_b("POST", "/mensajes/borradores/cambio", json=_turno_de_los_mensajes(e))
+
+
+@caso("POST", "/mensajes/borradores/recuperacion", "manual_message_drafted")
+async def _borrador_de_recuperacion(e: Escritura) -> Envio:
+    return e.en_b("POST", "/mensajes/borradores/recuperacion", json={"end_customer_id": str(e.datos["cliente"])})
+
+
+@caso("POST", "/mensajes/borradores/hueco", "manual_message_drafted")
+async def _borrador_de_hueco(e: Escritura) -> Envio:
+    # Un día cercano (dentro de la anticipación máxima) con atención y alguien en espera; los pedidos los crea la web.
+    dia = datetime.now(ZONA_HORARIA).date() + timedelta(days=10)
+    await e.ofrecer_el_servicio()
+    await e.antes(
+        "POST",
+        "/reglas-disponibilidad",
+        json={**e.regla(), "day_of_week": (dia.weekday() + 1) % 7},
+    )
+    await e.db.execute(
+        "insert into public.lista_espera (end_customer_id, service_id, dia, franja) values ($1, $2, $3, 'cualquiera')",
+        e.datos["cliente"],
+        e.datos["servicio"],
+        dia,
+    )
+    cuerpo = {
+        "professional_id": str(e.datos["profesional"]),
+        "start_at": datetime.combine(dia, time(9), tzinfo=ZONA_HORARIA).isoformat(),
+        "end_at": datetime.combine(dia, time(12), tzinfo=ZONA_HORARIA).isoformat(),
+    }
+    return e.en_b("POST", "/mensajes/borradores/hueco", json=cuerpo)
+
+
+@caso("POST", "/mensajes/envios", "manual_message_confirmed")
+async def _confirmar_envio(e: Escritura) -> Envio:
+    cuerpo = {"tipo": "recordatorio", **_turno_de_los_mensajes(e)}
+    return e.en_b("POST", "/mensajes/envios", json=cuerpo, headers={"Idempotency-Key": str(uuid.uuid4())})
 
 
 # --- Google Calendar ----------------------------------------------------------------------------------------------

@@ -175,6 +175,11 @@
   gap: var(--ui-e3);
 }
 
+.hoy-cargando .hoy-tareas {
+  width: 100%;
+  margin-top: var(--ui-e4);
+}
+
 .hoy-error h1 {
   font-family: var(--f-titulo);
   font-size: 2.25rem;
