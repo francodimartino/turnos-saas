@@ -103,9 +103,9 @@ insert into public.tenants (id, name, slug) values
 insert into auth.users (id, email) values
   (pg_temp.id('a91'), 'duena-122@ejemplo.com'),
   (pg_temp.id('b92'), 'duenio-122@ejemplo.com');
-insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner) values
-  (pg_temp.id('e01'), pg_temp.id('a01'), pg_temp.id('a91'), true),
-  (pg_temp.id('e02'), pg_temp.id('a02'), pg_temp.id('b92'), true);
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, aceptada_at) values
+  (pg_temp.id('e01'), pg_temp.id('a01'), pg_temp.id('a91'), true, now()),
+  (pg_temp.id('e02'), pg_temp.id('a02'), pg_temp.id('b92'), true, now());
 insert into public.professionals (id, tenant_id, name) values
   (pg_temp.id('b01'), pg_temp.id('a01'), 'Pro A'),
   (pg_temp.id('b02'), pg_temp.id('a02'), 'Pro B');

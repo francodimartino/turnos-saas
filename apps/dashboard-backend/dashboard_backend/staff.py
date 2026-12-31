@@ -14,6 +14,9 @@ El último owner activo lo protege un trigger de la base; acá su rechazo se tra
 impide dejar al local sin ningún destinatario de avisos por email (desactivar, quitar `approve_bookings` o `is_owner`
 a quien lo era): su rechazo se traduce a `ErrorSinDestinatarioDeAvisos`.
 
+Reactivar (`cambiar_activo`) no devuelve el acceso: la base deja la pertenencia pendiente de aceptar y la persona
+recibe el aviso de una invitación nueva (`invitar_de_nuevo`), que corre después de confirmar y consume los mismos topes.
+
 Identidad: el nombre es el `display_name` de la persona en este negocio y, si falta, el de la cuenta; ese y el email
 de la cuenta viven en `auth.users`, que este rol no lee: el listado los pide a `public.get_tenant_staff_identity`
 (SECURITY DEFINER; solo responde por el tenant del contexto). El nombre y el email no van a `audit_log` ni a logs:
@@ -42,6 +45,7 @@ from asyncpg.exceptions import PostgresError
 from platform_audit import registrar
 from platform_auth import (
     ClienteAuthAdmin,
+    ErrorInvitacion,
     NoEsOwner,
     ResultadoInvitacion,
     SesionDashboard,
@@ -80,6 +84,11 @@ SQL_OBJETIVO = """
 select id, is_owner, is_active, (aceptada_at is null) as invitacion_pendiente
 from public.tenant_users where tenant_id = $1 and id = $2 for update
 """
+# A quién avisarle que la reactivaron: solo si sigue activa y sin aceptar.
+SQL_INVITADA = """
+select auth_user_id, display_name from public.tenant_users
+where tenant_id = $1 and id = $2 and is_active and aceptada_at is null
+"""
 SQL_NOMBRE_NEGOCIO = "select name from public.tenants where id = $1"
 SQL_CATALOGO = "select key from public.permissions order by key"
 SQL_PERMISOS_DE = "select permission_key from public.tenant_user_permissions where tenant_user_id = $1 order by 1"
@@ -109,6 +118,7 @@ __all__ = [
     "cambiar_owner",
     "cambiar_permisos",
     "invitar",
+    "invitar_de_nuevo",
     "listar_staff",
 ]
 
@@ -273,6 +283,48 @@ async def invitar(
     return r
 
 
+async def invitar_de_nuevo(
+    pool: Any,
+    sesion: SesionDashboard,
+    staff_id: uuid.UUID,
+    *,
+    cliente: ClienteAuthAdmin | None,
+    correo: Any,
+    origen_panel: str,
+) -> None:
+    """Le avisa a quien se reactivó por el mismo camino que una invitación nueva: a una cuenta sin confirmar, la
+    invitación de la Auth Admin API; a una confirmada, el email con el enlace para aceptar.
+
+    El email es el actual de la cuenta y el negocio no lo ve. Nunca lanza: la reactivación ya está hecha, y el owner
+    puede reenviar la invitación. No retiene una conexión mientras habla con la API."""
+    if cliente is None:
+        _log.warning("invitacion_al_reactivar_sin_auth_admin")
+        return
+    try:
+        async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+            fila = await conn.fetchrow(SQL_INVITADA, sesion.tenant_id, staff_id)
+        if fila is None or fila["auth_user_id"] is None:
+            return
+        email = await cliente.email_de_usuario(fila["auth_user_id"])
+        if email is None:
+            _log.warning("invitacion_al_reactivar_sin_email")
+            return
+        try:
+            await cliente.invitar_por_email(email, fila["display_name"])
+        except ErrorInvitacion as e:
+            if not e.cuenta_existente:
+                _log.warning("invitacion_al_reactivar_fallo", extra={"reintentable": e.reintentable})
+                eventos.fallo_integracion(
+                    sesion.tenant_id,
+                    "auth_admin",
+                    "invitacion_no_enviada" if e.reintentable else "invitacion_rechazada",
+                )
+                return
+            await avisar_invitacion_pendiente(correo, pool, sesion, email, staff_id, origen_panel)
+    except Exception as e:  # noqa: BLE001 - mejor esfuerzo; el error puede nombrar el destino
+        _log.warning("invitacion_al_reactivar_fallo", extra={"error_tipo": type(e).__name__})
+
+
 def _nada(_motivo: str) -> None:
     return None
 
@@ -357,10 +409,13 @@ async def cambiar_activo(
     activo: bool,
     al_cambiar: Callable[[str], None] = _nada,
     exigir_totp: Callable[[], None] = lambda: None,
+    al_reactivar: Callable[[], None] = lambda: None,
 ) -> dict[str, Any]:
     """Desactiva o reactiva. Si el objetivo es owner exige owner vivo (`ErrorAuth` si quien llama no lo es).
 
     `exigir_totp()` se llama antes de desactivar a un owner: lanza el error que pide un código TOTP reciente.
+
+    `al_reactivar()` se llama antes de reactivar (no si ya estaba activa): puede lanzar para frenar el cambio.
 
     `al_cambiar(motivo)` se llama solo si el cambio se hizo (no si ya estaba así): es el gancho de los eventos."""
     objetivo = await _objetivo(conn, sesion.tenant_id, staff_id)
@@ -371,6 +426,7 @@ async def cambiar_activo(
     if objetivo["is_active"] is activo:
         return _estado(objetivo)
     if activo:
+        al_reactivar()
         await _quitar_permisos_si_no_es_owner(conn, sesion, objetivo["id"])
     with _traducir_rechazos_de_la_base():
         fila = await conn.fetchrow(SQL_CAMBIAR_ACTIVO, sesion.tenant_id, staff_id, activo)
