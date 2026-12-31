@@ -40,6 +40,9 @@ from turnos_observabilidad import (
     TipoIdentidad,
     emitir_evento_seguridad,
 )
+from turnos_sesion import eventos as eventos_sesion
+from turnos_sesion.cambio_contrasena import MOTIVO_LIMITE_INTENTOS as MOTIVO_LIMITE_INTENTOS
+from turnos_sesion.cambio_contrasena import MOTIVO_SESIONES_NO_CERRADAS as MOTIVO_SESIONES_NO_CERRADAS
 
 RECURSO_STAFF = "staff"
 RECURSO_CLIENTE = "cliente"
@@ -52,14 +55,7 @@ MOTIVO_INVITACION = "invitacion"
 MOTIVO_REINVITACION = "reinvitacion"
 MOTIVO_DESACTIVADO = "staff_desactivado"
 
-RECURSO_CUENTA = "cuenta"
-MOTIVO_CONTRASENA_CAMBIADA = "contrasena_cambiada"
 MOTIVO_CONTRASENA_RECUPERADA = "contrasena_recuperada"
-MOTIVO_CONTRASENA_INCORRECTA = "contrasena_actual_incorrecta"
-MOTIVO_LIMITE_INTENTOS = "limite_intentos"
-MOTIVO_CONTRASENA_DEBIL = "contrasena_debil"
-MOTIVO_CONTRASENA_IGUAL = "contrasena_igual_a_la_actual"
-MOTIVO_SESIONES_NO_CERRADAS = "sesiones_no_cerradas"
 MOTIVO_EMAIL_CAMBIADO = "email_cambiado"
 MOTIVO_EMAIL_INVALIDO = "email_invalido"
 MOTIVO_EMAIL_IGUAL = "email_igual_al_actual"
@@ -86,14 +82,8 @@ def cambio_credenciales(sesion: Any, motivo: str, *, ok: bool = False, ip: str |
     """El cambio de contraseña (o de email) de quien actúa: `ok` si se hizo, fallido si se rechazó por `motivo`.
 
     `sesion` puede ser una sesión del panel o la identidad de la cuenta (recuperación): esta no tiene negocio."""
-    emitir_evento_seguridad(
-        TipoEvento.CAMBIO_CREDENCIALES,
-        resultado=Resultado.OK if ok else Resultado.FALLIDO,
-        recurso=RECURSO_CUENTA,
-        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, sesion.user_id),
-        tenant_id=getattr(sesion, "tenant_id", None),
-        ip=ip,
-        motivo=motivo,
+    eventos_sesion.cambio_credenciales(
+        sesion.user_id, motivo, ok=ok, ip=ip, tenant_id=getattr(sesion, "tenant_id", None)
     )
 
 

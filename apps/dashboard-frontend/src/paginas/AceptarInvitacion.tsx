@@ -6,7 +6,7 @@ import { ErrorApi } from "../api/cliente";
 import { Entrada } from "../compartido/Entrada";
 import { Boton } from "../compartido/ui/Boton";
 import { Campo } from "../compartido/ui/Campo";
-import { incumplimientoDePolitica, TEXTO_POLITICA } from "../compartido/politicaContrasena";
+import { incumplimientoDePolitica, TEXTO_POLITICA } from "../compartido/contrasena/politicaContrasena";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
 
 const TEXTO_CONTRASENA_DEBIL =
