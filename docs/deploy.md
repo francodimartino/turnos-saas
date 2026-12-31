@@ -376,6 +376,26 @@ Cloudflare, que es lo que permite el WAF y el rate limiting. Valores que se deri
 el dominio registrable común y que cada origen sea uno solo. El proxy de Cloudflare delante de los backends (WAF, rate
 limiting) es un paso aparte, con su propia aprobación.
 
+### Cloudflare: HTTPS y TLS
+
+El mismo día en que se crean los registros, en el panel de Cloudflare, dentro de la zona `agendemos.ar`:
+
+1. SSL/TLS > Overview: modo de cifrado **Full (strict)**. Cloudflare habla con Render por HTTPS y exige un certificado
+   válido. "Flexible" deja ese tramo sin cifrar y "Full" (sin strict) acepta cualquier certificado. Activarlo después de
+   que Render muestre el certificado de cada dominio como emitido; si no, el sitio responde con un error 525 o 526.
+2. SSL/TLS > Edge Certificates: activar **Always Use HTTPS**.
+3. En la misma pantalla, **Minimum TLS Version**: **TLS 1.2**.
+
+Cómo comprobar (con `api.`, y repetir con `admin-api.`, `reservas-api.` y `bot.`):
+
+Los pedidos son `GET` (`/health` no acepta `HEAD`, así que `curl -I` daría 405):
+
+- `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://api.agendemos.ar/health` imprime `301` y una
+  dirección que empieza con `https://`.
+- `curl -s -o /dev/null -w '%{http_code}\n' https://api.agendemos.ar/health` imprime `200` (un error de certificado da `000`).
+- `curl -s -o /dev/null -w '%{http_code}\n' --tlsv1.1 --tls-max 1.1 https://api.agendemos.ar/health` imprime `000`: **falla**. Algunas versiones de `curl` ya no saben
+  hablar TLS 1.1 y fallan solas: confirmar además en la pantalla del paso 3 que dice 1.2.
+
 ### Rate limiting sobre los endpoints públicos
 
 Los endpoints de la web de reservas (`reservas-api.agendemos.ar`) son públicos y sin sesión, y el login del panel y el del
@@ -431,11 +451,45 @@ muestra se crean en la zona de Cloudflare, todos en modo **solo DNS** (sin proxy
 `include:` de Resend), el de DKIM (los CNAME o el TXT que indique Resend) y, si Resend lo pide, el MX del subdominio de
 envío. No se copian valores de esta página: los da el panel de Resend en el momento. Se comprueba con un envío de prueba
 a una casilla ajena y mirando en el encabezado del mensaje que SPF y DKIM dan `pass`. Los emails de Supabase Auth
-(invitaciones) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
+(invitaciones y recuperación de contraseña) también salen por Resend, por el SMTP propio de "Supabase Auth" (ver esa sección), con el mismo dominio.
 **Ese SMTP está a configurar** (hoy no hay una configuración documentada) y se recomienda que use una **clave de API de
-Resend propia para el SMTP**, distinta de la `RESEND_API_KEY` del enviador y del web-backend: así cada una se rota y se revoca por separado
+Resend propia para el SMTP**, distinta de las `RESEND_API_KEY` de los servicios: así cada una se rota y se revoca por separado
 sin cortar el otro flujo (ver "Rotación de las credenciales nuevas"). Esa clave se carga solo en el panel de Supabase
 (Authentication > Emails > SMTP Settings), nunca en Render ni en el repo.
+
+#### DMARC
+
+SPF dice qué servidores pueden enviar en nombre del dominio y DKIM firma cada mensaje. DMARC le dice a la casilla que
+recibe qué hacer cuando ninguno de los dos coincide, y manda informes. Sin DMARC, cualquiera puede enviar correos que
+parezcan salir de `agendemos.ar`.
+
+1. Crear en Cloudflare Email Routing el reenvío `dmarc@agendemos.ar` a una casilla existente, igual que `hola@`. Ahí
+   llegan los informes (archivos adjuntos, normalmente uno por día y por proveedor de correo).
+2. En Cloudflare > DNS > Records > Add record: tipo `TXT`, nombre `_dmarc`, contenido
+   `v=DMARC1; p=none; rua=mailto:dmarc@agendemos.ar`. Con `p=none` no se rechaza nada: solo se informa.
+3. Dos semanas después, con los envíos propios (Resend y Supabase Auth) en `dmarc=pass`, cambiar `p=none` por
+   `p=quarantine` (lo dudoso va a correo no deseado) y, dos semanas más tarde sin quejas, por `p=reject`. Dejar
+   `p=none` para siempre no protege de nada.
+
+Cómo comprobar los tres (en una terminal; los nombres de los registros de Resend son los que muestra su panel):
+
+- SPF: `nslookup -type=TXT <nombre-del-SPF-que-muestra-Resend>` devuelve un texto que empieza con `v=spf1`. En la raíz
+  (`nslookup -type=TXT agendemos.ar`) puede haber **como mucho uno** que empiece así.
+- DKIM: `nslookup -type=TXT <nombre-del-DKIM-que-muestra-Resend>` (o `-type=CNAME` si Resend pide un CNAME) devuelve el
+  valor del panel.
+- DMARC: `nslookup -type=TXT _dmarc.agendemos.ar` devuelve la línea del paso 2.
+- Los tres juntos: enviar una invitación y un código de reserva a una casilla ajena, abrir el mensaje, pedir ver el
+  original (en Gmail, "Mostrar original") y confirmar `spf=pass`, `dkim=pass` y `dmarc=pass`.
+
+#### Claves de Resend: solo de envío
+
+Son cinco claves: la `RESEND_API_KEY` de `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend` y
+`turnos-enviador` (una distinta por servicio) y la del SMTP de Supabase. Cada una se crea en Resend > API Keys con el
+permiso **Sending access** (no "Full access") y, si el panel lo ofrece, limitada al dominio `agendemos.ar`.
+Así una clave filtrada puede enviar correo, pero no leer envíos, cambiar el dominio ni crear otras claves. Se comprueba
+pidiendo algo que no sea enviar: `read -rs RESEND_KEY` (pegar la clave; no queda en el historial) y después
+`curl -s https://api.resend.com/domains -H "Authorization: Bearer $RESEND_KEY"` tiene que responder un error de permiso,
+no la lista de dominios. Cerrar la terminal al terminar.
 
 ### Conexión de Google Calendar
 
@@ -549,6 +603,83 @@ Sin el bucket, subir o borrar el logo responde 503 `almacenamiento_no_disponible
 (`scripts/local.py`) `storage-api` está omitido (`SUPABASE_OMITIDOS`), así que esos endpoints también responden 503
 ahí: es esperado.
 
+## Gastos, alertas y análisis de seguridad
+
+### Topes y alertas de gasto
+
+El código limita cuánto se puede pedir, pero la factura la corta cada proveedor. Antes de abrir al público, entrar a la
+facturación de cada cuenta y dejar **un tope de gasto** donde exista y, si no, **una alerta por email**. Los nombres de
+los menús cambian: buscar lo que dice la columna del medio. Si el plan contratado no ofrece ninguna de las dos cosas,
+anotarlo y revisar la factura una vez por mes.
+
+| Proveedor | Qué buscar en su panel | Qué se cobra de más |
+|---|---|---|
+| Render | Billing: "spend limit" o alertas de uso | tráfico de salida y minutos de build |
+| Vercel | "Spend Management" o alertas de uso | tráfico y builds |
+| Supabase | "Spend Cap" de la organización (dejarlo activado) | base, almacenamiento y tráfico por encima del plan |
+| Cloudflare (R2) | Billing y Notifications: alerta de facturación o de uso de R2 | espacio y operaciones del bucket de backups |
+| Resend | Usage: el límite del plan y si permite cobrar excedentes | emails enviados |
+| Sentry | Subscription: presupuesto "on-demand" o "pay-as-you-go" en cero, y protección contra picos | eventos por encima del plan |
+| GitHub | Billing: "Budgets" o límite de gasto de Actions | minutos y almacenamiento de artefactos |
+| Google Cloud | Billing: "Budgets & alerts" (si el proyecto tiene facturación) y las cuotas de la API de Calendar | uso de APIs |
+| UptimeRobot | plan contratado | nada en el plan gratuito |
+
+Cómo comprobar: guardar una captura de cada pantalla con el tope o la alerta puestos, con la fecha, y confirmar que el
+email de las alertas es una casilla que se lee.
+
+### Reglas de alerta de Sentry
+
+En Sentry, organización `nesso-jx`, sección Alerts, crear para **cada** proyecto (los del paso 3 del primer deploy y los
+de los frontends), con aviso por email:
+
+1. Un problema nuevo (la primera vez que aparece un error).
+2. Un problema resuelto que vuelve a aparecer.
+3. Un pico: más de 20 eventos en una hora (ajustar con el uso real).
+4. Los dos monitores de cron (`purga-diaria-tenants` y `vencimiento-turnos`): aviso si falla o si no se ejecuta.
+
+Además, en la configuración de cada proyecto, dejar activado el filtrado de datos sensibles ("Data Scrubbing") y
+desactivado el guardado de direcciones IP. Cómo comprobar: provocar un error de prueba en cada proyecto y ver que llega
+el email; abrir ese evento y confirmar que no muestra emails, teléfonos ni IP.
+
+## Antes de una migración destructiva
+
+Es destructiva toda migración que borre una tabla, una columna o filas (`drop`, `delete`, `truncate`), que cambie el tipo
+de una columna o que reescriba datos existentes. Una migración aplicada no se deshace: **sin una copia del mismo día no
+se aplica** a una base con datos.
+
+1. Actions > "Backup externo" > Run workflow (rama `main`) y esperar a que termine en verde.
+2. Comprobar en el bucket que hay un objeto nuevo `base-<fecha y hora de hoy>.dump.age` con un tamaño parecido al de los
+   anteriores (no unos pocos bytes).
+3. Anotar el nombre del objeto en el registro de deploys, junto a la migración.
+4. Recién entonces, `supabase db push --dry-run` y `supabase db push`.
+
+Si el backup externo todavía no está configurado, se configura primero (sección "Backup externo"). En el primer deploy,
+con la base vacía, no hay nada que respaldar.
+
+## Activar a mano en GitHub
+
+Lo que el repo no puede activar solo:
+
+- **Protección de `main` y análisis de seguridad.** Hoy el repo es público y la regla "Proteger main" (Settings > Rules >
+  Rulesets) está activa: exige PR y los checks de tests, lint, pgTAP, integración y secretos. **No** exige todavía
+  "Análisis de seguridad del código" ni "Inventario de dependencias (SBOM)": esos dos se cumplen por proceso (no se
+  mergea con ninguno en rojo). Antes del primer deploy el repo pasa a privado, y en este orden:
+  1. Contratar GitHub Pro. En GitHub Free un repo privado pierde la protección de ramas.
+  2. Settings > General > "Change repository visibility": pasarlo a privado.
+  3. Settings > Rules > Rulesets > "Proteger main": comprobar que sigue en "Active".
+  4. En esa misma regla, "Require status checks to pass": agregar "Análisis de seguridad del código" y "Inventario de
+     dependencias (SBOM)", con las PR abiertas ya actualizadas con `main`.
+  5. Comprobar: `gh repo view --json visibility` dice `PRIVATE` y la regla lista los dos checks nuevos.
+- **Inventario de dependencias (SBOM).** No hay que activar nada: cada corrida del CI deja el artefacto `sbom` (Actions >
+  la corrida > Artifacts), con los paquetes de Python y de los tres frontends en formato CycloneDX. Se guarda 90 días;
+  al desplegar, bajar el de esa versión y guardarlo junto al registro de deploys.
+
+**Cómo aceptar un falso positivo.** El log del check imprime, por cada hallazgo, una línea lista para pegar en
+`.github/sast-excepciones.json`: falta completar el `motivo`, que tiene que decir por qué ese caso concreto no es un
+riesgo. No hay forma de excluir una carpeta o una regla entera, y los comentarios `nosemgrep` no tienen efecto. Las
+reglas y la herramienta están fijadas en `.github/workflows/ci.yml` (`REGLAS_COMMIT` y `SEMGREP_IMAGEN`): se actualizan
+a mano, en una PR propia.
+
 ## Checklist del día del deploy
 
 Lo que no se resuelve en código y hay que verificar con el sistema real antes de abrir al público. Cada punto se marca
@@ -566,7 +697,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - [ ] El bucket público `logos` existe (ver "Bucket `logos` de Storage"): subir un logo desde el dashboard responde 200.
 - [ ] Los registros de `api.`, `admin-api.`, `reservas-api.` y `bot.` están en modo proxy (nube naranja) y las respuestas
-  traen el header `cf-ray`: `curl -sI https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
+  traen el header `cf-ray`: `curl -s -D - -o /dev/null https://api.<dominio>/health | grep -i cf-ray`. Los de la raíz, `app.` y `admin.`
   (Vercel) y los de Resend (SPF/DKIM) están en solo DNS.
 - [ ] La regla combinada de rate limiting (reservas-api, `/auth/*` de los dos paneles y webhook del bot) está creada (ver
   "Rate limiting sobre los endpoints públicos") y superar el umbral devuelve 429 en cada frente.
@@ -579,7 +710,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   su `/health` se consulta por su URL `onrender.com`, tanto desde Render como desde el monitor externo; ese 200 es lo
   esperado. Esto es lo que hace confiable a `LOGIN_IP_HEADER`: si se puede entrar sin pasar por Cloudflare, el header de IP
   se puede falsificar.
-- [ ] `LOGIN_IP_HEADER=CF-Connecting-IP` cargada en dashboard-backend y admin-backend (sin ella el límite por IP cuenta a
+- [ ] `LOGIN_IP_HEADER=CF-Connecting-IP` cargada en dashboard-backend, admin-backend y web-backend (sin ella el límite por IP cuenta a
   todos juntos). Probar: los intentos fallidos desde una IP no bloquean a otra.
 - [ ] Si el header de IP es `X-Forwarded-For` en vez de `CF-Connecting-IP`, `LOGIN_PROXIES_CONFIABLES` cargada con la
   cadena real: 1 detrás de Render solo, 2 si además hay Cloudflare delante. Comprobar con intentos fallidos desde dos IP
@@ -602,6 +733,9 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   conexiones de cualquier IP y en claro. Comprobar con una captura del panel y con una conexión desde una IP ajena
   (`psql "host=<pooler> sslmode=require user=x"`), que tiene que rechazarse por red; y otra con `sslmode=disable`, que
   tiene que rechazarse por SSL.
+  **Antes de activar las restricciones:** el workflow "Backup externo" corre hoy en runners de GitHub, que no tienen IP
+  fija, así que con las restricciones puestas no podría conectarse. Hay que resolver desde dónde corre el backup (runner
+  con IP fija u otra máquina con IP propia) y comprobarlo con una corrida en verde.
 
 **Frontends (Vercel)**
 
@@ -664,7 +798,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Email (Resend)**
 
 - [ ] El dominio `agendemos.ar` figura como verificado en Resend, con SPF y DKIM en `pass` en un mensaje real de prueba
-  recibido por una casilla ajena. `RESEND_API_KEY` solo está en el panel de Render del enviador y del web-backend.
+  recibido por una casilla ajena. Cada `RESEND_API_KEY` (una distinta por servicio) está solo en el panel de Render de
+  `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend` y `turnos-enviador`.
 - [ ] La casilla `hola@agendemos.ar` (o su reenvío) está creada y un mensaje enviado desde una casilla ajena llega; los
   MX de recepción de la raíz no rompen el SPF ni el DKIM de Resend (a confirmar el día del deploy). En la landing, el
   botón "Sumar mi negocio" y el email escrito debajo abren el cliente de correo con esa dirección.
@@ -691,6 +826,16 @@ en "Variables de entorno por servicio" y "Supabase Auth".
   `VENCIMIENTO_CRON` en el job de vencimiento es igual al `schedule` de `render.yaml` (`*/15 * * * *`); si se cambia uno,
   se cambia el otro.
 
+**Correo, HTTPS, gastos y backup (comprobaciones de las secciones de arriba)**
+
+- [ ] `nslookup -type=TXT _dmarc.agendemos.ar` devuelve el registro DMARC y un mensaje real da `spf=pass`, `dkim=pass` y
+  `dmarc=pass`.
+- [ ] Las cinco claves de Resend (las de los cuatro servicios y la del SMTP de Supabase) son de **Sending access** y pedir la lista de dominios falla.
+- [ ] Cloudflare en **Full (strict)**, con Always Use HTTPS y TLS mínimo 1.2, comprobado con `curl`.
+- [ ] Cada proveedor con tope de gasto o alerta por email, con captura fechada.
+- [ ] Reglas de alerta de Sentry creadas y un error de prueba recibido por email.
+- [ ] Intentar borrar un backup con el token del workflow falla (regla de bloqueo del bucket).
+
 **Cuentas de los proveedores**
 
 - [ ] Segundo factor activado y comprobado en la cuenta de Franco de cada proveedor: Render, Vercel, Cloudflare, Supabase, GitHub, Resend, Sentry, UptimeRobot y Google Cloud (Security o Account settings de cada uno; entrar en una ventana privada y confirmar que pide el segundo código). Los códigos de recuperación quedan en el gestor de contraseñas. Hasta hacerlo, esto es lo previsto, no un hecho.
@@ -698,7 +843,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 **Backup externo**
 
 - [ ] El workflow "Backup externo" está hoy **deshabilitado**. Environment `backup` creado (solo `main`), rol `backup_dump` creado, secrets `BACKUP_*` cargados en el environment, workflow habilitado
-  (`gh workflow enable "Backup externo"`), regla de ciclo de vida de 30 días activa en el bucket de R2 y una corrida
+  (`gh workflow enable "Backup externo"`), reglas de bloqueo ("Bucket lock") y de ciclo de vida de 30 días activas en el bucket de R2 y una corrida
   manual en verde con su objeto cifrado en el bucket (ver "Backup externo"). Restauración de prueba hecha. Todo esto
   **antes de abrir a clientes**.
 
@@ -717,7 +862,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
    cambio de `purge_tenant_data` y el job de purga se despliegan juntos**: la versión vieja del job no entiende la
    respuesta nueva de la función, así que la migración y el redeploy de `turnos-job-purga` van en la misma ventana y sin
    una purga en el medio (en el primer deploy no hay versión vieja: el job nace con la versión nueva).
-   **La última migración (`20260103004600`) borra las columnas `channel` y `channel_user_id` de `end_customers`** (el
+   **La migración `20260103004600` borra las columnas `channel` y `channel_user_id` de `end_customers`** (el
    canal vive solo en `canales_cliente`), la función `reclamar_avisos_telegram` y el trigger que copiaba el canal, y no se
    puede deshacer: antes se hace un backup. Aborta sin borrar nada, con la cantidad de fichas afectadas, si alguna ficha
    con canal viejo no tiene su fila en `canales_cliente`. `supabase db push` aplica **todas** las pendientes juntas, y el
@@ -729,7 +874,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
      migración concreta (a confirmar con `supabase db push --help` de la versión instalada), así que el procedimiento es:
      desde un checkout del commit anterior al merge de esta migración (que no tiene el archivo `20260103004600`) correr
      `supabase db push --dry-run` y después `supabase db push`; desplegar los servicios; y, desde `main` ya con la
-     migración, `supabase db push --dry-run` (debe listar solo `20260103004600`) y `supabase db push`.
+     migración, `supabase db push --dry-run` (debe listar `20260103004600` y las posteriores) y `supabase db push`.
 2. **Cuenta del dueño y setup.** Crear en Supabase (Authentication > Users) la cuenta del primer administrador de la
    plataforma, y correr, con las contraseñas de los 8 roles generadas al azar en el gestor de contraseñas:
    `SETUP_DATABASE_URL=<...> python scripts/setup_proyecto.py --email <email> --pedir-passwords`. Inserta el primer
@@ -741,8 +886,9 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 4. **Bucket `logos` de Storage, público.** Crearlo (ver "Bucket `logos` de Storage") **antes de habilitar el logo** en
    cualquier negocio, y probar la lectura anónima con `curl`.
 5. **Resend.** Crear la cuenta, agregar el dominio `agendemos.ar`, cargar en Cloudflare (solo DNS) los registros SPF y DKIM
-   que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar la clave de API
-   (la carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
+   que muestra el panel y esperar a que figure verificado (ver "Email: SPF y DKIM de Resend"). Generar cuatro claves de
+   API solo de envío, una para cada servicio que envía (dashboard-backend, admin-backend, web-backend y enviador; las
+   carga Franco en el panel de Render, nunca por chat). Si se va a usar Resend para las invitaciones de Supabase Auth, generar **otra** clave para ese SMTP y cargarla solo en el panel de Supabase.
    **Casilla de contacto.** Crear con Cloudflare Email Routing el reenvío de `hola@agendemos.ar` a una casilla existente (ver "Email de contacto
    comercial") y comprobar que recibe un mensaje de prueba, sin romper los registros de Resend. Hacer lo mismo con
    `seguridad@agendemos.ar` (casilla de reporte de vulnerabilidades): crearla o reenviarla y probarla con un mensaje
@@ -813,7 +959,7 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     mismo el de `vencimiento-turnos` (cada 15 minutos). Revisar antes que el plan de Sentry permita el segundo monitor.
     Render: confirmar que las notificaciones de fallo de ejecución de los Cron Jobs llegan por email.
 16. **Backup externo (antes de abrir a clientes).** El workflow "Backup externo" está deshabilitado hasta este paso. Hacer el
-    alta de la sección "Backup externo" (bucket de R2, claves de age, regla de 30 días), crear el environment `backup` y el rol `backup_dump`, cargar los secrets `BACKUP_*`
+    alta de la sección "Backup externo" (bucket de R2, claves de age, reglas de bloqueo y de ciclo de vida de 30 días), crear el environment `backup` y el rol `backup_dump`, cargar los secrets `BACKUP_*`
     en el environment con `gh secret set --env backup`, habilitarlo con `gh workflow enable "Backup externo"`, correrlo a mano (Actions > Backup
     externo > Run workflow) y comprobar que termina en verde y que hay un objeto cifrado en el bucket. No se abre a
     clientes sin esta copia comprobada.
@@ -853,8 +999,8 @@ Las contraseñas de los demás roles se rotan igual y con el mismo corte en su s
 
 | Credencial | Dónde vive | Cómo se rota |
 |---|---|---|
-| `RESEND_API_KEY` del enviador y del web-backend | Panel de Render de cada uno (pueden ser claves distintas, y conviene que lo sean) | Crear una clave nueva en Resend, cargarla en Render, redeployar el servicio, comprobar un envío de prueba (el aviso en el enviador, el código en el web-backend) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
-| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
+| `RESEND_API_KEY` de `turnos-dashboard-backend`, `turnos-admin-backend`, `turnos-web-backend` y `turnos-enviador` | Panel de Render de cada uno (una clave distinta por servicio) | Crear una clave nueva **solo de envío** en Resend, cargarla en Render, redeployar solo ese servicio, comprobar un envío de prueba (dashboard: el enlace para confirmar un email nuevo; admin: el aviso de alta de un factor; web: el código de acceso; enviador: un aviso) y recién entonces revocar la anterior en Resend. No toca el SMTP de Supabase si éste usa su propia clave |
+| Clave de Resend del SMTP de Supabase (a configurar; recomendada propia, solo de envío) | Panel de Supabase (Authentication > Emails > SMTP Settings) | Crear otra clave en Resend, cambiarla en Supabase, invitar a una cuenta de prueba y comprobar que llega, y recién entonces revocar la anterior. **Si en cambio se decide reutilizar una de esas claves, Supabase entra en su rotación**: hay que actualizar también el SMTP de Supabase antes de revocar la anterior, o las invitaciones dejan de salir |
 | `WEB_CLAVE_HMAC` | Panel de Render del web-backend | Con corte breve: al cambiarla, los códigos pendientes dejan de valer (la persona pide otro). Cargar la nueva, redeployar el servicio y comprobar que un código nuevo se pide y se canjea. No hay dos claves vigentes a la vez |
 | Claves de Turnstile | `TURNSTILE_SECRET_KEY` en el backend (hoy en el web-backend, el dashboard-backend y el admin-backend) y la site key pública del frontend de ese widget en Vercel (`VITE_TURNSTILE_SITE_KEY`, también en el `web-frontend`) | Se rotan **en par** (ver "Frontends"). Mientras backend y frontend no tengan el mismo widget el flujo protegido falla (el login, o el pedido del código en la web), así que se prepara todo y se hace de una vez; **a confirmar en el panel de Cloudflare** si la secret anterior sigue vigente un tiempo tras rotarla. Cargar la secret en el backend, la site key en Vercel, redeploy del frontend y probar el flujo que protege |
 
@@ -982,16 +1128,26 @@ alter default privileges in schema public grant select on sequences to backup_du
 ### Alta (una sola vez, el día del deploy)
 
 1. Crear la cuenta de Cloudflare R2 y un bucket **privado** (sin dominio público ni acceso anónimo).
-2. Crear un token de API de R2 con permiso **Object Read & Write** limitado a ese bucket. Anotar el id de acceso, el
-   secreto y el endpoint.
-3. Generar el par de claves de age en una máquina de confianza: `age-keygen -o clave-backup.txt`. Imprime la clave
+2. Crear un token de API de R2 con permiso **Object Read & Write** limitado a **ese bucket** (nunca un permiso "Admin",
+   que además deja cambiar las reglas del bucket). Anotar el id de acceso, el secreto y el endpoint. R2 no ofrece un
+   permiso que deje subir sin poder borrar: el borrado se impide con la regla de bloqueo del paso 5, y hasta crearla el
+   token puede borrar. Para restaurar, crear aparte y solo cuando haga falta un token **Object Read only**.
+3. Generar el par de claves de age en una máquina de confianza, en una carpeta **fuera del repo**:
+   `age-keygen -o clave-backup.txt`. Imprime la clave
    pública (`age1...`). Guardar `clave-backup.txt` (la privada) en un gestor de contraseñas y en una copia offline;
-   **sin ella los backups no se pueden abrir**, y no debe estar nunca en el repo ni en GitHub.
+   **sin ella los backups no se pueden abrir**, y no debe estar nunca en el repo ni en GitHub. Una vez guardada, borrar
+   el archivo de la carpeta donde se generó.
 4. Cargar los seis secrets de la tabla en el environment `backup` con `gh secret set NOMBRE --env backup` (ver "Environment `backup` y rol de dump").
    Habilitar el workflow, que hoy está deshabilitado: `gh workflow enable "Backup externo"`.
-5. **Retención de 30 días**: el workflow no borra nada (así el token del bucket no necesita permiso de borrado). La
-   retención la aplica el bucket: R2 > bucket > Settings > Object lifecycle rules > agregar regla "Delete uploaded
-   objects after" **30 días** sobre el prefijo `turnos-saas/`. Verificar que la regla aparece activa.
+5. **Bloqueo y retención de 30 días** (R2 > bucket > Settings; el workflow no borra nada):
+   - **Bloqueo** (buscar "Bucket lock"): una regla sobre el prefijo `turnos-saas/` que impida borrar o sobrescribir
+     durante 30 días. Es lo que protege las copias si el token del workflow se filtra.
+   - **Retención**: Object lifecycle rules > agregar regla "Delete uploaded objects after" **30 días** sobre el mismo
+     prefijo. El bloqueo tiene prioridad, así que cada copia se borra recién cuando vence.
+   - Comprobar: que las dos reglas aparecen activas y, después de la corrida del paso 6, intentar borrar ese objeto
+     desde una terminal con las credenciales del token en el entorno (`aws s3 rm s3://<bucket>/<objeto> --endpoint-url
+     <endpoint>`). **Tiene que fallar.** Si lo borra, el bloqueo no está puesto: corregirlo y repetir la corrida. Pasados
+     31 días, revisar que las copias viejas ya no están.
 6. Lanzar el workflow a mano (Actions > Backup externo > Run workflow) y comprobar que termina en verde y que aparece un
    objeto `turnos-saas/AAAA/MM/base-<fecha>.dump.age` en el bucket.
 7. Hacer una restauración de prueba (siguiente sección) contra una base descartable antes de dar el backup por bueno.
@@ -1002,19 +1158,26 @@ reactivarlo desde Actions si pasara.
 
 ### Restaurar desde el backup externo
 
-1. Bajar el objeto del bucket (consola de R2, o `aws s3 cp s3://<bucket>/turnos-saas/AAAA/MM/<archivo>.dump.age .
-   --endpoint-url <endpoint>` con las credenciales de R2 en el entorno).
-2. Descifrar con la clave privada: `age --decrypt -i clave-backup.txt -o base.dump <archivo>.dump.age`.
-3. Crear una base Postgres 17 nueva (un proyecto de Supabase nuevo, o una local) y restaurar con un `pg_restore` de
-   versión 17 o superior: `pg_restore --no-owner --no-privileges --dbname "<url-de-la-base-nueva>" base.dump`.
-   Si la base ya trae esquemas de Supabase, los errores de objetos que "ya existen" en `auth`/`storage` son esperables.
+**Los datos reales nunca se restauran en una máquina local** (ni en una base local, ni en Docker, ni en la computadora
+de desarrollo), tampoco "para probar" o "para revisar un dato". Contienen datos personales de clientes de los negocios.
+El destino es siempre una base hosteada, nueva y privada, que se elimina al terminar si era una prueba. Para desarrollar
+se usan datos inventados.
+
+1. Bajar el objeto **cifrado** del bucket (consola de R2, o `aws s3 cp s3://<bucket>/turnos-saas/AAAA/MM/<archivo>.dump.age .
+   --endpoint-url <endpoint>` con las credenciales del token de solo lectura en el entorno).
+2. Crear la base de destino: un proyecto de Supabase nuevo, con Postgres 17.
+3. Descifrar y restaurar en un solo paso, sin escribir el dump sin cifrar en el disco, con un `pg_restore` de versión 17
+   o superior: `age --decrypt -i clave-backup.txt <archivo>.dump.age | pg_restore --no-owner --no-privileges --dbname
+   "<url-de-la-base-nueva>"`. En una terminal Git Bash o Linux (PowerShell altera los datos que pasan por `|`). Si la base
+   ya trae esquemas de Supabase, los errores de objetos que "ya existen" en `auth`/`storage` son esperables.
 4. Aplicar las migraciones pendientes si el backup es anterior a la última (`supabase db push`), volver a cargar los
    secretos de Vault y las credenciales de integraciones, y correr `scripts/setup_proyecto.py` para los roles de login
    y la clave HMAC.
 5. Seguir el procedimiento posterior a una restauración de `ARCHITECTURE.md` §6.5 (reaplicar anonimizaciones y purgas
    registradas después del punto de restauración) con `scripts/reaplicar_borrados.py`, tal como lo describe
    [`docs/restaurar-backup.md`](restaurar-backup.md). La lista de borrados se exporta **antes** de restaurar.
-6. Borrar `base.dump` (sin cifrar) cuando termine.
+6. Borrar el archivo cifrado y la copia de la clave privada usados. Si era una prueba, eliminar el proyecto de Supabase
+   de destino y anotar la fecha y el resultado.
 
 ## Planes de Render y región
 
@@ -1049,8 +1212,8 @@ São Paulo y `<ref-del-proyecto>` el del nuevo; el ref cambia, así que todo lo 
    probar la lectura anónima. Los logos del proyecto viejo no se migran; si hubiera, se vuelven a subir.
 6. **Variables de Render.** En cada servicio que las tenga, actualizar: `SUPABASE_URL`
    (`https://<ref-del-proyecto>.supabase.co`), `SUPABASE_JWKS_URL` (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`),
-   `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), las claves de API (`SUPABASE_SERVICE_ROLE_KEY` y las de la Auth Admin
-   API) y todos los `*_DATABASE_URL`: el host del pooler de `us-east-1` y el usuario `<rol>.<ref-del-proyecto>`, con
+   `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), las claves de API (`SUPABASE_ANON_KEY` en dashboard-backend y admin-backend, y `SUPABASE_SERVICE_ROLE_KEY`,
+   una distinta en dashboard-backend, admin-backend y job-purga) y todos los `*_DATABASE_URL`: el host del pooler de `us-east-1` y el usuario `<rol>.<ref-del-proyecto>`, con
    las contraseñas del paso 3 y `?sslmode=verify-full&sslrootcert=config/supabase-ca.crt`. Después, redeploy manual de
    cada servicio.
 7. **CSP de los frontends.** `apps/dashboard-frontend/vercel.json` y `apps/web-frontend/vercel.json` permiten en

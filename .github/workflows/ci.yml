@@ -36,14 +36,18 @@ jobs:
           fetch-depth: 0
       - name: Detectar archivos cambiados
         id: detectar
+        # Los datos del evento llegan por variables de entorno: interpolados dentro del script se ejecutarían como código.
+        env:
+          EVENTO: ${{ github.event_name }}
+          RAMA_BASE: ${{ github.base_ref }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          if [ "$EVENTO" != "pull_request" ]; then
             echo "Corrida manual: se corre todo."
             echo "frontends=true" >> "$GITHUB_OUTPUT"
             echo "db=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ARCHIVOS="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          ARCHIVOS="$(git diff --name-only "origin/$RAMA_BASE...HEAD")"
           echo "Archivos cambiados:"; echo "$ARCHIVOS"
           WORKFLOW='^\.github/(workflows/ci\.yml|scripts/supabase-start\.sh)$'
           if echo "$ARCHIVOS" | grep -Eq "^apps/[^/]+-frontend/|^platform/admin-frontend-template/|^contratos/|^apps/(dashboard|admin|web)-backend/|(^|/)package(-lock)?\.json$|$WORKFLOW"; then
@@ -69,7 +73,76 @@ jobs:
           fetch-depth: 0
       - name: Escanear diff
         if: github.event_name == 'pull_request'
-        run: bash .github/scripts/escanear-secretos.sh "origin/${{ github.base_ref }}...HEAD"
+        env:
+          RAMA_BASE: ${{ github.base_ref }}
+        run: bash .github/scripts/escanear-secretos.sh "origin/$RAMA_BASE...HEAD"
+
+  # Análisis estático de seguridad (Semgrep): corre entero en el runner, sin cuenta, token ni red durante el análisis.
+  # La herramienta va fijada por digest de imagen y las reglas por commit. Qué bloquea y cómo se acepta un falso
+  # positivo: .github/scripts/analisis_estatico.py.
+  analisis-estatico:
+    name: Análisis de seguridad del código
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # semgrep/semgrep 1.190.0
+      SEMGREP_IMAGEN: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+      # github.com/semgrep/semgrep-rules, rama release (Semgrep Rules License v1.0: uso interno)
+      REGLAS_COMMIT: 8e3789bcfc99d0a602e2a3537819476adeeca843
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Bajar las reglas fijadas
+        run: |
+          git init -q "$RUNNER_TEMP/reglas"
+          git -C "$RUNNER_TEMP/reglas" fetch -q --depth 1 https://github.com/semgrep/semgrep-rules "$REGLAS_COMMIT"
+          git -C "$RUNNER_TEMP/reglas" checkout -q FETCH_HEAD
+      - name: Analizar
+        run: |
+          mkdir "$RUNNER_TEMP/salida"
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/reglas:/reglas:ro" -v "$RUNNER_TEMP/salida:/salida" \
+            -w /reglas "$SEMGREP_IMAGEN" \
+            semgrep scan --metrics=off --disable-version-check --disable-nosem \
+              --config python --config javascript --config typescript --config yaml/github-actions \
+              --json --output /salida/semgrep.json --quiet /src
+      - name: Decidir (bloquea un hallazgo de severidad alta sin aceptar)
+        run: |
+          python3 .github/scripts/analisis_estatico.py --informe "$RUNNER_TEMP/salida/semgrep.json" \
+            --excepciones .github/sast-excepciones.json --prefijo /src/
+
+  # Inventario de dependencias (SBOM, formato CycloneDX) a partir de los locks, sin instalar el proyecto.
+  sbom:
+    name: Inventario de dependencias (SBOM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.16"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Generar
+        run: |
+          python -m pip install --disable-pip-version-check cyclonedx-bom==7.3.0
+          mkdir "$RUNNER_TEMP/sbom"
+          for lock in requirements requirements-build requirements-dev; do
+            cyclonedx-py requirements "$lock.lock" --output-format JSON --output-file "$RUNNER_TEMP/sbom/python-$lock.cdx.json"
+          done
+          for app in dashboard-frontend admin-frontend web-frontend; do
+            (cd "apps/$app" && npm sbom --package-lock-only --sbom-format cyclonedx > "$RUNNER_TEMP/sbom/$app.cdx.json")
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom/
+          if-no-files-found: error
+          retention-days: 90
 
   python:
     name: Tests Python (pytest)
@@ -190,6 +263,8 @@ jobs:
       - name: Lint, typecheck y tests
         if: needs.cambios.outputs.frontends == 'true'
         working-directory: apps/${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
         run: |
           if [ ! -f package.json ]; then echo "Sin package.json todavía."; exit 0; fi
           # Sin scripts de instalación: un paquete comprometido no ejecuta código al instalarse.
@@ -204,7 +279,7 @@ jobs:
           # frontends renderizarían el widget. La real vive en el entorno de producción de Vercel.
           VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA npm run build --if-present
           npm run api:verificar --if-present || {
-            echo "::error::Los tipos de la API no coinciden con el contrato. Regenerá el contrato ('python scripts/contrato_openapi.py') y los tipos ('npm run api:generar' en ${{ matrix.app }}), y commitea los tres."
+            echo "::error::Los tipos de la API no coinciden con el contrato. Regenerá el contrato ('python scripts/contrato_openapi.py') y los tipos ('npm run api:generar' en $APP), y commitea los tres."
             exit 1
           }
       - name: Sin cambios en frontends
