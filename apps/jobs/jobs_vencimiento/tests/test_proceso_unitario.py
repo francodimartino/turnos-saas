@@ -145,7 +145,8 @@ async def test_el_job_solo_ejecuta_las_funciones_de_vencimiento_por_negocio_y_la
     t = uuid.uuid4()
     base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)])
     await ejecutar(base, retencion_outbox_dias=45)
-    podas = [SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES, SQL_PODA_ENVIOS, SQL_PODA_GLOBAL]
+    podas = [SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES, SQL_PODA_ENVIOS]
+    podas.append(SQL_PODA_GLOBAL)
     assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, *podas]
     assert base.sentencias[-6][1] == (45,)
 
