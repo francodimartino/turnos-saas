@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { darDeBajaDeEspera, LIMITE_ESPERA, listarEspera, type PedidoEnEspera } from "../../api/agenda";
 import { ErrorApi } from "../../api/cliente";
 import { erroresDeApi } from "../../compartido/errores";
+import { TrasUnMomento } from "../../compartido/TrasUnMomento";
 import { diaCorto } from "../../compartido/turnos/fechas";
 import { Boton } from "../../compartido/ui/Boton";
 import { EstadoCargando } from "../../compartido/ui/Estados";
@@ -84,7 +85,11 @@ export function ListaDeEspera({ puedeGestionar, alCambiar, alCerrar }: Props) {
           {hecho}
         </p>
         {error && <p role="alert">{error}</p>}
-        {carga.estado === "cargando" && <EstadoCargando />}
+        {carga.estado === "cargando" && (
+          <TrasUnMomento>
+            <EstadoCargando />
+          </TrasUnMomento>
+        )}
         {carga.estado === "error" && (
           <div className="espera-fallo">
             <p role="alert">No pudimos cargar la lista de espera.</p>

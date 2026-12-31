@@ -469,7 +469,9 @@ describe("notas en el talón", () => {
       "GET /turnos/t-1": () => (++intentos === 1 ? carga.manejador() : { cuerpo: { ...TURNO, notas: "Prefiere la mañana" } }),
     });
     const usuario = await elegirTurno();
-    expect(screen.getByText("Cargando las notas…")).toHaveAttribute("role", "status");
+    // Antes de los 300 ms solo está ocupado; después aparece el texto.
+    expect(screen.queryByText("Cargando las notas…")).toBeNull();
+    expect((await screen.findByText("Cargando las notas…")).closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
     await carga.soltar({ status: 503 });
     expect(screen.getByRole("alert")).toHaveTextContent("No pudimos cargar las notas.");
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));

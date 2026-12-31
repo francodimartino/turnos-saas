@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { detalleTurno } from "../../api/agenda";
 import { NotasInternas } from "../../compartido/NotasInternas";
+import { TrasUnMomento } from "../../compartido/TrasUnMomento";
 import { Boton } from "../../compartido/ui/Boton";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
@@ -21,9 +22,9 @@ export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEdi
 
   if (carga.estado === "cargando") {
     return (
-      <p className="turno-meta" role="status">
-        Cargando las notas…
-      </p>
+      <TrasUnMomento>
+        <p className="turno-meta">Cargando las notas…</p>
+      </TrasUnMomento>
     );
   }
   if (carga.estado === "error") {
