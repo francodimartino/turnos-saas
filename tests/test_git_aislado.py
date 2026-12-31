@@ -52,9 +52,13 @@ def archivos_de_tests() -> list[Path]:
     carpetas = [RAIZ / "tests", *RAIZ.joinpath("apps").glob("**/tests"), *RAIZ.joinpath("platform").glob("**/tests")]
     archivos = []
     for carpeta in carpetas:
-        if "node_modules" in carpeta.parts:
+        if "node_modules" in carpeta.relative_to(RAIZ).parts:
             continue
-        archivos += [p for p in carpeta.rglob("*.py") if p.name not in _EXCLUIDOS and "node_modules" not in p.parts]
+        archivos += [
+            p
+            for p in carpeta.rglob("*.py")
+            if p.name not in _EXCLUIDOS and "node_modules" not in p.relative_to(RAIZ).parts
+        ]
     return sorted(set(archivos))
 
 

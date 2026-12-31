@@ -71,12 +71,12 @@ estar en hora, si no los códigos no coinciden. La recepción (equipo) no usa MF
 
 ### 1. Panel de administración: crear un negocio
 1. Entrá a http://localhost:5174 con Franco y activá la verificación en dos pasos.
-2. **Tenants > Nuevo**: poné nombre, un identificador corto (ej. `peluqueria-sol`), el email de la dueña (ej.
+2. En **Negocios**, tocá **Dar de alta**: poné nombre, un identificador corto (ej. `peluqueria-sol`), el email de la dueña (ej.
    `sol@turnos.test`) y su nombre.
 3. El sistema "envía" la invitación: mirala en http://localhost:55424 (es un buzón de prueba, no sale ningún correo). El
    link abre el dashboard para elegir contraseña. Si preferís saltearlo: `python scripts/local.py clave sol@turnos.test`
    le deja la contraseña de demo.
-4. En la ficha del negocio, sección **Telegram**, completá **Token del bot** (uno de prueba con el formato de
+4. En la ficha del negocio, tarjeta **Bot de Telegram**, completá **Token del bot** (uno de prueba con el formato de
    BotFather: números, dos puntos y letras, ej. `123456:prueba`) y, si querés, **Secreto del webhook** (letras, números,
    `_` o `-`; vacío, el panel genera uno aleatorio). Al guardar, el panel muestra **una sola vez** el identificador del
    webhook (`webhook_key`) y el secreto del webhook usado: copialos, no se pueden volver a ver.
@@ -84,15 +84,18 @@ estar en hora, si no los códigos no coinciden. La recepción (equipo) no usa MF
    **el mismo secreto** que mostró el panel: desde ahí podés "chatear" con el bot de ese negocio.
 
 ### 2. Dashboard del negocio
-Entrá a http://localhost:5173 con `duena@turnos.test` (y activá MFA). Probá, en las pestañas de arriba:
-- **Servicios**, **Profesionales** y **Disponibilidad** (catálogo y agenda): crear, editar, desactivar; agregar un
+Entrá a http://localhost:5173 con `duena@turnos.test` (y activá MFA). El menú tiene tres pestañas, **Hoy**, **Agenda** y
+**Clientes**, y un botón **Más** con el resto: **Servicios**, **Profesionales**, **Disponibilidad**, **Equipo**, **Datos
+del local**, **Apariencia**, **Avisos**, **Cancelar por email**, **Mi cuenta** y **Cerrar sesión**. Cada cuenta ve solo
+lo que sus permisos habilitan. Probá:
+- **Más > Servicios**, **Profesionales** y **Disponibilidad** (catálogo y horarios): crear, editar, desactivar; agregar un
   bloqueo.
-- **Datos del local**: dirección, horarios y contacto (es lo que el bot responde en "Datos del local").
+- **Más > Datos del local**: dirección, horarios y contacto (es lo que el bot responde en "Datos del local").
 - **Clientes**: ver la lista (los 3 de demo más los que lleguen por el bot), editarlos.
-- **Equipo**: ver a la recepción con sus permisos; invitar a alguien nuevo (su invitación aparece en
+- **Más > Equipo**: ver a la recepción con sus permisos; invitar a alguien nuevo (su invitación aparece en
   http://localhost:55424; también sirve `python scripts/local.py clave <email>`).
-- **Turnos**: después de reservar por el bot (siguiente punto), acá aparece el turno. La Coloración queda
-  **pendiente**: probá **Aprobar** y **Rechazar**.
+- **Agenda**: después de reservar por el bot (siguiente punto), acá aparece el turno. La Coloración queda
+  **pendiente**: tocá **Revisar** en el aviso de que hay pedidos esperando tu OK y probá **Aprobar** y **Rechazar**.
 - Entrá en otra ventana privada con `recepcion@turnos.test`: solo ve lo permitido.
 
 ### 3. Bot de Telegram (simulador)
@@ -100,7 +103,7 @@ Abrí http://localhost:8120. Arriba elegís el **negocio** y el **cliente fictic
 1. Escribí `hola`. El bot pide el teléfono: tocá **Compartir mi contacto**, después escribí tu nombre.
 2. `reservar` (o el botón "Reservar turno"): elegí servicio, profesional y horario, y confirmá. Con la **Coloración**
    el turno queda pendiente de aprobación; con Corte o Manicura se confirma solo.
-3. `mis turnos`: lista tus próximos turnos. Mirá el turno en el dashboard (Turnos). Si lo aprobás ahí, el cliente recibe el
+3. `mis turnos`: lista tus próximos turnos. Mirá el turno en el dashboard (Agenda). Si lo aprobás ahí, el cliente recibe el
    aviso en el simulador.
 4. `servicios` (servicios y precios), `datos del local` y `hablar con el negocio`.
 5. `mis datos`: muestra qué datos guardó el sistema sobre vos.
@@ -140,7 +143,7 @@ llamar a tu computadora, y para eso hace falta un **túnel** (un servicio que pu
    `https://….trycloudflare.com`. Dejalo corriendo.
 3. En `.env.local` dejá **vacía** la línea `TELEGRAM_API_BASE_URL=` (así el bot habla con el Telegram real, no con el
    simulador) y corré `python scripts/local.py up`. `up` respeta ese valor mientras no hagas `reset`.
-4. En el panel de administración, ficha del negocio > **Telegram**: cargá el token real y, si querés, un secreto del webhook
+4. En el panel de administración, ficha del negocio > **Bot de Telegram**: cargá el token real y, si querés, un secreto del webhook
    inventado (letras, números, `_` o `-`; vacío se genera uno). Anotá la `webhook_key` y el secreto que muestra el panel.
 5. Le avisás a Telegram dónde está tu bot (en una terminal, escribiendo el token y el secret cuando los pida, para que no
    queden en el historial):

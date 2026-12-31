@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion } from "../../test/montar";
 import { PaginaDisponibilidad } from "./PaginaDisponibilidad";
 
 afterEach(() => {
@@ -49,7 +49,7 @@ function retenida() {
 async function montar(extra: Parameters<typeof instalarBackend>[0] = {}) {
   const backend = base(extra);
   const u = userEvent.setup();
-  montarPantalla(<PaginaDisponibilidad />);
+  montarConSesion(<PaginaDisponibilidad />);
   return { backend, u };
 }
 
@@ -348,6 +348,8 @@ describe("Disponibilidad: horarios", () => {
     await guardar(u);
     await screen.findByRole("alert");
     await guardar(u);
+    // El aviso del primer intento sigue en pantalla: el segundo termina cuando el botón vuelve a estar.
+    await screen.findByRole("button", { name: "Guardar horarios" });
     expect(await screen.findByRole("alert")).toHaveTextContent(NO_GUARDADO);
     await guardar(u);
     expect(await screen.findByText("Guardado")).toBeInTheDocument();

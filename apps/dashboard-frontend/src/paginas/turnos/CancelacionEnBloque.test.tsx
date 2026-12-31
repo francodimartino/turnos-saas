@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { seccionesVisibles } from "../../layout/permisos";
 import { SECCIONES } from "../../layout/secciones";
 import { instalarBackend, SIN_SESION, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion } from "../../test/montar";
 import { CancelacionEnBloque } from "./CancelacionEnBloque";
 import {
   MENSAJE_CANTIDAD_CAMBIO,
@@ -46,7 +46,7 @@ type Usuario = ReturnType<typeof userEvent.setup>;
 function montar(...respuestas: RespuestaFalsa[]) {
   const backend = instalarBackend({ "GET /auth/sesion": [OWNER], [RUTA]: respuestas });
   const u = userEvent.setup();
-  montarPantalla(<CancelacionEnBloque />);
+  montarConSesion(<CancelacionEnBloque />);
   return { backend, u };
 }
 
@@ -60,9 +60,12 @@ function montarRetenido(cual: number, ...antes: RespuestaFalsa[]) {
     [RUTA]: () => (++n === cual ? retenida : (antes[n - 1] as RespuestaFalsa)),
   });
   const u = userEvent.setup();
-  montarPantalla(<CancelacionEnBloque />);
+  montarConSesion(<CancelacionEnBloque />);
   return { backend, u, soltar: (r: RespuestaFalsa) => soltar(r) };
 }
+
+/** El foco lo mueve un efecto, que puede correr después de que el elemento ya está en pantalla. */
+const enfocado = (elemento: HTMLElement) => waitFor(() => expect(elemento).toHaveFocus());
 
 const campoEmail = () => screen.getByLabelText("Email del cliente");
 const campoMotivo = () => screen.getByLabelText("Motivo");
@@ -96,14 +99,14 @@ describe("los tres pasos", () => {
     expect(screen.getByText("Paso 1 de 3")).toBeInTheDocument();
     await buscar(u);
 
-    expect(await titulo("Tiene 4 turnos futuros")).toHaveFocus();
+    await enfocado(await titulo("Tiene 4 turnos futuros"));
     expect(screen.getByText("Paso 2 de 3")).toBeInTheDocument();
     expect(screen.getByText("ana@ejemplo.com")).toBeInTheDocument();
     expect(screen.queryByText(/por vez/)).toBeNull();
     expect(backend.llamadas.at(-1)?.cuerpo).toEqual({ email: "ana@ejemplo.com", confirmar: false });
 
     await tocar(u, "Seguir");
-    expect(await titulo("Vas a cancelar 4 turnos")).toHaveFocus();
+    await enfocado(await titulo("Vas a cancelar 4 turnos"));
     expect(screen.getByText("Paso 3 de 3")).toBeInTheDocument();
     expect(screen.getByText("No se puede deshacer.")).toBeInTheDocument();
     expect(campoMotivo()).toHaveAccessibleDescription("Obligatorio.");
@@ -112,7 +115,7 @@ describe("los tres pasos", () => {
 
     await u.type(campoMotivo(), "  Cierre por duelo  ");
     await tocar(u, "Cancelar 4 turnos");
-    expect(await titulo("Listo.")).toHaveFocus();
+    await enfocado(await titulo("Listo."));
     expect(screen.getByRole("status")).toHaveTextContent("Cancelamos 4 turnos.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/Queda/)).toBeNull();
@@ -124,7 +127,7 @@ describe("los tres pasos", () => {
     });
 
     await tocar(u, "Volver al inicio");
-    expect(await titulo("¿De quién son los turnos?")).toHaveFocus();
+    await enfocado(await titulo("¿De quién son los turnos?"));
     expect(campoEmail()).toHaveValue("ana@ejemplo.com");
   });
 
@@ -146,19 +149,19 @@ describe("los tres pasos", () => {
     await tocar(u, "Seguir");
     await u.type(campoMotivo(), "Motivo");
     await tocar(u, "Volver");
-    expect(await titulo("Tiene 2 turnos futuros")).toHaveFocus();
+    await enfocado(await titulo("Tiene 2 turnos futuros"));
     await tocar(u, "Seguir");
     expect(campoMotivo()).toHaveValue("Motivo");
     await tocar(u, "Volver");
     await tocar(u, "Volver");
-    expect(await titulo("¿De quién son los turnos?")).toHaveFocus();
+    await enfocado(await titulo("¿De quién son los turnos?"));
     expect(campoEmail()).toHaveValue("ana@ejemplo.com");
   });
 
   it("un email sin turnos no ofrece seguir", async () => {
     const { u } = montar(salida({ cantidad: 0 }));
     await buscar(u);
-    expect(await titulo("No tiene turnos futuros.")).toHaveFocus();
+    await enfocado(await titulo("No tiene turnos futuros."));
     expect(screen.queryByRole("button", { name: "Seguir" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     await tocar(u, "Volver");
@@ -172,13 +175,13 @@ describe("resultado", () => {
     await confirmar(u, "4 turnos");
     expect(await screen.findByRole("alert")).toHaveTextContent("Cancelamos 3 turnos. 1 no se pudo cancelar.");
     expect(screen.getByRole("alert")).toHaveTextContent("Cambió de estado mientras tanto.");
-    expect(await titulo("Listo.")).toHaveFocus();
+    await enfocado(await titulo("Listo."));
   });
 
   it("todo fallido: no dice que salió bien", async () => {
     const { u } = montar(salida({ cantidad: 2 }), hecha(0, { cantidad: 2, omitidas: 2, turnos: [] }));
     await confirmar(u, "2 turnos");
-    expect(await titulo("No se canceló ningún turno.")).toHaveFocus();
+    await enfocado(await titulo("No se canceló ningún turno."));
     expect(screen.queryByRole("heading", { name: "Listo." })).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("2 no se pudieron cancelar.");
     expect(screen.getByRole("alert")).toHaveTextContent("Cambiaron de estado mientras tanto.");
@@ -213,7 +216,7 @@ describe("resultado", () => {
 
     expect(await screen.findByText("Queda 1.")).toBeInTheDocument();
     await tocar(u, "Seguir con los que quedan");
-    expect(await titulo("Vas a cancelar 1 turno")).toHaveFocus();
+    await enfocado(await titulo("Vas a cancelar 1 turno"));
     expect(campoMotivo()).toHaveValue("Motivo");
     expect(backend.cuantas(RUTA)).toBe(3);
     await tocar(u, "Cancelar 1 turno");
@@ -228,7 +231,7 @@ describe("resultado", () => {
     await tocar(u, "Seguir con los que quedan");
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("No pudimos cargar los turnos");
-    expect(alerta).toHaveFocus();
+    await enfocado(alerta);
     await tocar(u, "Volver al inicio");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -238,7 +241,7 @@ describe("resultado", () => {
     await confirmar(u, "50 turnos");
     await screen.findByText("Quedan 2.");
     await tocar(u, "Seguir con los que quedan");
-    expect(await titulo("No tiene turnos futuros.")).toHaveFocus();
+    await enfocado(await titulo("No tiene turnos futuros."));
   });
 });
 
@@ -251,7 +254,7 @@ describe("cantidad distinta (409)", () => {
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(MENSAJE_CANTIDAD_CAMBIO);
     expect(alerta).not.toHaveTextContent("TEXTO-DEL-SERVIDOR");
-    expect(alerta).toHaveFocus();
+    await enfocado(alerta);
     expect(screen.getByRole("heading", { name: "Vas a cancelar 3 turnos" })).toBeInTheDocument();
     expect(campoMotivo()).toHaveValue("Motivo");
     await tocar(u, "Cancelar 3 turnos");
@@ -263,7 +266,7 @@ describe("cantidad distinta (409)", () => {
     const { u } = montar(salida({ cantidad: 2 }), CONFLICTO, salida({ cantidad: 0 }));
     await confirmar(u, "2 turnos");
     expect(await screen.findByRole("alert")).toHaveTextContent(MENSAJE_CANTIDAD_CAMBIO_A_CERO);
-    expect(screen.getByRole("alert")).toHaveFocus();
+    await enfocado(screen.getByRole("alert"));
     expect(screen.getByRole("heading", { name: "No tiene turnos futuros." })).toBeInTheDocument();
     await tocar(u, "Volver");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -273,7 +276,7 @@ describe("cantidad distinta (409)", () => {
     const { u } = montar(salida({ cantidad: 2 }), CONFLICTO, fallo(500, "x"));
     await confirmar(u, "2 turnos");
     expect(await screen.findByRole("alert")).toHaveTextContent(MENSAJE_CANTIDAD_SIN_RECONTAR);
-    expect(screen.getByRole("alert")).toHaveFocus();
+    await enfocado(screen.getByRole("alert"));
     expect(screen.getByRole("heading", { name: "Vas a cancelar 2 turnos" })).toBeInTheDocument();
     expect(campoMotivo()).toHaveValue("Motivo");
   });
@@ -311,7 +314,7 @@ describe("errores al buscar", () => {
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
     expect(alerta).not.toHaveTextContent("TEXTO-DEL-SERVIDOR");
-    expect(alerta).toHaveFocus();
+    await enfocado(alerta);
     expect(campoEmail()).toHaveValue("ana@ejemplo.com");
     expect(boton("Buscar turnos")).toHaveAttribute("aria-disabled", "false");
     expect(screen.queryByRole("button", { name: "Reintentar" }) !== null).toBe(reintentable);
@@ -324,9 +327,9 @@ describe("errores al buscar", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión. Revisá internet y probá de nuevo.");
     await tocar(u, "Reintentar");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("heading", { name: "¿De quién son los turnos?" })).toHaveFocus();
+    await enfocado(screen.getByRole("heading", { name: "¿De quién son los turnos?" }));
     soltar(salida({ cantidad: 1 }));
-    expect(await titulo("Tiene 1 turno futuro")).toHaveFocus();
+    await enfocado(await titulo("Tiene 1 turno futuro"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -346,7 +349,7 @@ describe("errores al buscar", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("El email no es válido.");
     expect(campoEmail()).toHaveAttribute("aria-invalid", "true");
     expect(campoEmail()).toHaveAccessibleDescription("El email no es válido.");
-    expect(campoEmail()).toHaveFocus();
+    await enfocado(campoEmail());
   });
 });
 
@@ -365,7 +368,7 @@ describe("errores al confirmar", () => {
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
     expect(alerta).not.toHaveTextContent("TEXTO-DEL-SERVIDOR");
-    expect(alerta).toHaveFocus();
+    await enfocado(alerta);
     expect(campoMotivo()).toHaveValue("Motivo");
     expect(boton("Cancelar 1 turno")).toHaveAttribute("aria-disabled", "false");
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
@@ -391,7 +394,7 @@ describe("errores al confirmar", () => {
     await confirmar(u, "1 turno");
     expect(await screen.findByRole("alert")).toHaveTextContent(texto);
     expect(campoMotivo()).toHaveAttribute("aria-invalid", "true");
-    expect(campoMotivo()).toHaveFocus();
+    await enfocado(campoMotivo());
   });
 });
 
@@ -402,7 +405,7 @@ describe("validación antes de enviar", () => {
     await tocar(u, "Buscar turnos");
     expect(screen.getByRole("alert")).toHaveTextContent("Ingresá el email");
     expect(campoEmail()).toHaveAttribute("aria-invalid", "true");
-    expect(campoEmail()).toHaveFocus();
+    await enfocado(campoEmail());
     expect(backend.cuantas(RUTA)).toBe(0);
 
     await buscar(u);
@@ -412,7 +415,7 @@ describe("validación antes de enviar", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Escribí el motivo.");
     expect(campoMotivo()).toHaveAttribute("aria-invalid", "true");
     expect(campoMotivo()).toHaveAccessibleDescription("Obligatorio. Escribí el motivo.");
-    expect(campoMotivo()).toHaveFocus();
+    await enfocado(campoMotivo());
     expect(backend.cuantas(RUTA)).toBe(1);
     await tocar(u, "Volver");
     await tocar(u, "Seguir");
@@ -423,7 +426,7 @@ describe("validación antes de enviar", () => {
 describe("permiso", () => {
   it("sin approve_bookings muestra el aviso y no llama al servidor", async () => {
     const backend = instalarBackend({ "GET /auth/sesion": [SIN_PERMISO], [RUTA]: [salida({})] });
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     expect(await screen.findByRole("alert")).toHaveTextContent(MENSAJE_SIN_PERMISO);
     expect(screen.getByRole("heading", { level: 1, name: "Cancelar por email" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver a Hoy" })).toHaveAttribute("href", "/");
@@ -433,7 +436,7 @@ describe("permiso", () => {
 
   it("con approve_bookings (no owner) la pantalla funciona", async () => {
     instalarBackend({ "GET /auth/sesion": [CON_PERMISO], [RUTA]: [salida({})] });
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     expect(await screen.findByLabelText("Email del cliente")).toBeInTheDocument();
   });
 
@@ -468,7 +471,7 @@ describe("mientras espera", () => {
     await u.type(campoMotivo(), "Motivo");
     await u.dblClick(boton("Cancelar 1 turno"));
     expect(boton("Cancelando…")).toHaveAttribute("aria-disabled", "true");
-    expect(boton("Cancelando…")).toHaveFocus();
+    await enfocado(boton("Cancelando…"));
     expect(boton("Volver")).toHaveAttribute("aria-disabled", "true");
     await u.type(campoMotivo(), " más");
     expect(campoMotivo()).toHaveValue("Motivo");
@@ -477,7 +480,7 @@ describe("mientras espera", () => {
     expect(backend.cuantas(RUTA)).toBe(2);
     expect(screen.queryByRole("alert")).toBeNull();
     soltar(hecha(1));
-    expect(await titulo("Listo.")).toHaveFocus();
+    await enfocado(await titulo("Listo."));
   });
 });
 
@@ -489,7 +492,7 @@ describe("espera de «Seguir con los que quedan»", () => {
     await tocar(u, "Seguir con los que quedan");
     expect(boton("Buscando…")).toHaveAttribute("aria-disabled", "true");
     expect(boton("Volver al inicio")).toHaveAttribute("aria-disabled", "true");
-    expect(boton("Buscando…")).toHaveFocus();
+    await enfocado(boton("Buscando…"));
     await tocar(u, "Buscando…");
     await tocar(u, "Volver al inicio");
     expect(screen.getByRole("heading", { name: "Listo." })).toBeInTheDocument();
@@ -497,7 +500,7 @@ describe("espera de «Seguir con los que quedan»", () => {
     expect(backend.cuantas(RUTA)).toBe(3);
     expect(document.body).not.toHaveFocus();
     soltar(salida({ cantidad: 1 }));
-    expect(await titulo("Vas a cancelar 1 turno")).toHaveFocus();
+    await enfocado(await titulo("Vas a cancelar 1 turno"));
   });
 });
 
@@ -505,7 +508,7 @@ describe("nombres, descripciones y atributos", () => {
   it("al entrar el foco está en el título del paso, que se describe con el número de paso", async () => {
     montar(salida({ cantidad: 1 }));
     const h = await titulo("¿De quién son los turnos?");
-    expect(h).toHaveFocus();
+    await enfocado(h);
     expect(h).toHaveAccessibleDescription("Paso 1 de 3");
   });
 
@@ -583,7 +586,7 @@ describe("nombres, descripciones y atributos", () => {
 
   it("sin sesión activa no dibuja nada", async () => {
     const backend = instalarBackend({ "GET /auth/sesion": [SIN_SESION], [RUTA]: [salida({})] });
-    montarPantalla(<CancelacionEnBloque />);
+    montarConSesion(<CancelacionEnBloque />);
     await waitFor(() => expect(backend.cuantas("GET /auth/sesion")).toBeGreaterThan(0));
     expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
@@ -663,7 +666,7 @@ describe("el tope y lo que se olvida al volver", () => {
     await tocar(u, "Seguir con los que quedan");
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("El email no es válido.");
-    expect(alerta).toHaveFocus();
+    await enfocado(alerta);
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
   });
 });

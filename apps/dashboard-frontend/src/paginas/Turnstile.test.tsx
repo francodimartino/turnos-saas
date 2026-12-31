@@ -135,7 +135,7 @@ describe("Turnstile en aceptar invitación", () => {
     montar("/invitacion?token_hash=abc");
     await completar(usuario);
     expect(screen.queryByTestId("turnstile")).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc",
@@ -160,9 +160,9 @@ describe("Turnstile en aceptar invitación", () => {
     montar("/invitacion?token_hash=abc");
     await completar(usuario);
     expect(screen.getByTestId("turnstile")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Crear cuenta" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Crear mi cuenta" })).toBeDisabled();
     await resolverDesafio("tok-9");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
     await waitFor(() => expect(backend.cuantas("POST /auth/invitacion/aceptar")).toBe(1));
     expect(backend.llamadas.find((l) => l.clave === "POST /auth/invitacion/aceptar")?.cuerpo).toEqual({
       token_hash: "abc",
@@ -183,7 +183,7 @@ describe("Turnstile en aceptar invitación", () => {
     montar("/invitacion?token_hash=abc");
     await completar(usuario);
     await resolverDesafio("tok-9");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos verificar que sos una persona");
     expect(reset).toHaveBeenCalledWith("widget-1");
   });
@@ -226,7 +226,7 @@ describe("Espera indicada por Retry-After ante un 429", () => {
     montar("/invitacion?token_hash=abc");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una clave larga de prueba");
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una clave larga de prueba");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Probá de nuevo en 1 segundo.");
   });
 });

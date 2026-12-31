@@ -1,5 +1,6 @@
 """Tope de pedidos de la API autenticada del panel: por sesión y por negocio (429 `demasiados_pedidos`)."""
 
+import json
 import logging
 import re
 import uuid
@@ -10,8 +11,10 @@ from typing import Annotated, Any
 import pytest
 from fastapi import Depends
 from turnos_http import claves_de_rutas
+from turnos_observabilidad.logs import FormateadorJson
 
 import dashboard_backend
+from dashboard_backend import tope_pedidos
 from dashboard_backend.app import RUTAS_PUBLICAS, RUTAS_SIN_TOPE_DE_PEDIDOS
 from dashboard_backend.config import Config, ConfigInvalida
 from dashboard_backend.dependencias import sesion_actual
@@ -221,6 +224,67 @@ async def test_el_429_no_deja_la_sesion_ni_la_cuenta_en_los_logs(caplog):
     registrado = " ".join(str(vars(r)) for r in caplog.records if r.name.startswith("dashboard_backend"))
     assert str(sesion) not in registrado
     assert str(sesion) not in str(vars(app.state.tope_pedidos._sesiones))
+
+
+def _avisos(caplog) -> list[dict]:
+    """Los `tope_de_pedidos` tal como salen escritos: pasados por el formateador, que descarta lo no declarado."""
+    formateador = FormateadorJson()
+    return [json.loads(formateador.format(r)) for r in caplog.records if r.getMessage() == "tope_de_pedidos"]
+
+
+async def test_el_aviso_del_tope_por_negocio_dice_de_que_negocio_es(caplog):
+    app, _, _ = _app(negocio=1)
+    negocio, cuenta, sesion = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with http(app) as c:
+        await c.get(DATOS, headers=_cabeceras(negocio=negocio))
+        assert _es_tope(await c.get(DATOS, headers=_cabeceras(negocio=negocio, user_id=cuenta, session_id=sesion)))
+    [aviso] = _avisos(caplog)
+    assert (aviso["motivo"], aviso["tenant_id"]) == ("negocio", str(negocio))
+    assert str(sesion) not in json.dumps(aviso) and str(cuenta) not in json.dumps(aviso)
+
+
+async def test_el_aviso_del_tope_por_sesion_dice_el_ultimo_negocio_validado_en_ella(caplog):
+    # El tope por sesión corta antes de validar la pertenencia: el negocio se sabe por los pedidos anteriores.
+    app, _, _ = _app(sesion=1)
+    negocio, sesion = uuid.uuid4(), uuid.uuid4()
+    cabeceras = _cabeceras(negocio=negocio, session_id=sesion)
+    async with http(app) as c:
+        assert (await c.get(DATOS, headers=cabeceras)).status_code == 200
+        assert _es_tope(await c.get(DATOS, headers=cabeceras))
+    [aviso] = _avisos(caplog)
+    assert (aviso["motivo"], aviso["tenant_id"]) == ("sesion", str(negocio))
+    assert str(sesion) not in json.dumps(aviso)
+    assert str(sesion) not in str(vars(app.state.tope_pedidos))
+
+
+async def test_el_aviso_del_tope_por_sesion_sin_negocio_validado_no_inventa_ninguno(caplog):
+    app, _, _ = _app(sesion=1)
+    cabeceras = {**_cabeceras(), "X-Negocio-Id": str(uuid.uuid4())}
+    async with http(app) as c:
+        assert (await c.get("/auth/negocios", headers=cabeceras)).status_code == 200  # no valida ningún negocio
+        assert _es_tope(await c.get(DATOS, headers=cabeceras))
+    [aviso] = _avisos(caplog)
+    assert aviso["motivo"] == "sesion" and "tenant_id" not in aviso
+
+
+async def test_el_aviso_no_atribuye_a_un_negocio_un_pedido_que_declara_otro(caplog):
+    app, _, _ = _app(sesion=1)
+    cabeceras = _cabeceras()
+    async with http(app) as c:
+        assert (await c.get(DATOS, headers={**cabeceras, "X-Negocio-Id": str(uuid.uuid4())})).status_code == 200
+        assert _es_tope(await c.get(DATOS, headers={**cabeceras, "X-Negocio-Id": str(uuid.uuid4())}))
+    [aviso] = _avisos(caplog)
+    assert "tenant_id" not in aviso
+
+
+def test_lo_que_se_recuerda_de_las_sesiones_tiene_un_maximo(monkeypatch):
+    monkeypatch.setattr(tope_pedidos, "SESIONES_RECORDADAS", 2)
+    tope = TopePedidos(por_sesion=100, por_negocio=100)
+    for _ in range(5):
+        pedido = SimpleNamespace()
+        tope.contar_sesion(SimpleNamespace(session_id=uuid.uuid4(), user_id=uuid.uuid4(), estado_pedido=pedido))
+        tope.contar_negocio(pedido, uuid.uuid4())
+    assert len(tope._negocio_de_sesion) == 2
 
 
 async def test_el_panel_puede_leer_retry_after_entre_origenes():

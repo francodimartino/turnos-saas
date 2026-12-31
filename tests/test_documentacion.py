@@ -169,7 +169,9 @@ AVISO_DE_CUENTA_EXISTENTE = (
 
 def test_ningun_documento_describe_un_aviso_de_cuenta_existente():
     readmes = [
-        p.relative_to(RAIZ).as_posix() for p in (RAIZ / "apps").rglob("README.md") if "node_modules" not in p.parts
+        p.relative_to(RAIZ).as_posix()
+        for p in (RAIZ / "apps").rglob("README.md")
+        if "node_modules" not in p.relative_to(RAIZ).parts
     ]
     for ruta in DOCUMENTOS + sorted(readmes):
         texto = " ".join((RAIZ / ruta).read_text(encoding="utf-8").split())

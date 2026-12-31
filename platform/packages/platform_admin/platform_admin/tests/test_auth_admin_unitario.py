@@ -101,8 +101,7 @@ def test_solo_hay_una_clase_que_habla_con_la_auth_admin_api():
         p.relative_to(raiz).as_posix()
         for carpeta in ("platform", "apps")
         for p in (raiz / carpeta).rglob("*.py")
-        if "tests" not in p.parts
-        and "node_modules" not in p.parts
+        if not {"tests", "node_modules"} & set(p.relative_to(raiz).parts)
         and any(ruta in p.read_text(encoding="utf-8") for ruta in ("/auth/v1/invite", "/auth/v1/admin"))
     )
     assert clientes == ["platform/packages/platform_auth/platform_auth/auth_admin.py"]

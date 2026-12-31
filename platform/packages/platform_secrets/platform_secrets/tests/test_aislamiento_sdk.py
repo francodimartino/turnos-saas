@@ -33,7 +33,7 @@ def importaciones_prohibidas(codigo: str) -> list[str]:
 def _fuentes_ajenas():
     for base in (RAIZ / "apps", RAIZ / "platform"):
         for ruta in base.rglob("*.py"):
-            if "node_modules" in ruta.parts or ruta == IMPLEMENTACION:
+            if "node_modules" in ruta.relative_to(RAIZ).parts or ruta == IMPLEMENTACION:
                 continue
             yield ruta
 
