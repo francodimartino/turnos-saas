@@ -615,7 +615,6 @@ describe("pedidos activos y su baja", () => {
   });
 
   it.each([
-    [errorDePrueba(500, "error_interno"), "No pudimos confirmar si se dio de baja. Revisá la lista y probá de nuevo."],
     [errorDePrueba(429, "demasiados_pedidos"), "Hiciste demasiados pedidos."],
     [errorDePrueba(403, "origen_no_permitido"), "No pudimos dar de baja el pedido."],
   ])("si la baja falla (%#) lo dice y vuelve a consultar la lista", async (respuesta, texto) => {
@@ -626,6 +625,21 @@ describe("pedidos activos y su baja", () => {
     await waitFor(() => expect(b.cuantas(LISTA)).toBe(2));
     expect(screen.getByRole("button", { name: NOMBRE_BAJA })).toBeEnabled();
     expect(hoja()).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("si no se sabe si la baja se hizo, solo ofrece ver cómo quedó y después muestra la lista", async () => {
+    let lecturas = 0;
+    const b = conSesion({ [BORRAR]: [errorDePrueba(500, "error_interno")], [LISTA]: () => (++lecturas === 2 ? errorDePrueba(500, "error_interno") : lista(pedido())) });
+    await abrirHoja();
+    await tocar(NOMBRE_BAJA);
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu baja quedó guardada." })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: NOMBRE_BAJA })).not.toBeInTheDocument();
+    await tocar("Ver cómo quedó");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    await tocar("Ver cómo quedó");
+    expect(await screen.findByRole("button", { name: NOMBRE_BAJA })).toBeEnabled();
+    await waitFor(() => expect(hoja()).toContainElement(document.activeElement as HTMLElement));
+    expect(b.cuantas(BORRAR)).toBe(1);
   });
 
   it("si la sesión venció al dar de baja, vuelve a los datos", async () => {

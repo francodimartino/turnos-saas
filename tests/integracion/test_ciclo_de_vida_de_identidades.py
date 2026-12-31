@@ -192,7 +192,7 @@ async def _codigos(app, escenario, quien, rutas=("/auth/sesion", *RUTAS_DE_LECTU
 # --- baja de staff --------------------------------------------------------------------------------------------
 
 
-async def test_la_baja_de_un_staff_corta_su_sesion_emitida_antes_en_todo_lo_que_usa(dashboard, escenario):
+async def test_la_baja_de_un_staff_corta_su_sesion_emitida_antes_en_todo_lo_que_usa(dashboard, escenario, db_superuser):
     sesion_previa = _cab(escenario, "gestor")  # emitida antes de la baja, con la que se sigue pidiendo
     async with http_dashboard(dashboard) as c:
         for ruta in ("/auth/sesion", *RUTAS_DE_LECTURA):
@@ -214,11 +214,16 @@ async def test_la_baja_de_un_staff_corta_su_sesion_emitida_antes_en_todo_lo_que_
                 r = await c.get(ruta, headers=_cab(escenario, quien))
                 assert r.status_code == 200, (quien, ruta, r.text)
 
-        # reactivar devuelve el acceso con el mismo token: nada quedó guardado de la baja
+        # reactivar no devuelve el acceso: queda pendiente de que la persona acepte
         alta = await c.post(
             f"/staff/{escenario['fila']['gestor']}/reactivar", headers=_cab(escenario, "owner", escribe=True)
         )
         assert alta.status_code == 200
+        assert (await c.get("/staff", headers=sesion_previa)).status_code == 403
+        # al aceptar vuelve con el mismo token: nada quedó guardado de la baja
+        await db_superuser.execute(
+            "update public.tenant_users set aceptada_at = now() where id = $1", escenario["fila"]["gestor"]
+        )
         assert (await c.get("/staff", headers=sesion_previa)).status_code == 200
 
 

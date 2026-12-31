@@ -18,18 +18,27 @@ _log = logging.getLogger("turnos_sesion.avisos")
 CABECERAS_TRANSACCIONAL = {"Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All"}
 
 CONTRASENA_CAMBIADA = "contrasena_cambiada"
+# La de quien administra la plataforma: no tiene a nadie de un negocio a quien avisar.
+CONTRASENA_CAMBIADA_PLATAFORMA = "contrasena_cambiada_plataforma"
 FACTOR_AGREGADO = "factor_agregado"
 FACTOR_ELIMINADO = "factor_eliminado"
 SUMADO_A_NEGOCIO = "sumado_a_negocio"
 
+_CAMBIO_DE_CONTRASENA = (
+    "La contraseña de tu cuenta de Agendemos se cambió hace un momento. "
+    "Las sesiones que ya estaban abiertas no se pueden renovar, pero pueden seguir funcionando hasta una hora más.\n\n"
+    "Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, "
+)
+
 _AVISOS = {
     CONTRASENA_CAMBIADA: (
         "Cambió la contraseña de tu cuenta",
-        "La contraseña de tu cuenta de Agendemos se cambió hace un momento. "
-        "Las sesiones que ya estaban abiertas no se pueden renovar,"
-        " pero pueden seguir funcionando hasta una hora más.\n\n"
-        "Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, avisale enseguida a la persona que administra tu "
-        "negocio o a soporte: alguien puede tener acceso a tu cuenta.",
+        _CAMBIO_DE_CONTRASENA + "avisale enseguida a la persona que administra tu negocio o a soporte: alguien puede "
+        "tener acceso a tu cuenta.",
+    ),
+    CONTRASENA_CAMBIADA_PLATAFORMA: (
+        "Cambió la contraseña de tu cuenta",
+        _CAMBIO_DE_CONTRASENA + "avisale enseguida a soporte: alguien puede tener acceso a tu cuenta.",
     ),
     FACTOR_AGREGADO: (
         "Se agregó un método de verificación a tu cuenta",

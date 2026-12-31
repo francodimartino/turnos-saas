@@ -358,6 +358,14 @@ async def test_baja_y_reactivacion_conservan_la_fila_y_cortan_el_acceso(dashboar
     assert r.status_code == 200 and r.json()["is_active"] is True
     assert await _permisos(db_superuser, destino) == ["view_bookings"]
     assert [a[0] for a in await _auditoria(db_superuser, escenario["a"])] == ["staff_deactivated", "staff_reactivated"]
+    # reactivada queda como invitación pendiente: no entra hasta que la acepta ella
+    listado = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+    assert {f["id"]: f for f in listado.json()["staff"]}[str(destino)]["invitacion_pendiente"] is True
+    r = await http(app).get("/staff", headers=_h(escenario, "lectura", escribe=False))
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "negocio_no_disponible")
+    r = await http(app).post(f"/auth/invitaciones/{destino}/aceptar", headers=_h(escenario, "lectura"))
+    assert r.status_code == 200, r.text
+    assert await db_superuser.fetchval("select aceptada_at is not null from public.tenant_users where id = $1", destino)
 
 
 async def test_owner_invita_y_el_nuevo_staff_queda_con_sus_permisos(dashboard, escenario, db_superuser):

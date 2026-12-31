@@ -92,17 +92,18 @@ El talón de un turno, el sello y la hoja son las piezas de la reserva (`src/pag
    dice con quién es, y tocarla reserva con esa persona. Uno fuera de rango lleva de vuelta a elegir, con lo escrito intacto.
    El resultado distingue "confirmado" de "pendiente de aprobación".
 6. **Reintento seguro.** Cada intento lleva una clave UUID (`crypto.randomUUID`, con respaldo de `getRandomValues`) en la
-   cabecera `Idempotency-Key` (`reserva/intento.ts`). Si la respuesta se pierde (corte de red, tiempo agotado o un error que no
-   se entiende), "Reintentar" manda la misma clave y exactamente el mismo cuerpo: si el turno ya se había creado, el servidor
-   devuelve ese mismo turno (`Idempotent-Replayed`) y la pantalla lo muestra como cualquier reserva hecha. La clave cambia
+   cabecera `Idempotency-Key` (`reserva/intento.ts`). Si la respuesta se pierde (corte de red, tiempo agotado, un 5xx o algo
+   que no se entiende; un 503 con código propio es un rechazo declarado), la pantalla dice que no se sabe si quedó guardado y
+   solo ofrece "Ver cómo quedó" (ver "No se sabe si se guardó"). Si después la persona vuelve a pedir el mismo turno, va la
+   misma clave y el mismo cuerpo: si ya se había creado, el servidor devuelve ese turno (`Idempotent-Replayed`). La clave cambia
    solo si cambia el pedido (servicio, horario, profesional, nombre, teléfono o aceptación), si la reserva termina o si el
    servidor dice que ya no sirve. La
    clave vive solo en memoria, en la pantalla de la reserva, y sobrevive a volver a la frase: elegir el mismo horario tras un corte
    conserva la clave. Errores: 409 `reintentar_reserva` y `reserva_no_completada` se reintentan con la misma clave;
    409 `reserva_ya_no_vigente` (el turno de esa clave se canceló, venció o ya pasó), 409 `clave_reutilizada` y 422
    `clave_idempotencia_invalida` explican qué pasó y ofrecen "Reservar de nuevo" con una clave nueva.
-   Si el servidor no contesta a tiempo (tiempo agotado) la pantalla no dice que falló: avisa "No pudimos confirmar tu
-   reserva: puede haberse hecho" y ofrece "Reintentar" (seguro, misma clave), "Ver mis turnos" y "Volver".
+   Lo que quedó sin respuesta se recuerda en memoria aunque se salga a "Mis turnos", y se olvida al cerrar la sesión, al
+   ingresar con otro email o al recargar la página.
 
 Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque no manda otro. Lo escrito vive solo en la
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
@@ -147,6 +148,15 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
   503 (`turnstile_no_disponible`, `envio_no_disponible`) muestran el tiempo de espera de `Retry-After` si vino; 422 pide
   revisar motivo y detalle; la red caída y el tiempo agotado tienen su aviso.
 
+## No se sabe si se guardó
+
+`src/compartido/NoSabemos.tsx` es la pantalla común para un pedido sin respuesta: "No sabemos si tu turno (o tu cambio, o tu
+baja) quedó guardado.", con un solo botón, "Ver cómo quedó", que no repite nada: muestra el estado real (relee lo que
+corresponda o lleva a "Mis turnos", donde se ingresa si la sesión venció). Si todavía no hay conexión dice "Seguimos sin
+conexión. Probá de nuevo en un rato." y el botón queda. La usan la reserva, el hueco, el enlace de un turno, "Mis turnos",
+la baja de la lista de espera y "Mis datos" (editar y borrar). Cuando la relectura automática prueba que el pedido se hizo,
+se muestra el resultado y no esta pantalla. Anotarse en la lista de espera conserva su "Reintentar" (no se anota dos veces).
+
 ## Mis turnos
 
 `src/paginas/misTurnos/` (`PanelDeMisTurnos.tsx`) trabaja con la sesión del negocio (cookie `HttpOnly`):
@@ -155,7 +165,7 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
   con día y hora en la zona del negocio, servicio, profesional, código y estado ("Agendado" o "En espera"), y "Ver talón",
   que abre una hoja (`HojaDeTurno.tsx`) con "Cambiar" y "Cancelar". Si tiene un cambio de horario esperando al negocio, se
   ven el horario vigente y el propuesto (con hasta cuándo vence) y no se ofrece cambiar hasta que responda. Debajo,
-  "Anteriores" lista lo que devuelve `cancelados` (cancelados, rechazados y vencidos, hasta 7 días después del horario), con
+  "No se hicieron" lista lo que devuelve `cancelados` (cancelados, rechazados y vencidos, hasta 7 días después del horario), con
   el motivo del negocio si lo dio y sin acciones. "Salir" llama a `POST /sesion/cerrar`.
 - **Ingreso.** Sin sesión o con la sesión vencida: email, Turnstile y código, con los mismos pasos que la reserva
   (`src/compartido/acceso/`: `useAccesoPorCodigo`, `PasoCodigo`, `Casilleros`, `CampoEmail`, `WidgetTurnstile`). El código
@@ -169,8 +179,8 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
   que se comunique con el negocio; `turno_no_modificable`, `cambio_ya_pendiente` y `no_encontrado` actualizan la lista;
   `horario_ocupado`, `horario_pasado`, `horario_sin_cambios` y `anticipacion_insuficiente` limpian el horario elegido y
   vuelven a pedir los horarios.
-- **Respuesta incierta** (red caída, tiempo agotado o 5xx al cancelar o cambiar): no se dice que falló. Se relee la lista y
-  se informa cómo quedó; si tampoco se puede leer, se dice que no se pudo confirmar.
+- **Respuesta incierta** (red caída, tiempo agotado o 5xx al cancelar o cambiar): no se dice que falló. Se relee la lista; si
+  no prueba que se hizo, queda la pantalla de "No se sabe si se guardó".
 - **Cambio de persona.** Cuando la sesión vence (401), al "Salir" y al volver a ingresar, la pantalla se monta desde cero:
   no queda lista, hoja, aviso, error ni pedido en vuelo de antes. La hoja que estaba abierta al vencer la sesión se reabre
   solo si la lista de quien entra trae ese mismo turno; nada se confirma solo.
@@ -194,7 +204,9 @@ con las rutas `POST /negocios/{slug}/enlace-turno` y sus `confirmar`, `cancelar`
   funciona.", con el camino a "Mis turnos". 409 `turno_no_modificable` saca las acciones; `horario_ocupado` ofrece las
   alternativas; `fuera_de_plazo`, `demasiados_cambios` y 429 `demasiados_intentos` se explican. Al cancelar, el código del
   comprobante sale de la respuesta, porque el enlace deja de servir.
-- **Respuesta incierta**: como en "Mis turnos", se relee el turno antes de afirmar nada.
+- **Respuesta incierta** (al confirmar, cancelar o cambiar): como en "Mis turnos". Si al releer el enlace ya no sirve
+  (cancelar lo revoca), tampoco se sabe: queda la misma pantalla y "Ver cómo quedó" lleva a "Mis turnos". "Este enlace no
+  funciona." es solo para el que ya no servía antes del pedido.
 - Esta pantalla solo atiende enlaces ya emitidos: la web no emite ninguno.
 
 ## Hueco desde el aviso
@@ -212,8 +224,8 @@ que ofrece un aviso de lista de espera (`POST /negocios/{slug}/aviso-hueco`: ser
 - **Otro email** (403): se puede ingresar con otro. **Sesión vencida** (401): se pide un código nuevo.
 - **Cambio de persona.** Cuando la sesión vence o se cierra, la pantalla se vuelve a montar desde cero (`key`), como Mis
   turnos y Mis datos: queda solo el horario ofrecido.
-- **Sin respuesta o 5xx al confirmar.** La ruta no tiene `Idempotency-Key`: se busca el turno en `mis-turnos`; si no figura,
-  no se afirma que no se tomó y se puede reintentar (un horario ya tomado no se duplica).
+- **Sin respuesta o 5xx al confirmar.** La ruta no tiene `Idempotency-Key`: se busca el turno en `mis-turnos`; si no figura
+  (o la sesión venció), queda la pantalla de "No se sabe si se guardó", sin volver a confirmar.
 
 ## Mis datos
 
@@ -231,15 +243,15 @@ que ofrece un aviso de lista de espera (`POST /negocios/{slug}/aviso-hueco`: ser
   entra quien tiene el mismo email que la ficha en la que se escribió; si no se puede saber, se borra.
 - **Editar** (`EditarDatos.tsx`). `PATCH /negocios/{slug}/mis-datos` lleva solo lo que cambió (nombre y teléfono, este
   normalizado). El email se cambia aparte: `POST .../mis-datos/email/codigos` (con Turnstile) manda un código a la dirección
-  nueva y `POST .../mis-datos/email` lo confirma. Ante una respuesta incierta se releen los datos y nunca se afirma que no
-  se guardó.
+  nueva y `POST .../mis-datos/email` lo confirma. Ante una respuesta incierta se releen los datos y, si no prueban que se
+  guardó, queda la pantalla de "No se sabe si se guardó".
 - **Borrar.** "Borrar mis datos" abre una hoja que dice qué se borra (nombre, teléfono, email, política y canales), que se
   cierran todas las sesiones, que se cancelan los turnos pendientes de aprobación que todavía no empezaron y que los
   confirmados quedan en la agenda sin los datos. Recién con "Sí, borrar mis datos" llama a
   `DELETE /negocios/{slug}/mis-datos` (un solo pedido aunque se toque dos veces) y vuelve a `/<slug>`, que avisa que se
   borraron los datos y se cerró la sesión. Si el código venció justo antes (403) se verifica de nuevo y el borrado no se
   confirma solo. Un 503 `borrado_no_disponible` asegura que los datos siguen como estaban; con la red caída, el tiempo
-  agotado u otro 5xx la pantalla dice que no pudo confirmar si se borraron y ofrece "Verificar mis datos" y "Ver mis turnos".
+  agotado u otro 5xx queda la pantalla de "No se sabe si se guardó".
 - **Privacidad.** Los datos viven solo en el estado de la pantalla: nada va a `localStorage`, `sessionStorage`, cookies de
   JavaScript, la URL ni Sentry. El aviso de borrado viaja en el estado de la navegación (solo "se borraron") y se limpia al
   mostrarse.
