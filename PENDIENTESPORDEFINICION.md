@@ -10,13 +10,23 @@
 
 - **Panel admin unificado cross-producto** — se eligió un panel admin por producto (§2.11) en vez de uno solo que muestre los productos juntos. Si en algún momento la fricción de tener 3 logins separados pesa más que el aislamiento, se reconsidera.
 
+- **Revocar a mano un enlace reenviado** — ninguna ruta revoca un enlace de turno ni un aviso de hueco, y cada mensaje preparado emite uno nuevo sin revocar los anteriores. Hoy un enlace de turno se corta cancelando el turno. La base y el rol del panel ya lo permiten: falta la ruta y la pantalla. Contexto: `ARCHITECTURE.md` §2.12 y §7.1, `docs/seguridad/modelo-amenazas.md`.
+
+- **Recordatorio de un turno que se movió** — el registro de envíos no guarda para qué horario fue, así que sigue figurando "recordatorio enviado" después de mover el turno (la confirmación del cliente sí se borra). Cambiarlo pide una migración. Contexto: `ARCHITECTURE.md` §7.1.
+
+- **Pedido de acceso sin exportación** — las notas internas las entrega el negocio a mano, y los pedidos de lista de espera cerrados, los avisos de hueco y los envíos manuales no tienen pantalla: se consultan en la base. Contexto: `docs/seguridad/derechos-titulares.md`.
+
+- **Política de privacidad y datos nuevos** — el texto público de la web no menciona la lista de espera, los enlaces privados, las confirmaciones, las notas internas ni los mensajes por WhatsApp. Para la revisión legal. Contexto: `docs/seguridad/mapa-datos.md`.
+
+- **Plazo de los registros anti-abuso en la política pública** — dice hasta 60 minutos, pero se borran con el job de vencimiento, que corre cada 15: pueden durar hasta 75. Falta decidir si se ajusta el texto o se deja. Contexto: `docs/seguridad/mapa-datos.md`.
+
 - **Soporte a sucursales (multi-location por tenant)** — por ahora un tenant = un local físico. Si un cliente tuyo aparece con varias sucursales, se define en ese momento si conviene modelar una entidad `locations` bajo el tenant (con su propio alcance de RLS) o si sigue siendo un tenant por sucursal. Contexto: `ARCHITECTURE.md` §2.5.
 
 - **Proveedor de WhatsApp Business API (BSP)** — el piloto sale con Telegram y la web de reservas, y WhatsApp llega después del piloto, para validar el producto antes de pagarlo (`ARCHITECTURE.md` §2.6, §2.12). Cada tenant tiene su propio número verificado (mismo patrón que Telegram, `ARCHITECTURE.md` §2.6). Falta decidir el proveedor concreto: Meta Cloud API directo, o un BSP como Twilio/360dialog. También sigue sin decidir si la lógica del bot en WhatsApp es determinística (igual que Telegram) o un bot agéntico con Claude vía MCP (Model Context Protocol). La verificación de firma del webhook de WhatsApp quedó marcada provisoria hasta esta decisión (el patrón "verificar firma → resolver tenant por `phone_number_id`" ya está fijo). Contexto: `ARCHITECTURE.md` §2.6, §4 (`platform_notifications`).
 
 - **Modelo de monetización de Franco hacia sus tenants** — no decidido si el cobro de la suscripción del SaaS es gestionado por el sistema (integración de pagos, `platform_billing` "hacia arriba") o manual/fuera del sistema (factura o transferencia aparte), y puede variar por producto. El esquema (`tenants.plan`/`tenants.status`) ya quedó diseñado para soportar cualquiera de las dos sin romperse. Contexto: `ARCHITECTURE.md` §1.3.
 
-- **Recordatorios automáticos antes del turno** (ej. 24 h antes) — diferidos a propósito: en WhatsApp, un mensaje iniciado por el negocio requiere plantillas aprobadas por Meta y depende del BSP (arriba). El piloto solo manda la confirmación al reservar y los avisos de aprobación/vencimiento. Contexto: `ARCHITECTURE.md` §2.6.
+- **Recordatorios automáticos antes del turno** (ej. 24 h antes) — diferidos a propósito: en WhatsApp, un mensaje iniciado por el negocio requiere plantillas aprobadas por Meta y depende del BSP (arriba). El sistema manda solo la confirmación al reservar y los avisos de aprobación/vencimiento; el recordatorio lo manda el negocio a mano desde su WhatsApp, con el texto y el enlace que prepara el panel (`ARCHITECTURE.md` §7.1). Contexto: `ARCHITECTURE.md` §2.6.
 
 - **Modo de confirmación 'deposit' (con seña)** — existe en el modelo (`professional_services.confirmation_mode`) pero no se puede elegir hasta integrar el cobro con `platform_payments`. Contexto: `ARCHITECTURE.md` §7.1.
 

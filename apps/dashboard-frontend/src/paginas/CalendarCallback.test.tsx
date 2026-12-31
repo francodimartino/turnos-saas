@@ -60,4 +60,14 @@ describe("CalendarCallback", () => {
     montar("/calendar/callback?code=abc&state=xyz");
     expect(await screen.findByText("Profesionales: google_calendar=error")).toBeInTheDocument();
   });
+
+  it("mientras espera lo dice, con su título y marcado como ocupado", () => {
+    instalarBackend({ "POST /calendar/callback": () => new Promise<never>(() => {}) });
+    montar("/calendar/callback?code=abc&state=xyz");
+    expect(screen.getByRole("heading", { name: "Google Calendar" })).toBeInTheDocument();
+    const espera = screen.getByRole("status");
+    expect(espera).toHaveTextContent("Conectando con Google Calendar…");
+    expect(espera).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

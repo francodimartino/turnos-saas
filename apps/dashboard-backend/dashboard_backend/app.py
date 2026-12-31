@@ -54,7 +54,7 @@ from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
 
-from dashboard_backend import cambio_email, eventos, recuperacion, staff
+from dashboard_backend import cambio_email, eventos, mensajes, recuperacion, staff
 from dashboard_backend.avisos_turnos import OpcionesAvisos
 from dashboard_backend.calendario import FabricaCalendario, ProveedorCalendario
 from dashboard_backend.config import Config
@@ -82,8 +82,10 @@ from dashboard_backend.rutas_catalogo import router as router_catalogo
 from dashboard_backend.rutas_clientes import router as router_clientes
 from dashboard_backend.rutas_cuenta import router as router_cuenta
 from dashboard_backend.rutas_disponibilidad import router as router_disponibilidad
+from dashboard_backend.rutas_hoy import router as router_hoy
 from dashboard_backend.rutas_lista_espera import router as router_lista_espera
 from dashboard_backend.rutas_marca import router as router_marca
+from dashboard_backend.rutas_mensajes import router as router_mensajes
 from dashboard_backend.rutas_recuperacion import router as router_recuperacion
 from dashboard_backend.rutas_settings import router as router_settings
 from dashboard_backend.rutas_staff import router as router_staff
@@ -268,6 +270,8 @@ def crear_app(
     app.state.config = config
     # Pedidos por minuto de la API autenticada, por sesión y por negocio.
     app.state.tope_pedidos = TopePedidos(config.pedidos_limite_sesion, config.pedidos_limite_negocio)
+    # Mensajes a mano: tope de borradores y de envíos confirmados por negocio y hora.
+    app.state.tope_mensajes = mensajes.TopeMensajes()
     # Topes de invitaciones de staff: por persona, y por negocio y hora y día.
     app.state.limites_invitacion = staff.LimitesInvitacion()
     # Intentos fallidos al confirmar la contraseña actual (cambios de la propia cuenta): el tope del login por email.
@@ -379,7 +383,9 @@ def crear_app(
     app.include_router(router_catalogo)
     app.include_router(router_disponibilidad)
     app.include_router(router_agenda)
+    app.include_router(router_hoy)
     app.include_router(router_lista_espera)
+    app.include_router(router_mensajes)
     app.include_router(router_settings)
     app.include_router(router_avisos)
     app.include_router(router_marca)
