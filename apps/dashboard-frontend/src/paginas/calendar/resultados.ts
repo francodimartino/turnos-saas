@@ -4,29 +4,21 @@ export interface AvisoCalendar {
   texto: string;
 }
 
+const NO_SE_CONECTO: AvisoCalendar = { tipo: "error", texto: "No se conectó. Probá de nuevo." };
+
 const AVISOS: Record<string, AvisoCalendar> = {
-  ok: { tipo: "exito", texto: "Google Calendar quedó conectado. Los turnos de este profesional se van a reflejar en su calendario." },
-  state_invalido: {
-    tipo: "error",
-    texto: "El enlace de conexión no es válido o venció. Volvé a iniciar la conexión.",
-  },
-  cancelado: { tipo: "error", texto: "No se concedió el acceso a Google Calendar, así que no se conectó nada." },
+  ok: { tipo: "exito", texto: "Listo, quedó conectado." },
+  state_invalido: NO_SE_CONECTO,
+  cancelado: NO_SE_CONECTO,
+  google_rechazo: NO_SE_CONECTO,
+  google_no_disponible: NO_SE_CONECTO,
+  // En estos tres, probar de nuevo no lo resuelve: se dice por qué.
   sin_permiso: { tipo: "error", texto: "No tenés permiso para conectar el calendario de ese profesional." },
   profesional_invalido: { tipo: "error", texto: "Ese profesional no existe o está inactivo." },
-  google_rechazo: { tipo: "error", texto: "Google no aceptó la conexión. Probá de nuevo." },
-  google_no_disponible: {
-    tipo: "error",
-    texto: "No pudimos comunicarnos con Google. Probá de nuevo en un rato.",
-  },
   calendar_no_configurado: {
     tipo: "error",
     texto: "La conexión con Google Calendar todavía no está disponible. Avisá a soporte.",
   },
-};
-
-const GENERICO: AvisoCalendar = {
-  tipo: "error",
-  texto: "No se pudo completar la conexión con Google Calendar. Probá de nuevo.",
 };
 
 export function esResultadoConocido(resultado: string): boolean {
@@ -34,5 +26,5 @@ export function esResultadoConocido(resultado: string): boolean {
 }
 
 export function avisoDeResultado(resultado: string): AvisoCalendar {
-  return Object.hasOwn(AVISOS, resultado) ? (AVISOS[resultado] ?? GENERICO) : GENERICO;
+  return Object.hasOwn(AVISOS, resultado) ? (AVISOS[resultado] ?? NO_SE_CONECTO) : NO_SE_CONECTO;
 }
