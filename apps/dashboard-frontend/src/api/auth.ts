@@ -1,4 +1,4 @@
-import { solicitar, solicitarSinContenido } from "./cliente";
+import { cambiarDeSesion, solicitar, solicitarSinContenido, terminarRefresco } from "./cliente";
 import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
@@ -22,6 +22,14 @@ export interface Sesion {
 
 export type Negocio = Esquemas["NegocioOut"];
 
+/** Un pedido que abre sesión: si sale bien, lo pedido antes es de otra. */
+async function ingresar<T>(ruta: string, cuerpo: unknown): Promise<T> {
+  await terminarRefresco();
+  const respuesta = await solicitar<T>(ruta, { metodo: "POST", cuerpo });
+  cambiarDeSesion();
+  return respuesta;
+}
+
 /**
  * `turnstileToken` solo se manda si hay widget activo (sin site key el cuerpo queda como siempre). `invitacionId` es
  * la invitación que la cuenta quiere aceptar: deja ingresar a una que todavía no tiene ningún negocio.
@@ -34,14 +42,11 @@ export function login(
 ): Promise<RespuestaLogin> {
   // El negocio se elige en cada ingreso.
   olvidarNegocio();
-  return solicitar("/auth/login", {
-    metodo: "POST",
-    cuerpo: {
-      email,
-      password,
-      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-      ...(invitacionId ? { tenant_user_id: invitacionId } : {}),
-    },
+  return ingresar("/auth/login", {
+    email,
+    password,
+    ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+    ...(invitacionId ? { tenant_user_id: invitacionId } : {}),
   });
 }
 
@@ -77,9 +82,10 @@ export function verificarMfa(
 
 export function aceptarInvitacion(tokenHash: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
   olvidarNegocio();
-  return solicitar("/auth/invitacion/aceptar", {
-    metodo: "POST",
-    cuerpo: { token_hash: tokenHash, password, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) },
+  return ingresar("/auth/invitacion/aceptar", {
+    token_hash: tokenHash,
+    password,
+    ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
   });
 }
 
@@ -109,8 +115,15 @@ export function fijarContrasena(
   });
 }
 
-export function cerrarSesion(): Promise<void> {
-  return solicitarSinContenido("/auth/logout", { metodo: "POST" });
+/** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
+export async function cerrarSesion(): Promise<void> {
+  await terminarRefresco();
+  cambiarDeSesion();
+  try {
+    await solicitarSinContenido("/auth/logout", { metodo: "POST" });
+  } finally {
+    cambiarDeSesion();
+  }
 }
 
 function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { registrarAlPerderSesion } from "../api/cliente";
+import { contarSesiones, registrarAlPerderSesion } from "../api/cliente";
 import { cerrarSesion, esSinAcceso, obtenerSesion, type Sesion } from "../api/auth";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -48,12 +48,15 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   }, []);
 
   const recargar = useCallback(async (): Promise<Sesion | null> => {
+    const alEmpezar = contarSesiones();
     try {
       const sesion = await obtenerSesion();
+      if (contarSesiones() !== alEmpezar) return null;
       aplicarSesion(sesion);
       return sesion;
     } catch (e) {
-      setEstado(estadoDeError(e));
+      // Con otra sesión en el medio, este error no dice nada de la de ahora.
+      if (contarSesiones() === alEmpezar) setEstado(estadoDeError(e));
       return null;
     }
   }, [aplicarSesion]);
@@ -61,34 +64,34 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
     let vigente = true;
+    const alEmpezar = contarSesiones();
+    const sigue = () => vigente && contarSesiones() === alEmpezar;
     obtenerSesion().then(
-      (sesion) => vigente && aplicarSesion(sesion),
-      (e: unknown) => vigente && setEstado(estadoDeError(e)),
+      (sesion) => sigue() && aplicarSesion(sesion),
+      (e: unknown) => sigue() && setEstado(estadoDeError(e)),
     );
     return () => {
       vigente = false;
     };
   }, [aplicarSesion]);
 
-  useEffect(
-    // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
-    () =>
-      registrarAlPerderSesion(() => {
-        recordarFactorMfa(null);
-        setEstado({ estado: "anonima" });
-      }),
-    [],
-  );
+  /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
+  const limpiarSesion = useCallback(() => {
+    definirPaso(null);
+    recordarFactorMfa(null);
+    setEstado({ estado: "anonima" });
+  }, []);
+
+  // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
+  useEffect(() => registrarAlPerderSesion(limpiarSesion), [limpiarSesion]);
 
   const salir = useCallback(async () => {
     try {
       await cerrarSesion();
     } finally {
-      definirPaso(null);
-      recordarFactorMfa(null);
-      setEstado({ estado: "anonima" });
+      limpiarSesion();
     }
-  }, []);
+  }, [limpiarSesion]);
 
   const valor = useMemo(
     () => ({ estado, pasoMfa, definirPasoMfa, factorMfaId, recordarFactorMfa, recargar, salir }),

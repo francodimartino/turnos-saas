@@ -1,5 +1,5 @@
 import { mensajeDeError } from "../compartido/mensajesDeError";
-import { ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
+import { cambiarDeSesion, ErrorApi, solicitar, solicitarSinContenido, terminarRefresco } from "./cliente";
 import type { Esquemas } from "./tipos";
 
 export type RespuestaLogin = Esquemas["SiguientePasoOut"];
@@ -18,10 +18,14 @@ export interface Sesion {
 }
 
 /** `turnstileToken` solo se manda si el captcha está configurado (hay site key); si no, el body queda igual que siempre. */
-export function login(email: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
+export async function login(email: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
   const cuerpo =
     turnstileToken === undefined ? { email, password } : { email, password, turnstile_token: turnstileToken };
-  return solicitar("/auth/login", { metodo: "POST", cuerpo });
+  await terminarRefresco();
+  const respuesta = await solicitar<RespuestaLogin>("/auth/login", { metodo: "POST", cuerpo });
+  // Lo pedido antes de ingresar es de otra sesión.
+  cambiarDeSesion();
+  return respuesta;
 }
 
 function textoEspera(segundos: number): string {
@@ -58,8 +62,15 @@ export function verificarMfa(
   return solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } });
 }
 
-export function cerrarSesion(): Promise<void> {
-  return solicitarSinContenido("/auth/logout", { metodo: "POST" });
+/** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
+export async function cerrarSesion(): Promise<void> {
+  await terminarRefresco();
+  cambiarDeSesion();
+  try {
+    await solicitarSinContenido("/auth/logout", { metodo: "POST" });
+  } finally {
+    cambiarDeSesion();
+  }
 }
 
 function esAal(valor: string): valor is Aal {

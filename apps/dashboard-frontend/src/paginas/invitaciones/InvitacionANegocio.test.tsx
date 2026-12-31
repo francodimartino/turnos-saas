@@ -101,6 +101,23 @@ describe("aceptar la invitación a un negocio", () => {
     expect(invitacionPendiente()).toBeNull();
   });
 
+  it("si la sesión venció al aceptar, la invitación queda anotada para retomarla al ingresar", async () => {
+    let vencida = false;
+    const sesion = { user_id: "u-1", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] };
+    instalarBackend({
+      "GET /auth/sesion": () => (vencida ? SIN_SESION : { cuerpo: sesion }),
+      "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+      "POST /auth/refrescar": () => SIN_SESION,
+      [ACEPTAR]: () => ((vencida = true), SIN_SESION),
+    });
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+
+    expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
+    expect(invitacionPendiente()).toBe(ID);
+  });
+
   it("sin sesión: ingresa mandando tenant_user_id y la invitación se acepta sola", async () => {
     const backend = cuentaSinNegocios();
     const usuario = userEvent.setup();

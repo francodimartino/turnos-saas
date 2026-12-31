@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { mensajeDeErrorLogin, verificarMfa } from "../api/auth";
-import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
+import { contarSesiones, ErrorApi } from "../api/cliente";
 import { Boton } from "../compartido/ui/Boton";
 import { useSesion } from "./SesionContext";
 
@@ -93,15 +93,17 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
 
   const conReautenticacion = useCallback<ConReautenticacion>(
     async (accion) => {
-      const perdidasAlEmpezar = contarPerdidasDeSesion();
+      const sesionAlEmpezar = contarSesiones();
       try {
         return await accion();
       } catch (e) {
         if (!pideReautenticacion(e)) throw e;
       }
+      // La acción es de quien la pidió: con otra sesión no se pide el código ni se repite.
+      if (contarSesiones() !== sesionAlEmpezar) throw new AccionCancelada();
       await pedirCodigo();
-      // El refresh pudo fallar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
-      if (contarPerdidasDeSesion() !== perdidasAlEmpezar) throw new AccionCancelada();
+      // La sesión pudo cambiar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
+      if (contarSesiones() !== sesionAlEmpezar) throw new AccionCancelada();
       return await accion();
     },
     [pedirCodigo],
