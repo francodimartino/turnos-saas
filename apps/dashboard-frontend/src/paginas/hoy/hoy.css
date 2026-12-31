@@ -212,7 +212,7 @@
 }
 
 /* Fijo abajo para no empujar el contenido; la página suma ese alto para que nada quede tapado. */
-.hoy:has(.hoy-franja) {
+.marco-contenido > section.hoy:has(.hoy-franja) {
   padding-bottom: 9rem;
 }
 
@@ -234,6 +234,12 @@
   border-radius: var(--ui-radio);
   background: var(--durazno);
   font-weight: 700;
+}
+
+.hoy .hoy-franja p {
+  flex: 1 1 9rem;
+  margin: 0;
+  font-size: 0.875rem;
 }
 
 /* La hoja de mensajes y el aviso de "Esperan tu OK" van en un portal, fuera de `.hoy`. */
