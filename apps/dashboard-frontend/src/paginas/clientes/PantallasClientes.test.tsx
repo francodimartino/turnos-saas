@@ -284,7 +284,7 @@ describe("packs en la ficha", () => {
     await u.type(within(hoja).getByLabelText("Cantidad de sesiones"), "10");
     await u.click(enviar);
     expect(within(hoja).getByRole("button", { name: "Guardando…" })).toBeDisabled();
-    expect(within(hoja).getByRole("button", { name: "Volver" })).toBeDisabled();
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeDisabled();
     await u.keyboard("{Escape}");
     expect(hoja).toBeInTheDocument();
     primero.soltar();
@@ -315,7 +315,7 @@ describe("packs en la ficha", () => {
     }
     const hoja = await completar();
     await within(hoja).findByRole("alert");
-    await u.click(within(hoja).getByRole("button", { name: "Volver" }));
+    await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
     await u.click(screen.getByRole("button", { name: "Salir igual" }));
     await completar();
     expect(await screen.findByText("Pack asignado.")).toBeInTheDocument();
@@ -341,7 +341,7 @@ describe("guardar un cliente", () => {
     await u.type(within(hoja).getByLabelText("Nombre"), "Zoe");
     await u.click(within(hoja).getByRole("button", { name: "Guardar" }));
     expect(within(hoja).getByRole("button", { name: "Guardando…" })).toBeDisabled();
-    expect(within(hoja).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeDisabled();
     await u.keyboard("{Escape}");
     expect(hoja).toBeInTheDocument();
     envio.soltar();
@@ -426,10 +426,10 @@ describe("unir fichas", () => {
 
 describe("hojas", () => {
   const HOJAS: [string, boolean, string][] = [
-    ["Nuevo cliente", false, "Cancelar"],
-    ["Editar", true, "Cancelar"],
-    ["Asignar pack", true, "Volver"],
-    ["Unir con otra ficha", true, "Volver"],
+    ["Nuevo cliente", false, "Cerrar"],
+    ["Editar", true, "Cerrar"],
+    ["Asignar pack", true, "Cerrar"],
+    ["Unir con otra ficha", true, "Cerrar"],
     ["Anonimizar ficha", true, "Volver"],
   ];
 

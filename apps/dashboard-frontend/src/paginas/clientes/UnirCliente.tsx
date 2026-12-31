@@ -226,7 +226,8 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
       {abierto && (
         <Hoja
           titulo={elegido ? "¿Cuál ficha queda?" : "¿Con cuál la unís?"}
-          textoCerrar="Volver"
+          // La segunda es una confirmación: se sale con "Volver"; la búsqueda, con "Cerrar".
+          textoCerrar={elegido ? "Volver" : "Cerrar"}
           alCerrar={() => cerrar()}
           // Con la unión en curso no se puede salir; una búsqueda sí se puede abandonar.
           bloqueada={trabajando && elegido !== null}

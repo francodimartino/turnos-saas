@@ -99,6 +99,7 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
       {abierto && (
         <Hoja
           titulo="Nuevo turno"
+          bloqueada={trabajando}
           alCerrar={() => {
             setCreado(false);
             alCerrar();

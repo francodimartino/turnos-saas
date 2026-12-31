@@ -207,15 +207,19 @@ describe("pedido de cambio de horario", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("si la hoja se cierra con la operación en vuelo, el error no se pierde", async () => {
+  it("con la operación en vuelo la hoja no se cierra, y el error se ve en ella", async () => {
     let soltar: (r: RespuestaFalsa) => void = () => undefined;
     const retenida = new Promise<RespuestaFalsa>((resolver) => (soltar = resolver));
     backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": () => retenida });
-    const { u, a, hoja } = await abrir();
+    const { u, hoja } = await abrir();
     await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
     await u.keyboard("{Escape}");
+    await u.click(hoja.parentElement!);
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeDisabled();
+    expect(screen.getByRole("dialog")).toBe(hoja);
+    expect(document.body).not.toHaveFocus();
     soltar(error(403, "sin_permiso", "Falta el permiso."));
-    expect(await within(a).findByRole("alert")).toHaveTextContent(/No tenés permiso/);
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent(/No tenés permiso/);
   });
 
   it.each([
@@ -376,8 +380,9 @@ describe("pedido de cambio de horario", () => {
     it("sin approve_bookings ve las marcas del pedido pero no la franja ni botones", async () => {
       conAncho(1366);
       backend([VIGENTE], {}, SOLO_VER);
-      const { a } = await montar();
+      const { u, a } = await montar();
       const panel = await within(a).findByRole("complementary");
+      await u.click((await within(a).findAllByRole("button", { name: /Pide cambio/ }))[0]!);
       expect(await within(panel).findByText("Pide")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Revisar" })).toBeNull();
       expect(screen.queryByRole("button", { name: /Aprobar|Rechazar|Mover|Cancelar turno/ })).toBeNull();

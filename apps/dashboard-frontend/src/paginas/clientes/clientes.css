@@ -152,6 +152,9 @@
 
 .clientes-ficha h2 {
   width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin: var(--ui-e2) 0 0;
   font-size: 1.75rem;
 }

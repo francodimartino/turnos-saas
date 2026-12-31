@@ -177,6 +177,7 @@ describe("anular el enlace de un turno", () => {
     montarConSesion(<PaginaTurnos />);
     const agenda = await screen.findByRole("region", { name: "Agenda" });
     fireEvent.change(within(agenda).getByLabelText("Fecha"), { target: { value: DIA } });
+    fireEvent.click(await within(agenda).findByRole("button", { name: /Lucía I\./ }));
     const panel = await within(agenda).findByRole("complementary", { name: "El talón que tocaste" });
     expect(await within(panel).findByRole("button", { name: BOTON })).toBeInTheDocument();
     expect(backend.cuantas("GET /turnos/t-1")).toBe(1);

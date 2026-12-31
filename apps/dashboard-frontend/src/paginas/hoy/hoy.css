@@ -149,6 +149,8 @@
 }
 
 .hoy-tarea-titulo {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--f-texto);
   font-size: 1rem;
   font-weight: 700;

@@ -41,9 +41,12 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   Lo resuelto sale de la lista sin esperar la recarga, y si la red o el servidor fallan al actuar no se afirma que no se
   hizo: se avisa que no se pudo confirmar y se vuelve a pedir.
 - "Avisarles", "Recordarles" y "Escribirle" abren una hoja con las personas y el mensaje de cada una, editable. El
-  borrador se pide recién al abrir (`POST /mensajes/borradores/...`). "Abrir WhatsApp" abre el chat en otra pestaña y no
-  anota nada; solo "Sí" a "¿Lo enviaste?" registra el envío (`POST /mensajes/envios`, con `Idempotency-Key`). Con todas
-  las personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
+  borrador se pide recién al abrir (`POST /mensajes/borradores/...`). La hoja lleva el texto del botón que la abrió y
+  cuántas personas van ("{n} de {total} enviados"; quien no tiene teléfono no cuenta). "Abrir WhatsApp" abre el chat en
+  otra pestaña, no anota nada y deja en su lugar "¿Lo enviaste?": solo "Sí, lo envié" registra el envío
+  (`POST /mensajes/envios`, con `Idempotency-Key`) y "Todavía no" vuelve atrás sin registrar. Las marcas "Enviado" de
+  Hoy las guarda el servidor; las de la oferta de un hueco en la Agenda duran lo que se esté en ese día. Con todas las
+  personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
 - Se actualiza sola (`useResumen.ts`): un pedido por minuto por pestaña a la vista, muy por debajo de los topes de la
   API (300 por minuto por sesión y 900 por negocio), y otro al volver a mirarla o al recuperar la conexión (como mucho
   uno cada 10 segundos). Con la pestaña oculta o con una hoja abierta no pide nada. Cambia en silencio: no mueve el foco,
@@ -51,10 +54,17 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   abajo "Sin conexión. Ves lo último que se cargó, de las …" con "Reintentar". Ante un 429 espera lo que indique
   `Retry-After`.
 
+## Hojas y títulos
+
+- Las hojas se titulan con el texto del botón que las abrió (las preguntas, con la pregunta), se cierran con un solo
+  botón ("Cerrar", o "Volver" en las confirmaciones), no se cierran mientras guardan y miden como mucho el 88% del alto.
+- Los títulos con datos cargados (nombres de personas, servicios o el negocio) achican la letra de a 2 px hasta 24 y
+  recién después se cortan con guion (`compartido/ui/useTituloAjustado.ts`), al cargar y al cambiar el ancho.
+
 ## Turnos y cambios de horario
 
 - `/turnos` (pestaña "Agenda"): el día en una grilla por profesional (uno por vez en celular) o la semana, el talón de
-  cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), el alta y los packs. Gestionar turnos (aprobar,
+  cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), y el alta. Gestionar turnos (aprobar,
   rechazar, mover, cancelar, completar, crear) requiere `approve_bookings` y `view_bookings`; sin `approve_bookings` la
   pantalla es de solo lectura.
   La vista elegida (Día o Semana) se recuerda en el dispositivo.
@@ -62,16 +72,19 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
   se piden salvo que se elija ese estado en el filtro.
 - Huecos libres (vista de día sin filtro de estado, `GET /agenda`): bloques "Hueco libre / Sin reservar" de los espacios
-  que no terminaron, de 30 minutos o más (o más cortos si alguien los espera). En el panel queda elegido el primero del
-  día. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
+  que no terminaron, de 30 minutos o más (o más cortos si alguien los espera); con gente en lista de espera van en
+  amarillo con "{n} en lista de espera". En el panel queda elegido el primero de esos; si no hay ninguno, nada. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
   quién escribirle lo decide el servidor. "Lista de espera avisada" se recuerda solo mientras se está en ese día: la API
   no lista los avisos enviados. Si `/agenda` falla, los turnos se ven igual y se puede reintentar.
 - "Mandar recordatorio" en un turno confirmado que no empezó usa la misma hoja de Hoy (`compartido/mensajes/`); con
   `recordatorio_enviado` dice "Recordatorio enviado".
+- El estado `confirmed` se lee "Agendado". Si el cliente confirmó desde su enlace (`cliente_confirmo`), la grilla y la
+  semana en columnas muestran "✓" antes del nombre y el talón "✓ Viene", con el recordatorio como botón secundario. La
+  base borra esa marca cuando el turno cambia de horario.
 - "Anular el enlace del cliente" (`AnularEnlace.tsx`) aparece en el talón de un turno futuro cuyo detalle trae
   `enlace_en_uso`, con `approve_bookings` y `view_bookings`; pregunta antes, no toca el turno y no le avisa a nadie. El
   detalle se vuelve a pedir al cerrar la hoja de mensajes, porque mandar uno puede haber creado un enlace.
-- "Lista de espera" abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
+- "Lista de espera (n)" (sin número si no hay nadie o no se pudo saber) abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
   baja de cada uno (`DELETE`).
 - Notas internas (`compartido/NotasInternas.tsx`), en el talón del turno y en la ficha del cliente: se editan con
   `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
@@ -127,7 +140,9 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
     (`paginas/clientes/fechas.ts`). La API no informa el total: con exactamente 50 clientes igual aparece "Siguientes".
   - Ficha: contacto, canales, datos adicionales (`end_customer_extra_fields` de los ajustes del local), visitas, "viene
     cada" (con menos de tres visitas, "—"), última vez, packs de sesiones y próximo turno. Asignar un pack requiere
-    `approve_bookings`. La lista general de packs sigue en `/turnos`.
+    `approve_bookings`. La lista general de packs está en `/packs`.
+- `/packs` ("Más" → "Packs", `view_bookings`): la lista de los packs de todo el negocio (cliente, servicio, sesiones
+  usadas y vencimiento; los agotados y los vencidos, al final). Es de consulta: se asignan en la ficha.
   - Alta y edición (`manage_customers`), asignar pack, unión y anonimización se abren en la hoja compartida
     (`compartido/ui/Hoja.tsx`): se cierran con Escape, con su botón o tocando el velo (no con un pedido en curso) y
     devuelven el foco a lo que las abrió. En alta, edición y asignar pack, salir con algo cambiado (también con Atrás,

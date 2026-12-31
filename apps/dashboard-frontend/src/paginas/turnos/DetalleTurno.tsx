@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { detalleTurno } from "../../api/agenda";
 import type { Turno } from "../../api/turnos";
 import { Boton } from "../../compartido/ui/Boton";
+import { Pastilla } from "../../compartido/ui/Pastilla";
 import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "../../compartido/ui/Talon";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import { AccionesTurno, type Accion } from "../../compartido/turnos/AccionesTurno";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "../../compartido/turnos/fechas";
@@ -18,7 +20,6 @@ interface Props {
   diaVisible: string;
   puedeGestionar: boolean;
   alCambiar: AlCambiar;
-  alActuar?: () => void;
   alHacer?: (accion: Accion) => void;
   recordatorioEnviado: boolean;
   alRecordar: () => void;
@@ -28,9 +29,11 @@ interface Props {
 }
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
-export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alActuar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto }: Props) {
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto }: Props) {
   // Mientras no se elige qué nota queda, las acciones del turno no se ven (siguen montadas: no pierden lo suyo).
   const [notaEnChoque, setNotaEnChoque] = useState(false);
+  const nombre = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(nombre);
   const [enlace, setEnlace] = useState<EstadoDeEnlace>("no");
   const huboMensaje = useRef(false);
   useEffect(() => {
@@ -56,21 +59,20 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
 
   // Se recuerda antes de la hora, a un turno confirmado y con alguien a quien escribirle.
   const seRecuerda = turno.status === "confirmed" && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
+  // La marca la borra la base cuando el turno cambia de horario.
+  const viene = turno.status === "confirmed" && turno.cliente_confirmo;
   const pie = conAcciones && (
     <div className="turno-pie" hidden={notaEnChoque}>
       {seRecuerda && (
         // Ya enviado sigue pudiendo tomar el foco: al cerrar la hoja vuelve acá.
         <Boton
-          variante="cliente"
+          variante={viene ? "contorno" : "cliente"}
           className="turno-recordatorio"
           aria-disabled={recordatorioEnviado || undefined}
           onClick={
             recordatorioEnviado
               ? undefined
-              : () => {
-                  alActuar?.();
-                  alRecordar();
-                }
+              : alRecordar
           }
         >
           {recordatorioEnviado ? "Recordatorio enviado" : "Mandar recordatorio"}
@@ -83,14 +85,13 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
         ahora={ahora}
         variante="talon"
         alCambiar={alCambiar}
-        {...(alActuar ? { alActuar } : {})}
         {...(alHacer ? { alHacer } : {})}
       />
     </div>
   );
 
   const talon = (
-    <Talon pie={pie} className="turno-talon">
+    <Talon variante="detalle" pie={pie} className="turno-talon">
       {turno.status === "completed" && <Sello texto="HECHO" />}
       {!cambio && (
         <p className="turno-rango">
@@ -98,7 +99,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           {horaDe(turno.start_at)} a {horaDe(turno.end_at)} · con {turno.professional_name}
         </p>
       )}
-      <h2 className="turno-nombre">{nombreCompleto(turno)}</h2>
+      <h2 ref={nombre} className="turno-nombre">{nombreCompleto(turno)}</h2>
       <p className="turno-servicio voz">
         {cambio ? `${turno.service_name} con ${turno.professional_name}` : turno.service_name}
       </p>
@@ -130,8 +131,14 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
       )}
       {!cambio && turno.status !== "pending" && (
         <p className="turno-meta">
-          {turno.status === "confirmed" ? "Confirmado" : turno.status === "completed" ? "Completado" : "Cancelado"}
+          {turno.status === "confirmed" ? "Agendado" : turno.status === "completed" ? "Completado" : "Cancelado"}
         </p>
+      )}
+      {viene && (
+        <div className="turno-viene">
+          <Pastilla tono="exito">✓ Viene</Pastilla>
+          <p className="turno-meta">Confirmó desde su enlace.</p>
+        </div>
       )}
       {!turno.sin_cliente_identificable && (
         <NotasDeTurno
@@ -142,7 +149,6 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           alFallarAfuera={alFallarNotas}
           alChocar={setNotaEnChoque}
           alSaberDelEnlace={(enUso) => setEnlace(enUso ? "en_uso" : "no")}
-          {...(alActuar ? { alEditar: alActuar } : {})}
         />
       )}
     </Talon>

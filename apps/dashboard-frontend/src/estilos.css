@@ -133,6 +133,9 @@
 }
 
 .dialogo {
+  box-sizing: border-box;
+  max-height: 88vh;
+  overflow-y: auto;
   width: min(28rem, 92vw);
   padding: 1.5rem;
   border-radius: var(--ui-radio-grande);

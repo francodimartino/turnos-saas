@@ -3,6 +3,7 @@ import type { Turno } from "../../api/turnos";
 import { clases } from "../../compartido/ui/clases";
 import { diaDe, horaDe, minutosDelDia } from "../../compartido/turnos/fechas";
 import { repartir, type Bloque } from "./grilla";
+import { MarcaViene } from "./MarcaViene";
 import type { HuecoDeAgenda } from "./huecos";
 import type { Tramo } from "./horarios";
 import { nombreBreve, pideCambio } from "../../compartido/turnos/personas";
@@ -78,12 +79,14 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
                     {b.tipo === "hueco" ? (
                       <button
                         type="button"
-                        className="bloque bloque-hueco"
+                        className={clases("bloque", "bloque-hueco", b.hueco.personas_en_espera > 0 && "bloque-espera")}
                         aria-current={elegido === b.hueco.clave ? "true" : undefined}
                         onClick={() => alElegirHueco(b.hueco)}
                       >
                         <strong>Hueco libre</strong>
-                        <span>Sin reservar</span>
+                        <span>
+                          {b.hueco.personas_en_espera > 0 ? `${b.hueco.personas_en_espera} en lista de espera` : "Sin reservar"}
+                        </span>
                         <span className="ui-solo-lectores">
                           {" "}
                           {horaDe(b.hueco.start_at)} a {horaDe(b.hueco.end_at)}
@@ -104,6 +107,7 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
                     >
                       <strong>
                         {b.turno.status === "completed" && <span aria-hidden="true">✓ </span>}
+                        {b.tipo === "turno" && b.turno.status === "confirmed" && b.turno.cliente_confirmo && <MarcaViene />}
                         {nombreBreve(b.turno)}
                       </strong>
                       <span>{detalle(b)}</span>

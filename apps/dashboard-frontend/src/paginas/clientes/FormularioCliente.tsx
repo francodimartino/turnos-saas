@@ -159,7 +159,7 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
   return (
     <>
       <AvisoDeCambios hayCambios={hayCambios} />
-      <Hoja titulo={titulo} textoCerrar="Cancelar" alCerrar={() => pedirSalida(alCancelar)} bloqueada={enviando}>
+      <Hoja titulo={titulo} alCerrar={() => pedirSalida(alCancelar)} bloqueada={enviando}>
         <div className="clientes-en-hoja">
           <form
             className="clientes-formulario"

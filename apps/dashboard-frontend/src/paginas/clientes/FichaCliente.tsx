@@ -16,6 +16,7 @@ import { ConfirmarTelefono } from "./ConfirmarTelefono";
 import { errorDeCarga, Esqueleto, FalloDeCarga } from "./estadosClientes";
 import { cadaCuanto, fechaCorta, turnoCorto } from "./fechas";
 import { FormularioCliente } from "./FormularioCliente";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import { PacksCliente } from "./PacksCliente";
 import { formatearTelefono } from "./telefono";
 import { UnirCliente } from "./UnirCliente";
@@ -46,6 +47,7 @@ function AvisoUnion() {
 function TituloFicha({ texto }: { texto: string }) {
   const titulo = useRef<HTMLHeadingElement>(null);
   useEffect(() => titulo.current?.focus(), []);
+  useTituloAjustado(titulo);
   return (
     <h2 ref={titulo} tabIndex={-1} data-foco-de-respaldo>
       {texto}
