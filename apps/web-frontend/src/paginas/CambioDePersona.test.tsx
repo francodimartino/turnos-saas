@@ -223,7 +223,7 @@ describe("Mis turnos: cambio de persona", () => {
     estado: "confirmed",
     inicio_propuesto: null,
     fin_propuesto: null,
-    cambio_vence_en: null,
+    cambio_vence_en: null, resultado_cambio: null,
   });
   const lista = (...turnos: Esquemas["TurnoPropioOut"][]): RespuestaFalsa => ({ cuerpo: { turnos, cancelados: [] } });
   const DE_ANA = lista(turno(ID, "Color de Ana", "2027-03-01T11:00:00-03:00"));

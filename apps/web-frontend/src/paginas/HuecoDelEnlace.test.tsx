@@ -37,7 +37,7 @@ const RESERVA: Esquemas["ReservaOut"] = {
   fin: HUECO.fin,
   vence_en: null,
 };
-const PROPIO = { ...RESERVA, codigo: "K7M4", inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null };
+const PROPIO = { ...RESERVA, codigo: "K7M4", inicio_propuesto: null, fin_propuesto: null, cambio_vence_en: null, resultado_cambio: null };
 
 const CON_SESION: RespuestaFalsa = { cuerpo: { autenticada: true, email_enmascarado: "m***@correo.com" } };
 const FICHA: RespuestaFalsa = { cuerpo: { nombre: "Marta Pérez", telefono: "+5493415551234", email: "marta@correo.com", canales: [], politica: null, lista_espera: [] } };
