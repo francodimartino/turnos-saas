@@ -2853,6 +2853,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
