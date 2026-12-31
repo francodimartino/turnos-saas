@@ -143,7 +143,7 @@
     "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
     "archivo": "apps/jobs/jobs_vencimiento/tests/test_integracion.py",
     "linea": "await conn.execute(f\"delete from public.{tabla}\")  # noqa: S608",
-    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test negativo: comprueba que el rol del job no puede borrar; solo se interpola la tabla, que sale de la constante `TABLAS_WEB` del propio test."
   },
   {
     "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
@@ -474,7 +474,7 @@
     "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
     "archivo": "tests/test_git_aislado.py",
     "linea": "return subprocess.CompletedProcess(cmd, 0, \"\", \"\")",
-    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+    "motivo": "Falso positivo: la línea no ejecuta nada. Construye un `CompletedProcess` de mentira que devuelve el doble de prueba en lugar de `subprocess.run`."
   },
   {
     "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
@@ -492,12 +492,12 @@
     "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
     "archivo": "tests/test_verificar_lint.py",
     "linea": "return subprocess.CompletedProcess(cmd, 1, b\"\", b\"\")",
-    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+    "motivo": "Falso positivo: la línea no ejecuta nada. Construye un `CompletedProcess` de mentira que devuelve el doble de prueba en lugar de `subprocess.run`."
   },
   {
     "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
     "archivo": "tests/test_verificar_tipos.py",
     "linea": "return subprocess.CompletedProcess(cmd, 1, b\"\", b\"\")",
-    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+    "motivo": "Falso positivo: la línea no ejecuta nada. Construye un `CompletedProcess` de mentira que devuelve el doble de prueba en lugar de `subprocess.run`."
   }
 ]

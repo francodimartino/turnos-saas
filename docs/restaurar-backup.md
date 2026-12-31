@@ -55,7 +55,9 @@ posterior. La lista tiene que salir de una base que todavía conserve la auditor
    Auth que no están en otro negocio y el logo de Storage y los marca `purged`). Si se quiere antes, lanzarlo a mano desde Render.
    La misma corrida borra las marcas de mensajes entrantes (`inbound_messages`) de más de 7 días que la copia haya traído
    de vuelta (`prune_inbound_messages`).
-7. Borrar `borrados.json` (tiene ids de personas y de negocios) y el volcado sin cifrar.
+7. Borrar `borrados.json` (tiene ids de personas y de negocios) y la copia cifrada (`.dump.age`) descargada. El volcado sin
+   cifrar nunca se escribe en disco y el destino es siempre una base hosteada (`docs/deploy.md`, "Restaurar desde el
+   backup externo").
 
 Si la base anterior sigue accesible después de restaurar (por ejemplo, la restauración fue a un proyecto nuevo), se
 puede saltear el archivo y usar `--fecha` directamente con `REAPLICAR_AUDITORIA_URL` apuntando a esa base. Si no hay

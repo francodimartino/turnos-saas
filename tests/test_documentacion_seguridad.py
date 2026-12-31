@@ -716,9 +716,9 @@ def test_pgtap_branch_protection_y_backup_de_supabase_se_declaran_como_son():
     amenazas = _leer("modelo-amenazas.md")
     fila = next(x for x in amenazas.splitlines() if x.startswith("| I | Un negocio lee los clientes de otro"))
     assert "cuando la PR toca la base, Python o los tests" in fila and "cada PR del CI" not in fila
-    assert "no tiene branch protection" in fila and "riesgo aceptado" in fila and "a confirmar" not in fila
-    assert "Sin branch protection en `main`" in amenazas
-    assert "Sin branch protection en `main`" in (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert "se cumplen por proceso" in fila and "riesgo aceptado" in fila and "a confirmar" not in fila
+    assert "Protección de `main` incompleta" in amenazas
+    assert "**Protección de `main`**" in (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "cuando la PR toca la base, Python o los tests" in _leer("diagrama.md")
     assert "pgTAP en cada cambio" not in _leer("diagrama.md")
     fila_d = next(x for x in amenazas.splitlines() if x.startswith("| D | Perder la clave privada o el bucket"))
@@ -1099,3 +1099,18 @@ def test_la_lista_de_espera_y_el_cambio_de_email_estan_documentados_contra_el_co
     assert "email_no_disponible" in amenazas
     rutas = (RAIZ / "apps/web-backend/web_backend/rutas_datos.py").read_text(encoding="utf-8")
     assert "email_no_disponible" in rutas
+
+
+def test_las_comprobaciones_de_https_usan_get_porque_health_no_acepta_head():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    seccion = deploy.split("### Cloudflare: HTTPS y TLS", 1)[1].split("\n### ", 1)[0]
+    pedidos = [x for x in seccion.splitlines() if x.startswith("- `curl")]
+    assert len(pedidos) == 3
+    assert all("-w '%{http_code}" in x and "-sI" not in x for x in pedidos)
+
+
+def test_ningun_documento_manda_restaurar_datos_reales_en_una_maquina_local():
+    for ruta in ("docs/seguridad/mapa-datos.md", "docs/restaurar-backup.md", "docs/deploy.md"):
+        texto = (RAIZ / ruta).read_text(encoding="utf-8")
+        for viejo in ("restaurado en una máquina de trabajo", "y el volcado sin cifrar.", "o una local"):
+            assert viejo not in texto, f"{ruta}: {viejo}"

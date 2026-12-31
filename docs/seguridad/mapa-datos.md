@@ -76,7 +76,7 @@ los trata Agendemos directamente.
 | Backup de Supabase | Supabase, la base completa (incluye `auth` y el Vault, cifrado por Supabase) | Franco, Supabase | Supabase | **Previsto**, todavía no existe: los backups diarios llegan con el plan Pro, que se contrata antes del piloto (hoy Free). Cuando exista, 7 días |
 | Backup externo nocturno (**previsto, hoy no existe: el workflow del backup externo está deshabilitado y no hay ninguna copia externa**; ver `docs/deploy.md`) | Cuando se habilite: bucket privado de R2, cifrado con age. Es un `pg_dump` de **toda la base excepto el esquema `vault`**: lleva `public` (clientes, turnos, auditoría) **y `auth`** (emails de acceso, hashes de contraseña y factores TOTP de owners, staff y administradores) | Solo quien tenga la clave privada de age | Cloudflare | Cuando exista, 30 días (regla de ciclo de vida del bucket) |
 | Contenido de los emails enviados | Resend | Franco | Resend | Lo define Resend; el borrado es manual, por dirección, desde su panel. A completar con lo que figure en el contrato |
-| Volcado restaurado en una máquina de trabajo (solo cuando exista un backup: hoy no hay) | Disco local de Franco | Franco | Ninguno | Se borra al terminar la restauración |
+| Copia cifrada del volcado descargada para restaurar (solo cuando exista un backup: hoy no hay) | Disco local de Franco, solo el `.dump.age`: se restaura en una base hosteada y el volcado sin cifrar nunca se escribe en disco | Franco | Ninguno | Se borra al terminar la restauración |
 
 ## Cobertura por tabla
 

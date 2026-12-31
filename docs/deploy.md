@@ -387,9 +387,12 @@ El mismo día en que se crean los registros, en el panel de Cloudflare, dentro d
 
 Cómo comprobar (con `api.`, y repetir con `admin-api.`, `reservas-api.` y `bot.`):
 
-- `curl -sI http://api.agendemos.ar/health` responde 301 y su `location` empieza con `https://`.
-- `curl -sI https://api.agendemos.ar/health` responde 200, sin errores de certificado.
-- `curl -sI --tlsv1.1 --tls-max 1.1 https://api.agendemos.ar/health` **falla**. Algunas versiones de `curl` ya no saben
+Los pedidos son `GET` (`/health` no acepta `HEAD`, así que `curl -I` daría 405):
+
+- `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://api.agendemos.ar/health` imprime `301` y una
+  dirección que empieza con `https://`.
+- `curl -s -o /dev/null -w '%{http_code}\n' https://api.agendemos.ar/health` imprime `200` (un error de certificado da `000`).
+- `curl -s -o /dev/null -w '%{http_code}\n' --tlsv1.1 --tls-max 1.1 https://api.agendemos.ar/health` imprime `000`: **falla**. Algunas versiones de `curl` ya no saben
   hablar TLS 1.1 y fallan solas: confirmar además en la pantalla del paso 3 que dice 1.2.
 
 ### Rate limiting sobre los endpoints públicos
@@ -655,11 +658,16 @@ con la base vacía, no hay nada que respaldar.
 
 Lo que el repo no puede activar solo:
 
-- **Análisis de seguridad del código.** El CI corre Semgrep en cada PR ("Análisis de seguridad del código") y falla ante
-  un hallazgo de severidad alta que no esté aceptado en `.github/sast-excepciones.json`. Para que ese fallo impida
-  mergear: Settings > Branches (o Rules) > la regla de `main` > checks obligatorios > agregar "Análisis de seguridad del
-  código". Conviene hacerlo cuando las PR que ya estaban abiertas se hayan actualizado con `main`. Se comprueba abriendo
-  la regla y viendo el nombre en la lista.
+- **Protección de `main` y análisis de seguridad.** Hoy el repo es público y la regla "Proteger main" (Settings > Rules >
+  Rulesets) está activa: exige PR y los checks de tests, lint, pgTAP, integración y secretos. **No** exige todavía
+  "Análisis de seguridad del código" ni "Inventario de dependencias (SBOM)": esos dos se cumplen por proceso (no se
+  mergea con ninguno en rojo). Antes del primer deploy el repo pasa a privado, y en este orden:
+  1. Contratar GitHub Pro. En GitHub Free un repo privado pierde la protección de ramas.
+  2. Settings > General > "Change repository visibility": pasarlo a privado.
+  3. Settings > Rules > Rulesets > "Proteger main": comprobar que sigue en "Active".
+  4. En esa misma regla, "Require status checks to pass": agregar "Análisis de seguridad del código" y "Inventario de
+     dependencias (SBOM)", con las PR abiertas ya actualizadas con `main`.
+  5. Comprobar: `gh repo view --json visibility` dice `PRIVATE` y la regla lista los dos checks nuevos.
 - **Inventario de dependencias (SBOM).** No hay que activar nada: cada corrida del CI deja el artefacto `sbom` (Actions >
   la corrida > Artifacts), con los paquetes de Python y de los tres frontends en formato CycloneDX. Se guarda 90 días;
   al desplegar, bajar el de esa versión y guardarlo junto al registro de deploys.
