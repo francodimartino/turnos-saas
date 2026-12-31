@@ -72,11 +72,14 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   const [bajas, setBajas] = useState(0);
 
   const conSesion = sesion !== null && sesion !== "error" && sesion.autenticada ? sesion : null;
-  const pedidos = usePedidosEnEspera(slug, conSesion !== null, () => {
+  /** La sesión venció al ver o dar de baja los pedidos: se vuelve a los datos. */
+  const alVencerLaSesion = () => {
     setFicha(null);
+    setHecho(null);
     setMensaje("Tu sesión venció. Pedí un código nuevo.");
     setSesion({ autenticada: false });
-  });
+  };
+  const pedidos = usePedidosEnEspera(slug, conSesion !== null, alVencerLaSesion);
   const anotarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => anotarAlTenerSesion.current(senal) });
   const trabajando = enviando || acceso.enviando || ingresoEnVuelo;
@@ -130,6 +133,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
       );
       if (senal.aborted) return;
       quedarConfirmando();
+      acceso.pedirOtro();
       setFicha(null);
       setHecho(pedido);
       pedidos.agregar(pedido);
@@ -186,9 +190,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
       } catch (e) {
         if (senal.aborted) return;
         if (e instanceof ErrorApi && e.estado === 401) {
-          setFicha(null);
-          setMensaje("Tu sesión venció. Pedí un código nuevo.");
-          setSesion({ autenticada: false });
+          alVencerLaSesion();
         } else if (e instanceof ErrorApi && e.codigo === "no_encontrado") {
           alCerrarPedido({ tipo: "hecho", mensaje: mensajeAlDarDeBaja(e) });
         } else {

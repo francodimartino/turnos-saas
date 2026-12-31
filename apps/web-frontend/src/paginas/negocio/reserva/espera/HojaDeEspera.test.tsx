@@ -606,6 +606,20 @@ describe("pedidos activos y su baja", () => {
     expect(hoja()).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it("si la sesión vence después de anotarse con el código, vuelve a los datos", async () => {
+    backend({ [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], [ANOTAR]: [ANOTADO], [BORRAR]: [SIN_SESION], [LISTA]: [lista(pedido())] });
+    await abrirHoja();
+    await escribirDatos();
+    await tocar(BOTON);
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
+    await screen.findByText("Listo. Quedaste en la lista de espera.");
+    await tocar(NOMBRE_BAJA);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció.");
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Código de 6 números")).not.toBeInTheDocument();
+    expect(screen.queryByText("Listo. Quedaste en la lista de espera.")).not.toBeInTheDocument();
+  });
+
   it("una lista pedida antes de anotarse y que llega tarde no pisa lo nuevo", async () => {
     const vieja = retenida();
     let n = 0;
