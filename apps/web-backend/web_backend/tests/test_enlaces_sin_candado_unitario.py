@@ -107,6 +107,22 @@ async def test_una_ip_no_tiene_mas_pedidos_en_curso_que_el_maximo_y_al_terminar_
     assert app.state.pedidos_simultaneos.cantidad_claves() == 0
 
 
+async def test_el_recorrido_normal_de_un_enlace_no_llega_al_maximo_de_pedidos_en_curso():
+    app, _, _, token = turno._con_enlace()
+    for accion in ("", "/horarios", "/mover", "", "/horarios", "/confirmar", "", "/cancelar"):
+        r = await turno._pedir(app, token, accion)
+        assert r.status_code == 200, (accion, r.text)
+    assert app.state.pedidos_simultaneos.cantidad_claves() == 0
+
+
+async def test_con_los_fallos_agotados_el_hueco_que_sirve_se_puede_tomar():
+    app, _, cookie, _, _, token = await hueco._con_aviso()
+    for _ in range(MAX_FALLOS_ENLACE_IP_HORA):
+        await hueco._leer(app, "A" * 43, ip=IP)
+    assert hueco._detalle(await hueco._leer(app, "A" * 43, ip=IP)) == (429, "demasiados_intentos")
+    assert (await hueco._confirmar(app, cookie, token)).status_code == 201
+
+
 # --- Tope de cambios de los propios datos -------------------------------------------------------------------------
 
 MIS_DATOS = "/negocios/sol/mis-datos"
