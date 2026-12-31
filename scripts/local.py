@@ -124,7 +124,7 @@ def config_supabase_local(texto_repo: str) -> str:
         "auth.mfa.totp": "enroll_enabled = true\nverify_enabled = true\n",
         "analytics": "enabled = false\n",
         "db.pooler": "enabled = false\n",
-        # El mail de invitación apunta a la pantalla `/invitacion?token_hash=...` del dashboard (como en producción).
+        # El mail de invitación apunta a la pantalla `/invitacion#token_hash=...` del dashboard (como en producción).
         "auth.email.template.invite": (
             'subject = "Te invitaron a Turnos (entorno local)"\ncontent_path = "./supabase/templates/invite.html"\n'
         ),

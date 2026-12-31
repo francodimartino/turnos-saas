@@ -69,7 +69,7 @@ def test_config_del_repo_versiona_la_politica_de_auth():
     invite = auth["email"]["template"]["invite"]
     assert invite["content_path"] == "./supabase/templates/invite.html"
     html = (RAIZ / "supabase" / "templates" / "invite.html").read_text(encoding="utf-8")
-    assert "{{ .TokenHash }}" in html and "/invitacion" in html
+    assert "/invitacion#token_hash={{ .TokenHash }}" in html
 
 
 def test_config_local_no_duplica_secciones_y_usa_la_plantilla_del_repo(local):
