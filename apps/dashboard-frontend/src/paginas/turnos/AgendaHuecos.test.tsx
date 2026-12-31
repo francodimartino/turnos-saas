@@ -369,6 +369,15 @@ describe("lista de espera", () => {
     return { usuario, dialogo: screen.getByRole("dialog", { name: "Lista de espera" }) };
   }
 
+  it("sin una baja en curso se cierra con Escape y el foco vuelve al botón que la abrió", async () => {
+    backend({ "GET /lista-espera": [espera([PEDIDO])] });
+    const { usuario, dialogo } = await abrir();
+    await within(dialogo).findByText("Juana Inventada");
+    await usuario.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Lista de espera" })).toHaveFocus();
+  });
+
   it("cargando, lista y vacía", async () => {
     const carga = retenida();
     backend({ "GET /lista-espera": carga.manejador });
@@ -476,6 +485,7 @@ describe("notas en el talón", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("No pudimos cargar las notas.");
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await campo()).toHaveValue("Prefiere la mañana");
+    expect(await campo()).toHaveFocus();
     expect(await campo()).toHaveAccessibleDescription("Solo las ve tu negocio.");
     expect(await campo()).toHaveAttribute("maxLength", "1000");
   });
@@ -518,7 +528,18 @@ describe("notas en el talón", () => {
     await usuario.tab();
     await usuario.click(await screen.findByRole("button", { name: "Guardar lo mío" }));
     expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(await campo()).toHaveFocus();
     expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: "Alérgica al látex!" });
+  });
+
+  it("'Reintentar' el guardado deja el foco en el campo", async () => {
+    backend({ "GET /clientes/c-1": [ficha("Alérgica al látex")], "PATCH /clientes/c-1": [{ status: 500 }, { cuerpo: {} }] });
+    const usuario = await elegirTurno();
+    await usuario.type(await campo(), "!");
+    await usuario.tab();
+    await usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(await campo()).toHaveFocus();
   });
 
   it.each([

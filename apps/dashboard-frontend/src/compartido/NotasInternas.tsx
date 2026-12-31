@@ -126,7 +126,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
   if (!puedeEditar) {
     return (
       <section className="notas" aria-label="Notas internas">
-        <h3>Notas internas</h3>
+        <h3 tabIndex={-1}>Notas internas</h3>
         <p className="notas-texto">{notas || "Sin notas."}</p>
         <p className="notas-ayuda">Solo las ve tu negocio.</p>
       </section>

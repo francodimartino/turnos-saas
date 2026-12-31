@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { detalleTurno } from "../../api/agenda";
 import { NotasInternas } from "../../compartido/NotasInternas";
 import { TrasUnMomento } from "../../compartido/TrasUnMomento";
@@ -19,6 +19,14 @@ export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEdi
   const puedeEditar = usePermiso("manage_customers");
   const cargar = useCallback(() => detalleTurno(turnoId), [turnoId]);
   const { carga, recargar } = useCarga(cargar);
+  // "Reintentar" desaparece cuando las notas llegan: el foco pasa a ellas.
+  const reintentado = useRef(false);
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (carga.estado !== "lista" || !reintentado.current) return;
+    reintentado.current = false;
+    caja.current?.querySelector<HTMLElement>("textarea, h3")?.focus();
+  }, [carga]);
 
   if (carga.estado === "cargando") {
     return (
@@ -31,20 +39,28 @@ export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEdi
     return (
       <div className="notas-fallo">
         <p role="alert">No pudimos cargar las notas.</p>
-        <Boton variante="contorno" onClick={recargar}>
+        <Boton
+          variante="contorno"
+          onClick={() => {
+            reintentado.current = true;
+            recargar();
+          }}
+        >
           Reintentar
         </Boton>
       </div>
     );
   }
   return (
-    <NotasInternas
+    <div ref={caja}>
+      <NotasInternas
       clienteId={clienteId}
       nombre={nombre}
       notas={carga.datos.notas}
       puedeEditar={puedeEditar}
       alFallarAfuera={alFallarAfuera}
       {...(alEditar ? { alEditar } : {})}
-    />
+      />
+    </div>
   );
 }
