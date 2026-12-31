@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, type RespuestaFalsa } from "../test/falsoBackend";
@@ -51,6 +51,9 @@ const BETO = persona("u-2", "Beto");
 const STAFF = { cuerpo: { staff: [DUENA, BETO] } };
 const ESTADO = { cuerpo: { id: "u-2", is_owner: true, is_active: true } };
 
+const abrir = async (u: ReturnType<typeof userEvent.setup>, nombre: string) =>
+  u.click(await screen.findByRole("button", { name: new RegExp(`^${nombre}`) }));
+
 async function pedirCodigo(u: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("dialog", { name: "Confirmá tu identidad" });
   await u.type(screen.getByLabelText("Código de 6 dígitos"), CODIGO);
@@ -66,6 +69,30 @@ async function cancelarDialogo(u: ReturnType<typeof userEvent.setup>) {
 const botonDeConfirmar = () =>
   within(screen.getByRole("dialog", { name: "¿Anonimizar a Ana Pérez?" })).getByRole("button", { name: "Anonimizar ficha" });
 
+describe("cancelar el código no es un error y el foco vuelve a lo que lo pidió", () => {
+  it.each([
+    ["los permisos", "PUT /staff/u-2/permisos", "Guardar"],
+    ["el rol de owner", "PUT /staff/u-2/owner", "Hacer owner a Beto"],
+    ["la desactivación", "POST /staff/u-2/desactivar", "Desactivar a Beto"],
+    ["la invitación", "POST /staff/invitaciones", "Enviar invitación"],
+  ])("%s", async (_caso, pedido, boton) => {
+    instalarBackend({ "GET /staff": [STAFF], [pedido]: [PIDE_TOTP] });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaStaff />);
+    if (pedido.endsWith("invitaciones")) {
+      await u.click(await screen.findByRole("button", { name: "Invitar a una persona" }));
+      await u.type(screen.getByLabelText("Nombre completo"), "Nora");
+      await u.type(screen.getByLabelText("Email de la persona"), "nora@negocio.com");
+    } else await abrir(u, "Beto");
+    await u.click(screen.getByRole("button", { name: boton }));
+    if (pedido.endsWith("desactivar")) await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    await cancelarDialogo(u);
+    await waitFor(() => expect(screen.getByRole("button", { name: boton })).toHaveFocus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
 describe("escalada de privilegios: TOTP reciente en el panel", () => {
   it("hacer owner: el 403 abre el diálogo, se verifica el código y se reintenta una vez", async () => {
     const backend = instalarBackend({
@@ -75,7 +102,8 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaStaff />);
-    await u.click(await screen.findByRole("button", { name: "Hacer owner a Beto" }));
+    await abrir(u, "Beto");
+    await u.click(screen.getByRole("button", { name: "Hacer owner a Beto" }));
     await pedirCodigo(u);
     expect(await screen.findByText("Beto ahora es owner.")).toBeInTheDocument();
     expect(backend.llamadas.map((l) => l.clave).filter((c) => c !== "GET /staff")).toEqual([
@@ -89,7 +117,8 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     const backend = instalarBackend({ "GET /staff": [STAFF], "PUT /staff/u-2/owner": [PIDE_TOTP, ESTADO] });
     const u = userEvent.setup();
     montarPantalla(<PaginaStaff />);
-    await u.click(await screen.findByRole("button", { name: "Hacer owner a Beto" }));
+    await abrir(u, "Beto");
+    await u.click(screen.getByRole("button", { name: "Hacer owner a Beto" }));
     await cancelarDialogo(u);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(backend.cuantas("PUT /staff/u-2/owner")).toBe(1);
@@ -106,7 +135,9 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaStaff />);
-    await u.click(await screen.findByRole("button", { name: "Desactivar a Ana" }));
+    await abrir(u, "Ana");
+    await u.click(screen.getByRole("button", { name: "Desactivar a Ana" }));
+    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
     await pedirCodigo(u);
     expect(await screen.findByText("Ana fue desactivada.")).toBeInTheDocument();
     expect(backend.cuantas("POST /staff/u-1/desactivar")).toBe(2);
@@ -120,15 +151,15 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaStaff />);
-    await u.click(await screen.findByRole("button", { name: "Editar permisos de Beto" }));
-    await u.click(screen.getByRole("button", { name: "Guardar permisos" }));
+    await abrir(u, "Beto");
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
     await cancelarDialogo(u);
     expect(backend.cuantas("PUT /staff/u-2/permisos")).toBe(1);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // el editor sigue abierto y se puede volver a intentar
-    await u.click(screen.getByRole("button", { name: "Guardar permisos" }));
+    await u.click(screen.getByRole("button", { name: "Guardar" }));
     await pedirCodigo(u);
-    expect(await screen.findByText("Permisos actualizados.")).toBeInTheDocument();
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
   });
 
   it("invitar: pide el código y reintenta; cancelar no manda la invitación", async () => {

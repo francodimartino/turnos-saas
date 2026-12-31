@@ -454,7 +454,7 @@ describe("interruptores", () => {
   it("la fila mide 64 px", async () => {
     const hoja = document.head.appendChild(document.createElement("style"));
     hoja.dataset["prueba"] = "";
-    hoja.textContent = readFileSync(join(import.meta.dirname, "avisos.css"), "utf8");
+    hoja.textContent = readFileSync(join(import.meta.dirname, "../../compartido/interruptor.css"), "utf8");
     base();
     montarPantalla(<PaginaAvisos />);
     const fila = (await screen.findByRole("switch", { name: "Email: Ana Pérez" })).closest("label")!;
