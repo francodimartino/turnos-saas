@@ -39,7 +39,9 @@ const turnos = (n: number) => `${n} ${n === 1 ? "turno" : "turnos"}`;
 /** Cancelar de una vez los turnos futuros de un cliente por su email, en tres pasos: buscar, revisar y confirmar. */
 export function CancelacionEnBloque() {
   const { estado } = useSesion();
-  const permitido = usePermiso("approve_bookings");
+  // Los dos hooks se llaman siempre: cambiar un turno pide además poder verlo.
+  const puedeVer = usePermiso("view_bookings");
+  const permitido = usePermiso("approve_bookings") && puedeVer;
   const [fase, setFase] = useState<Fase>({ fase: "busqueda" });
   const [email, setEmail] = useState("");
   const [motivo, setMotivo] = useState("");

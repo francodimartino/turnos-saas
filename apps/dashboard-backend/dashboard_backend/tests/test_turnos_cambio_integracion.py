@@ -100,13 +100,13 @@ async def _tenant(db, sufijo, letra):
 
 @pytest.fixture
 async def escenario(db_superuser):
-    """Negocios A y B. En A: owner, `aprobador` (solo approve_bookings), `lectura` y `sin`. En B: su owner."""
+    """Negocios A y B. En A: owner, `aprobador` (ver y aprobar), `lectura` y `sin`. En B: su owner."""
     sufijo = uuid.uuid4().hex[:8]
     a = await _tenant(db_superuser, sufijo, "a")
     b = await _tenant(db_superuser, sufijo, "b")
     permisos = {
         "owner": (a, None),
-        "aprobador": (a, ("approve_bookings",)),
+        "aprobador": (a, ("approve_bookings", "view_bookings")),
         "lectura": (a, ("view_bookings",)),
         "sin": (a, ()),
         "b_owner": (b, None),

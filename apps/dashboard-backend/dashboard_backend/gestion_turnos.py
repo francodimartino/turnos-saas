@@ -204,11 +204,14 @@ async def _cargar(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> Any:
 async def autorizar_y_cargar(
     conn: Any, sesion: SesionDashboard, turno_id: uuid.UUID, *, profesional_vinculado: bool
 ) -> Any:
-    """Exige `approve_bookings` (o, si se permite, ser el profesional vinculado al turno) y bloquea el turno.
+    """Exige `view_bookings` y además `approve_bookings` (o, si se permite, ser el profesional vinculado al turno), y
+    bloquea el turno. Quien no puede leer los turnos no los cambia, sea o no su profesional: la respuesta trae los datos
+    del cliente.
 
     Quien no tiene permiso recibe el mismo error si el turno no existe, es de otro tenant o es de otro profesional.
     Un `ErrorAuth` sube tal cual: el router lo traduce.
     """
+    await verificar_permiso(conn, sesion, PERMISO_VER)
     try:
         await verificar_permiso(conn, sesion, PERMISO_GESTIONAR)
     except PermisoDenegado:

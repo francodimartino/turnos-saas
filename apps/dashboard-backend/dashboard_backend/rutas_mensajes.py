@@ -1,6 +1,8 @@
 """Mensajes de WhatsApp que el negocio manda a mano (ARCHITECTURE.md §7.1).
 
-Todas exigen `approve_bookings` (§2.4; el owner vivo siempre lo tiene):
+Todas exigen `approve_bookings` y además `view_bookings`, el permiso con el que se leen las fichas de clientes, porque
+devuelven o usan nombre, teléfono y turno (§2.4; el owner vivo siempre los tiene). Sin alguno: 403, sin datos, sin
+emitir enlaces y sin gastar cupo.
 
   POST /mensajes/borradores/recordatorio   texto, teléfono y enlace privado de un turno confirmado
   POST /mensajes/borradores/cambio         lo mismo para avisar cómo quedó un turno
@@ -37,7 +39,7 @@ from dashboard_backend.respuestas_mensajes import BorradoresDeHuecoOut, Borrador
 
 router = APIRouter(prefix="/mensajes", tags=["mensajes"])
 
-Gestionar = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(Permiso.APROBAR_TURNOS))]
+Gestionar = Annotated[Transaccion, con_transaccion(transaccion_con_permiso(Permiso.APROBAR_TURNOS, Permiso.VER_TURNOS))]
 
 
 def _contexto(request: Request, tx: Gestionar) -> mensajes.Contexto:
