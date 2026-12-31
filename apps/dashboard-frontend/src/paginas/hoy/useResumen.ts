@@ -53,6 +53,8 @@ export function useResumen(activo: boolean, { pausado = false, alAplicar }: Opci
   const esperarHasta = useRef(0);
   const fallos = useRef(0);
   const pedidoAMano = useRef(false);
+  // Se montó con la pestaña oculta: el primer pedido espera a que se la mire.
+  const sinPrimero = useRef(false);
   // Quedó una actualización sin aplicar por estar pausado.
   const pendiente = useRef(false);
   const enPausa = useRef(pausado);
@@ -65,7 +67,7 @@ export function useResumen(activo: boolean, { pausado = false, alAplicar }: Opci
   const pedir = useCallback((solo: boolean) => {
     const pedido = ++ultimo.current;
     pedidoEn.current = Date.now();
-    leerHoy().then(
+    leerHoy(solo).then(
       (datos) => {
         if (pedido !== ultimo.current) return;
         if (solo && enPausa.current) {
@@ -101,6 +103,12 @@ export function useResumen(activo: boolean, { pausado = false, alAplicar }: Opci
     (minimo: number) => {
       const ahora = Date.now();
       if (document.visibilityState !== "visible" || pedidoAMano.current || ahora < esperarHasta.current) return;
+      if (sinPrimero.current) {
+        // Es la carga que pidió la persona al abrir la pantalla: va sin marca.
+        sinPrimero.current = false;
+        pedir(false);
+        return;
+      }
       if (ahora - pedidoEn.current < minimo) return;
       if (enPausa.current) pendiente.current = true;
       else pedir(true);
@@ -110,7 +118,8 @@ export function useResumen(activo: boolean, { pausado = false, alAplicar }: Opci
 
   useEffect(() => {
     if (!activo) return;
-    pedir(false);
+    sinPrimero.current = document.visibilityState !== "visible";
+    if (!sinPrimero.current) pedir(false);
     const reloj = window.setInterval(() => actualizarSiToca(ACTUALIZAR_CADA_MS), REVISAR_CADA_MS);
     const alVolver = () => actualizarSiToca(MINIMO_AL_VOLVER_MS);
     const alReconectar = () => actualizarSiToca(0);

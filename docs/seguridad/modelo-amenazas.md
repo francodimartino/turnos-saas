@@ -15,6 +15,7 @@ Se protege: acceso a los datos de los negocios y a la plataforma.
 | STRIDE | Amenaza | Control |
 |---|---|---|
 | S | Adivinar o reutilizar contraseñas; robar una sesión | Login por proxy de Supabase Auth; topes de intentos por IP y por email; Turnstile; cookie `HttpOnly`, `Secure`, `SameSite=Strict`; MFA TOTP obligatorio para el owner y el administrador de plataforma; sesión `aal1` solo llega al enrolamiento |
+| S | Usar el panel que quedó abierto y desatendido en una computadora ajena o compartida | La sesión vence por falta de uso (12 horas en el panel del negocio, 30 minutos en administración) aunque la pestaña siga a la vista: lo que la pantalla pide sola va marcado (`X-Pedido-Automatico`) y no cuenta como uso, tampoco el refresco del token que dispare. La marca solo puede evitar la renovación |
 | S | Enrolar un segundo factor propio con una sesión robada | El enrolamiento se rechaza si la cuenta ya tiene un factor y la sesión no es `aal2`; falla cerrado |
 | T | Alterar el token o los permisos | JWT verificado con la clave pública (JWKS) de Supabase; permisos leídos de la base en cada pedido, no de un dato que controle el cliente |
 | R | Negar una acción administrativa | `audit_log` con cadena de hashes y eventos de seguridad con seudónimo del actor |

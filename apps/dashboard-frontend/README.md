@@ -52,7 +52,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   uno cada 10 segundos). Con la pestaña oculta o con una hoja abierta no pide nada. Cambia en silencio: no mueve el foco,
   las tareas conservan su orden y se compensa el desplazamiento. Un fallo suelto no se muestra; dos seguidos dejan fijo
   abajo "Sin conexión. Ves lo último que se cargó, de las …" con "Reintentar". Ante un 429 espera lo que indique
-  `Retry-After`.
+  `Retry-After`. Lo que pide sola va con `X-Pedido-Automatico` y el servidor no lo cuenta como uso de la sesión; montada con la pestaña oculta, espera a que se la mire.
 
 ## Hojas y títulos
 

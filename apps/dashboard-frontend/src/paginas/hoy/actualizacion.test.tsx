@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResumenDeHoy, TareaDeHoy } from "../../api/tiposDeHoy";
@@ -53,11 +53,18 @@ afterEach(() => {
   delete (document as unknown as Record<string, unknown>)["visibilityState"];
 });
 
+/** La renovación falla solo cuando después del 401 no queda nada más que responder. */
+const refresco = (pasos: (RespuestaFalsa | typeof SIN_RED)[]) => {
+  const ultimo = pasos.at(-1)!;
+  return ultimo !== SIN_RED && ultimo.status === 401 ? 401 : 200;
+};
+
 /** `GET /hoy` responde los pasos en orden; el último se repite. */
 function montar(...pasos: (RespuestaFalsa | typeof SIN_RED)[]) {
   let i = 0;
   const backend = instalarBackend({
     "GET /auth/sesion": [OWNER],
+    "POST /auth/refrescar": [{ status: refresco(pasos), cuerpo: {} }],
     "POST /mensajes/borradores/recuperacion": [{ cuerpo: { customer_phone: "+5491155500101", texto: "Hola inventada." } }],
     "GET /hoy": () => {
       const paso = pasos[Math.min(i++, pasos.length - 1)]!;
@@ -219,5 +226,66 @@ describe("sin mover lo que la persona está usando", () => {
     expect(screen.queryByText("Llegó tarde.")).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
     expect(await screen.findByText("Al cerrar.")).toBeInTheDocument();
+  });
+});
+
+describe("lo que se pide solo no cuenta como uso de la sesión", () => {
+  const marcas = (llamadas: { clave: string; cabeceras: Headers }[], clave = "GET /hoy") =>
+    llamadas.filter((l) => l.clave === clave).map((l) => l.cabeceras.has("X-Pedido-Automatico"));
+
+  it("el primer pedido y «Reintentar» van sin marca; el de cada minuto y el de volver, marcados", async () => {
+    const vista = montar(bien(resumen("Antes.")), SIN_RED, SIN_RED, bien(resumen("Después.")));
+    await screen.findByText("Antes.");
+    await ciclo();
+    await ciclo();
+    await vista.usuario.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await screen.findByText("Después.");
+    await cambiarVisibilidad("hidden");
+    await pasar(ACTUALIZAR_CADA_MS);
+    await cambiarVisibilidad("visible");
+    await waitFor(() => expect(vista.pedidos()).toBe(5));
+    expect(marcas(vista.llamadas)).toEqual([false, true, true, false, true]);
+  });
+
+  const SIN_TOKEN: RespuestaFalsa = { status: 401, cuerpo: { detail: { codigo: "no_autenticado", mensaje: "x" } } };
+
+  it.each([
+    ["automático", [bien(resumen("Antes.")), SIN_TOKEN, bien(resumen("Después."))], true],
+    ["de la persona", [SIN_TOKEN, bien(resumen("Después."))], false],
+  ])("la renovación que dispara un pedido %s va marcada igual que él", async (_caso, pasos, marcada) => {
+    const vista = montar(...pasos);
+    if (marcada) {
+      await screen.findByText("Antes.");
+      await ciclo();
+    }
+    await screen.findByText("Después.");
+    expect(marcas(vista.llamadas, "POST /auth/refrescar")).toEqual([marcada]);
+    expect(marcas(vista.llamadas).at(-1)).toBe(marcada);
+  });
+
+  it("montada con la pestaña oculta no pide hasta que se ve", async () => {
+    visibilidad = "hidden";
+    const vista = montar(bien(resumen("Al fin.")));
+    await pasar(5 * ACTUALIZAR_CADA_MS);
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(vista.pedidos()).toBe(0);
+    await cambiarVisibilidad("visible");
+    expect(await screen.findByText("Al fin.")).toBeInTheDocument();
+    expect(vista.pedidos()).toBe(1);
+    expect(marcas(vista.llamadas)).toEqual([false]);
+  });
+
+  it("sin sesión (401 y renovación rechazada) no salen más pedidos", async () => {
+    const vista = montar(bien(resumen("Antes.")), SIN_TOKEN);
+    await screen.findByText("Antes.");
+    await ciclo();
+    await waitFor(() => expect(vista.cuantas("POST /auth/refrescar")).toBe(1));
+    const hastaAhi = vista.llamadas.length;
+    await pasar(5 * ACTUALIZAR_CADA_MS);
+    await cambiarVisibilidad("hidden");
+    await cambiarVisibilidad("visible");
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(vista.llamadas.length).toBe(hastaAhi);
+    expect(vista.pedidos()).toBe(2);
   });
 });
