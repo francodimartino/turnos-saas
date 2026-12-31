@@ -55,6 +55,7 @@ from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_
 from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
 from web_backend.rutas_datos import router as router_datos
+from web_backend.rutas_enlace import router as router_enlace
 from web_backend.rutas_espera import router as router_espera
 from web_backend.rutas_negocio import router as router_negocio
 from web_backend.rutas_reportes import router as router_reportes
@@ -74,6 +75,12 @@ RUTAS_PUBLICAS = frozenset(
         ("POST", "/negocios/{slug}/reportes"),
         # Con el enlace de un aviso de hueco solo se lee: tomarlo exige sesión.
         ("POST", "/negocios/{slug}/aviso-hueco"),
+        # El enlace privado de un turno: la credencial es el token del cuerpo, con tope por IP (`rutas_enlace`).
+        ("POST", "/negocios/{slug}/enlace-turno"),
+        ("POST", "/negocios/{slug}/enlace-turno/confirmar"),
+        ("POST", "/negocios/{slug}/enlace-turno/cancelar"),
+        ("POST", "/negocios/{slug}/enlace-turno/horarios"),
+        ("POST", "/negocios/{slug}/enlace-turno/mover"),
     }
 )
 # Las rutas de la persona con sesión comprueban la cookie ellas mismas, contra la base y el negocio de la ruta, y
@@ -349,6 +356,7 @@ def crear_app(
     app.include_router(router_reservas)
     app.include_router(router_cambios)
     app.include_router(router_datos)
+    app.include_router(router_enlace)
     app.include_router(router_espera)
     app.include_router(router_reportes)
 

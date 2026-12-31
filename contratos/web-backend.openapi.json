@@ -73,6 +73,10 @@
       },
       "CancelacionOut": {
         "properties": {
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
+          },
           "estado": {
             "title": "Estado",
             "type": "string"
@@ -95,6 +99,7 @@
         },
         "required": [
           "id",
+          "codigo",
           "estado",
           "inicio",
           "fin"
@@ -213,6 +218,42 @@
           "mensaje"
         ],
         "title": "DetalleErrorOut",
+        "type": "object"
+      },
+      "DetalleFueraDePlazoEnlaceOut": {
+        "properties": {
+          "codigo": {
+            "const": "fuera_de_plazo",
+            "title": "Codigo",
+            "type": "string"
+          },
+          "contacto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contacto"
+          },
+          "horas_plazo": {
+            "title": "Horas Plazo",
+            "type": "integer"
+          },
+          "mensaje": {
+            "title": "Mensaje",
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "mensaje",
+          "horas_plazo",
+          "contacto"
+        ],
+        "title": "DetalleFueraDePlazoEnlaceOut",
         "type": "object"
       },
       "DetalleFueraDePlazoOut": {
@@ -355,6 +396,145 @@
         "title": "EditarDatosIn",
         "type": "object"
       },
+      "EnlaceTurnoIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "EnlaceTurnoIn",
+        "type": "object"
+      },
+      "EnlaceTurnoOut": {
+        "properties": {
+          "cambio_vence_en": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cambio Vence En"
+          },
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
+          },
+          "confirmado": {
+            "title": "Confirmado",
+            "type": "boolean"
+          },
+          "contacto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contacto"
+          },
+          "en_plazo": {
+            "title": "En Plazo",
+            "type": "boolean"
+          },
+          "estado": {
+            "title": "Estado",
+            "type": "string"
+          },
+          "fin": {
+            "format": "date-time",
+            "title": "Fin",
+            "type": "string"
+          },
+          "fin_propuesto": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin Propuesto"
+          },
+          "horas_plazo": {
+            "title": "Horas Plazo",
+            "type": "integer"
+          },
+          "inicio": {
+            "format": "date-time",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "inicio_propuesto": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inicio Propuesto"
+          },
+          "negocio": {
+            "title": "Negocio",
+            "type": "string"
+          },
+          "profesional": {
+            "title": "Profesional",
+            "type": "string"
+          },
+          "servicio": {
+            "title": "Servicio",
+            "type": "string"
+          }
+        },
+        "required": [
+          "negocio",
+          "codigo",
+          "servicio",
+          "profesional",
+          "inicio",
+          "fin",
+          "estado",
+          "confirmado",
+          "inicio_propuesto",
+          "fin_propuesto",
+          "cambio_vence_en",
+          "en_plazo",
+          "horas_plazo",
+          "contacto"
+        ],
+        "title": "EnlaceTurnoOut",
+        "type": "object"
+      },
+      "ErrorFueraDePlazoEnlaceOut": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/DetalleFueraDePlazoEnlaceOut"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorFueraDePlazoEnlaceOut",
+        "type": "object"
+      },
       "ErrorFueraDePlazoOut": {
         "properties": {
           "detail": {
@@ -413,6 +593,34 @@
           "detail"
         ],
         "title": "ErrorRedirigidoOut",
+        "type": "object"
+      },
+      "HorariosDelEnlaceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "desde": {
+            "maxLength": 10,
+            "title": "Desde",
+            "type": "string"
+          },
+          "hasta": {
+            "maxLength": 10,
+            "title": "Hasta",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "desde",
+          "hasta"
+        ],
+        "title": "HorariosDelEnlaceIn",
         "type": "object"
       },
       "HuecoOfrecidoOut": {
@@ -651,6 +859,28 @@
         "title": "MisTurnosOut",
         "type": "object"
       },
+      "MoverDelEnlaceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "inicio": {
+            "maxLength": 40,
+            "title": "Inicio",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "inicio"
+        ],
+        "title": "MoverDelEnlaceIn",
+        "type": "object"
+      },
       "MovimientoIn": {
         "additionalProperties": false,
         "properties": {
@@ -680,6 +910,10 @@
               }
             ],
             "title": "Cambio Vence En"
+          },
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
           },
           "fin": {
             "format": "date-time",
@@ -727,6 +961,7 @@
         },
         "required": [
           "id",
+          "codigo",
           "resultado",
           "inicio",
           "fin",
@@ -1552,6 +1787,10 @@
             ],
             "title": "Cambio Vence En"
           },
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
+          },
           "estado": {
             "title": "Estado",
             "type": "string"
@@ -1606,6 +1845,7 @@
         },
         "required": [
           "id",
+          "codigo",
           "servicio",
           "profesional",
           "inicio",
@@ -2270,6 +2510,813 @@
         "summary": "Pedir Codigo",
         "tags": [
           "acceso"
+        ]
+      }
+    },
+    "/negocios/{slug}/enlace-turno": {
+      "post": {
+        "operationId": "ver_enlace_negocios__slug__enlace_turno_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnlaceTurnoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnlaceTurnoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Ver Enlace Negocios  Slug  Enlace Turno Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ver Enlace",
+        "tags": [
+          "enlace del turno"
+        ]
+      }
+    },
+    "/negocios/{slug}/enlace-turno/cancelar": {
+      "post": {
+        "operationId": "cancelar_por_enlace_negocios__slug__enlace_turno_cancelar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnlaceTurnoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelacionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorFueraDePlazoEnlaceOut"
+                    }
+                  ],
+                  "title": "Response 409 Cancelar Por Enlace Negocios  Slug  Enlace Turno Cancelar Post"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Cancelar Por Enlace Negocios  Slug  Enlace Turno Cancelar Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancelar Por Enlace",
+        "tags": [
+          "enlace del turno"
+        ]
+      }
+    },
+    "/negocios/{slug}/enlace-turno/confirmar": {
+      "post": {
+        "operationId": "confirmar_asistencia_negocios__slug__enlace_turno_confirmar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnlaceTurnoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnlaceTurnoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Confirmar Asistencia Negocios  Slug  Enlace Turno Confirmar Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirmar Asistencia",
+        "tags": [
+          "enlace del turno"
+        ]
+      }
+    },
+    "/negocios/{slug}/enlace-turno/horarios": {
+      "post": {
+        "operationId": "horarios_por_enlace_negocios__slug__enlace_turno_horarios_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HorariosDelEnlaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HuecosMoverOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorFueraDePlazoEnlaceOut"
+                    }
+                  ],
+                  "title": "Response 409 Horarios Por Enlace Negocios  Slug  Enlace Turno Horarios Post"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Horarios Por Enlace Negocios  Slug  Enlace Turno Horarios Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Horarios Por Enlace",
+        "tags": [
+          "enlace del turno"
+        ]
+      }
+    },
+    "/negocios/{slug}/enlace-turno/mover": {
+      "post": {
+        "operationId": "mover_por_enlace_negocios__slug__enlace_turno_mover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoverDelEnlaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovimientoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorHorarioOcupadoOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorFueraDePlazoEnlaceOut"
+                    }
+                  ],
+                  "title": "Response 409 Mover Por Enlace Negocios  Slug  Enlace Turno Mover Post"
+                }
+              }
+            },
+            "description": "El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo supera el tope, o la ruta no admite cuerpo."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "La dirección del pedido supera el largo permitido."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorParametrosOut"
+                    }
+                  ],
+                  "title": "Response 422 Mover Por Enlace Negocios  Slug  Enlace Turno Mover Post"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Error interno, sin detalles."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El servicio, la base o un proveedor externo no están disponibles; reintentar en unos segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mover Por Enlace",
+        "tags": [
+          "enlace del turno"
         ]
       }
     },

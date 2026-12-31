@@ -90,17 +90,26 @@ class PoolFalso:
 
 
 class ClienteAuthFalso:
-    def __init__(self, falla=False):
+    """Como la Auth Admin API: `invitados` son los pedidos y `enviados`, las invitaciones que de verdad salieron.
+    Con `confirmada` la cuenta ya confirmó su email: la API no manda nada y lo dice."""
+
+    def __init__(self, falla=False, confirmada=False, cuenta=USUARIO_AUTH):
         self.falla = falla
+        self.confirmada = confirmada
+        self.cuenta = cuenta
         self.invitados: list[str] = []
+        self.enviados: list[str] = []
         self.nombres: list[str | None] = []
 
     async def invitar(self, email, nombre=None):
         self.invitados.append(email)
         self.nombres.append(nombre)
         if self.falla:
-            raise ErrorInvitacion("red caída")
-        return USUARIO_AUTH
+            raise ErrorInvitacion("red caída", reintentable=True)
+        if self.confirmada:
+            raise ErrorInvitacion("El email ya tiene una cuenta", cuenta_existente=True)
+        self.enviados.append(email)
+        return self.cuenta
 
 
 def _conn_creacion(respuestas_extra=None, **kw):
@@ -216,7 +225,7 @@ async def test_create_tenant_invite_falla_guarda_el_email_pendiente_pero_no_lo_a
     assert conn.sqls()[-1] == "COMMIT"
 
 
-# --- owner con una cuenta que ya existe ------------------------------------------------------------------
+# --- owner con una cuenta ya confirmada ------------------------------------------------------------------
 
 CUENTA_PREVIA = uuid.UUID("66666666-6666-6666-6666-666666666666")
 
@@ -225,15 +234,15 @@ def _vinculos(conn):
     return [c for c in conn.comandos if "update public.tenant_users set auth_user_id" in c[0]]
 
 
-async def test_create_tenant_con_email_que_ya_tiene_cuenta_la_vincula_sin_invitar():
+async def test_create_tenant_con_cuenta_confirmada_la_vincula_sin_invitacion_y_pide_avisarle():
     conn = _conn_creacion(respuestas_extra={"buscar_cuenta_por_email": CUENTA_PREVIA})
-    cliente = ClienteAuthFalso()
+    cliente = ClienteAuthFalso(confirmada=True)
 
     res = await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
 
     assert res.estado == "ok" and res.avisar_a == EMAIL
     assert EMAIL not in repr(res)
-    assert cliente.invitados == []
+    assert cliente.enviados == []
     ((sql, args),) = _vinculos(conn)
     assert "aceptada_at = now()" in sql and "display_name" in sql
     assert args == (OWNER, CUENTA_PREVIA, NOMBRE)
@@ -245,7 +254,8 @@ async def test_create_tenant_con_email_que_ya_tiene_cuenta_la_vincula_sin_invita
 
 async def test_vincular_toma_el_lock_de_la_cuenta_antes_de_escribir():
     conn = _conn_creacion(respuestas_extra={"buscar_cuenta_por_email": CUENTA_PREVIA})
-    await create_tenant(PoolFalso(conn), ClienteAuthFalso(), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+    cliente = ClienteAuthFalso(confirmada=True)
+    await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
     s = conn.sqls()
     lock = next(i for i, x in enumerate(s) if "pg_advisory_xact_lock" in x and "cuenta_staff:" in x)
     assert lock < s.index(_vinculos(conn)[0][0])
@@ -273,27 +283,31 @@ def test_owner_no_disponible_ya_no_existe():
     assert not hasattr(platform_admin.errores, "OwnerNoDisponible")
 
 
-async def test_reenviar_invitacion_con_email_que_ya_tiene_cuenta_la_vincula_sin_invitar():
-    conn = ConexionFalsa(respuestas={"buscar_cuenta_por_email": CUENTA_PREVIA, **_owner(nombre=NOMBRE)})
-    cliente = ClienteAuthFalso()
-    res = await reenviar_invitacion(PoolFalso(conn), cliente, TENANT, actor_id=ACTOR)
-    assert res.estado == "ok" and res.avisar_a == EMAIL and cliente.invitados == []
-    ((sql, args),) = _vinculos(conn)
+async def test_reenviar_a_una_cuenta_confirmada_la_vincula_sin_invitacion_y_pide_avisarle():
+    lectura = ConexionFalsa(respuestas=_owner(nombre=NOMBRE))
+    vinculacion = ConexionFalsa(respuestas={"buscar_cuenta_por_email": CUENTA_PREVIA})
+    cliente = ClienteAuthFalso(confirmada=True)
+    res = await reenviar_invitacion(PoolFalso(lectura, vinculacion), cliente, TENANT, actor_id=ACTOR)
+    assert res.estado == "ok" and res.avisar_a == EMAIL and cliente.enviados == []
+    ((sql, args),) = _vinculos(vinculacion)
     assert "aceptada_at = now()" in sql and args == (OWNER, CUENTA_PREVIA, NOMBRE)
-    assert [a[0] for a in conn.auditorias()] == ["tenant_invite_sent"]
+    assert [a[0] for a in vinculacion.auditorias()] == ["tenant_invite_sent"]
 
 
 async def test_reenviar_a_quien_ya_esta_en_el_equipo_de_este_negocio_es_error_de_dominio():
     class Unica(Exception):
         sqlstate = "23505"
 
-    conn = ConexionFalsa(
-        respuestas={"buscar_cuenta_por_email": CUENTA_PREVIA, **_owner()},
+    lectura = ConexionFalsa(respuestas=_owner())
+    vinculacion = ConexionFalsa(
+        respuestas={"buscar_cuenta_por_email": CUENTA_PREVIA},
         falla_en=("update public.tenant_users set auth_user_id", Unica("duplicate key")),
     )
     with pytest.raises(InvitacionNoPendiente):
-        await reenviar_invitacion(PoolFalso(conn), ClienteAuthFalso(), TENANT, actor_id=ACTOR)
-    assert conn.sqls()[-1] == "ROLLBACK"
+        await reenviar_invitacion(
+            PoolFalso(lectura, vinculacion), ClienteAuthFalso(confirmada=True), TENANT, actor_id=ACTOR
+        )
+    assert vinculacion.sqls()[-1] == "ROLLBACK"
 
 
 async def test_create_tenant_otro_error_de_base_al_vincular_no_se_disfraza():
@@ -464,6 +478,92 @@ async def test_reenviar_invitacion_tenant_inexistente():
     conn1 = ConexionFalsa()
     with pytest.raises(TenantNoEncontrado):
         await reenviar_invitacion(PoolFalso(conn1), ClienteAuthFalso(), TENANT, actor_id=ACTOR)
+
+
+# --- cuenta sin confirmar (la API reutiliza la cuenta y manda la invitación) ------------------------------
+
+
+def _esperar_alta(conn):
+    """Lo que ve y deja un alta cuya invitación salió: igual para una cuenta nueva y para una sin confirmar."""
+    assert [a[0] for a in conn.auditorias()] == ["tenant_create", "tenant_invite_sent"]
+    assert EMAIL not in repr(conn.auditorias())
+
+
+async def test_create_tenant_con_cuenta_sin_confirmar_manda_la_invitacion_y_no_pide_avisar():
+    conn = _conn_creacion(respuestas_extra={"buscar_cuenta_por_email": CUENTA_PREVIA})
+    cliente = ClienteAuthFalso(cuenta=CUENTA_PREVIA)
+
+    res = await create_tenant(PoolFalso(conn), cliente, DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR)
+
+    assert cliente.enviados == [EMAIL] and cliente.nombres == [NOMBRE]
+    assert res.estado == "ok" and res.avisar_a is None
+    ((sql, args),) = _vinculos(conn)
+    assert "aceptada_at = now()" in sql and args == (OWNER, CUENTA_PREVIA, NOMBRE)
+    _esperar_alta(conn)
+
+
+async def test_create_tenant_con_cuenta_sin_confirmar_y_envio_fallido_queda_pendiente_sin_vincular():
+    conn = _conn_creacion(respuestas_extra={"buscar_cuenta_por_email": CUENTA_PREVIA})
+
+    res = await create_tenant(
+        PoolFalso(conn), ClienteAuthFalso(falla=True), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR
+    )
+
+    assert res.estado == "invite_pendiente" and res.avisar_a is None
+    assert _vinculos(conn) == []
+    (guardado,) = _guardados(conn)
+    assert guardado[1] == (OWNER, EMAIL, NOMBRE)
+    assert [a[0] for a in conn.auditorias()] == ["tenant_create", "tenant_invite_failed"]
+    assert conn.sqls()[-1] == "COMMIT"
+
+
+async def test_si_la_api_dice_que_existe_y_no_se_encuentra_la_cuenta_queda_pendiente():
+    conn = _conn_creacion()
+    res = await create_tenant(
+        PoolFalso(conn), ClienteAuthFalso(confirmada=True), DATOS, EMAIL, owner_nombre=NOMBRE, actor_id=ACTOR
+    )
+    assert res.estado == "invite_pendiente" and res.avisar_a is None
+    assert _vinculos(conn) == [] and len(_guardados(conn)) == 1
+
+
+class _ClienteFueraDeTransaccion(ClienteAuthFalso):
+    """Exige que la llamada externa del reenvío ocurra sin ninguna transacción abierta."""
+
+    def __init__(self, pool, **kw):
+        super().__init__(**kw)
+        self.pool = pool
+
+    async def invitar(self, email, nombre=None):
+        assert [c.sqls()[-1] for c in self.pool.usadas] == ["COMMIT"]
+        return await super().invitar(email, nombre)
+
+
+@pytest.mark.parametrize(
+    ("cuenta_en_la_base", "cliente_kw", "estado", "enviados", "avisar"),
+    [
+        (None, {}, "ok", [EMAIL], None),
+        (CUENTA_PREVIA, {"cuenta": CUENTA_PREVIA}, "ok", [EMAIL], None),
+        (CUENTA_PREVIA, {"confirmada": True}, "ok", [], EMAIL),
+        (None, {"falla": True}, "invite_pendiente", [], None),
+        (CUENTA_PREVIA, {"falla": True}, "invite_pendiente", [], None),
+    ],
+    ids=["sin_cuenta", "sin_confirmar", "confirmada", "sin_cuenta_falla", "con_cuenta_falla"],
+)
+async def test_reenvio_segun_el_estado_de_la_cuenta_llama_a_la_api_fuera_de_la_transaccion(
+    cuenta_en_la_base, cliente_kw, estado, enviados, avisar
+):
+    lectura = ConexionFalsa(respuestas=_owner(nombre=NOMBRE))
+    escritura = ConexionFalsa(respuestas={"buscar_cuenta_por_email": cuenta_en_la_base})
+    pool = PoolFalso(lectura, escritura)
+    cliente = _ClienteFueraDeTransaccion(pool, **cliente_kw)
+
+    res = await reenviar_invitacion(pool, cliente, TENANT, actor_id=ACTOR)
+
+    assert (res.estado, cliente.enviados, res.avisar_a) == (estado, enviados, avisar)
+    accion = "tenant_invite_sent" if estado == "ok" else "tenant_invite_failed"
+    assert [a[0] for a in escritura.auditorias()] == [accion]
+    assert EMAIL not in repr(escritura.auditorias())
+    assert len(_vinculos(escritura)) == (1 if estado == "ok" else 0)
 
 
 # --- ciclo de vida ---------------------------------------------------------------------------------------

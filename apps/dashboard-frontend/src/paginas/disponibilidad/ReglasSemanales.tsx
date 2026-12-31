@@ -1,161 +1,307 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { borrarRegla, crearRegla, listarReglas, modificarRegla, type ReglaDisponibilidad } from "../../api/catalogo";
+import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
+import { erroresDeApi } from "../../compartido/errores";
+import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { esIncierto, NO_SE_GUARDO, sinMotivo } from "./errores";
+import { Cargado } from "./estados";
 import {
-  borrarRegla,
-  crearRegla,
-  listarReglas,
-  modificarRegla,
-  type DatosRegla,
-  type ReglaDisponibilidad,
-} from "../../api/catalogo";
-import { BotonBorrar } from "../../compartido/BotonBorrar";
-import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
-import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
-import { horaCorta } from "../../compartido/formato";
-import { useCarga } from "../../compartido/useCarga";
-import { Boton } from "../../compartido/ui/Boton";
-import { Campo } from "../../compartido/ui/Campo";
-import { EstadoVacio } from "../../compartido/ui/Estados";
-import { Select } from "../../compartido/ui/Select";
-
-/** Índice = `day_of_week` del backend (0 = domingo). */
-const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"] as const;
-const ORDEN_SEMANA = [1, 2, 3, 4, 5, 6, 0];
+  aFranja,
+  adoptar,
+  conDiaEncendido,
+  DIAS,
+  DIAS_CORTOS,
+  franjasDelDia,
+  HORARIO_INICIAL,
+  hayPendientes,
+  ORDEN_SEMANA,
+  pendientes,
+  rebasar,
+  rotuloDe,
+  textoDelCruce,
+  type Cruce,
+  type Franja,
+} from "./franjas";
+import { HojaFranja } from "./HojaFranja";
 
 const REGLAS_ERROR = [
   [/fin|inicio/i, "end_time"],
   [/d[ií]a/i, "day_of_week"],
 ] as const;
 
-interface PropsFormulario {
-  profesionalId: string;
-  inicial: ReglaDisponibilidad | null;
-  alGuardar: () => void;
-  alCancelar: () => void;
+interface Abierta {
+  franja: Franja;
+  nueva: boolean;
+  errores: Record<string, string>;
 }
 
-function FormularioRegla({ profesionalId, inicial, alGuardar, alCancelar }: PropsFormulario) {
-  const [dia, setDia] = useState(String(inicial?.day_of_week ?? 1));
-  const [desde, setDesde] = useState(inicial ? horaCorta(inicial.start_time) : "09:00");
-  const [hasta, setHasta] = useState(inicial ? horaCorta(inicial.end_time) : "18:00");
-  const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
-  const [enviando, setEnviando] = useState(false);
+type Resultado = { tipo: "status" | "alert"; texto: string; cruces?: Cruce[] } | null;
 
-  async function enviar(e: FormEvent) {
-    e.preventDefault();
-    const campos: Record<string, string> = {};
-    if (desde === "") campos["start_time"] = "Ingresá la hora de inicio";
-    if (hasta === "") campos["end_time"] = "Ingresá la hora de fin";
-    if (desde !== "" && hasta !== "" && hasta <= desde) campos["end_time"] = "La hora de fin debe ser posterior a la de inicio";
-    if (Object.keys(campos).length > 0) {
-      setErrores({ campos, general: null });
+interface Props {
+  profesionalId: string;
+  puedeEditar: boolean;
+  /** Mientras se guarda no se puede cambiar de profesional ni de pestaña. */
+  alOcupar: (ocupado: boolean) => void;
+}
+
+function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { reglas: ReglaDisponibilidad[] }) {
+  const [base, setBase] = useState(() => reglas.map(aFranja));
+  const [borrador, setBorrador] = useState(base);
+  const [abierta, setAbierta] = useState<Abierta | null>(null);
+  const [hojaConCambios, setHojaConCambios] = useState(false);
+  const [resultado, setResultado] = useState<Resultado>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [contenido, enfocar] = useFocoEnError<HTMLDivElement>();
+  const nuevas = useRef(0);
+  // Un guardado falló y no se pudo volver a leer: antes de repetir pedidos hay que saber qué quedó.
+  const sinLeer = useRef(false);
+  const nuevaClave = () => `nueva-${++nuevas.current}`;
+  const cambiosDeLaHoja = useCallback((hay: boolean) => setHojaConCambios(hay), []);
+
+  useEffect(() => () => alOcupar(false), [alOcupar]);
+
+  const hayCambios = puedeEditar && hayPendientes(pendientes(borrador, base));
+
+  function cambiar(nuevo: Franja[]) {
+    setResultado(null);
+    setBorrador(nuevo);
+  }
+
+  function abrir(franja: Franja, nueva: boolean) {
+    setResultado(null);
+    setAbierta({ franja, nueva, errores: {} });
+  }
+
+  function listo(franja: Franja) {
+    const esta = borrador.some((f) => f.clave === franja.clave);
+    cambiar(adoptar(esta ? borrador.map((f) => (f.clave === franja.clave ? franja : f)) : [...borrador, franja], base));
+    setAbierta(null);
+    enfocar(`[data-franja="${franja.clave}"]`);
+  }
+
+  function quitar(franja: Franja) {
+    cambiar(borrador.filter((f) => f.clave !== franja.clave));
+    setAbierta(null);
+    enfocar(`[data-otro="${franja.dia}"]`);
+  }
+
+  const leer = async () => (await listarReglas(profesionalId)).map(aFranja);
+
+  async function guardar() {
+    let guardado = base;
+    let escrito = borrador;
+    if (sinLeer.current) {
+      ocupar(true);
+      let ahora: Franja[];
+      try {
+        ahora = await leer();
+      } catch {
+        ocupar(false);
+        setResultado({ tipo: "alert", texto: NO_SE_GUARDO });
+        enfocar();
+        return;
+      }
+      sinLeer.current = false;
+      const junto = rebasar(borrador, base, ahora);
+      guardado = ahora;
+      escrito = junto.borrador;
+      setBase(guardado);
+      setBorrador(escrito);
+      if (junto.cruces.length > 0) {
+        ocupar(false);
+        setResultado({ tipo: "alert", texto: NO_SE_GUARDO, cruces: junto.cruces });
+        enfocar();
+        return;
+      }
+    }
+    const porHacer = pendientes(escrito, guardado);
+    if (!hayPendientes(porHacer)) {
+      ocupar(false);
+      // Si venía de un guardado fallido y ya no queda nada por mandar, es que había entrado.
+      setResultado({ tipo: "status", texto: hayPendientes(pendientes(borrador, base)) ? "Guardado" : "No hay cambios para guardar" });
+      enfocar();
       return;
     }
-    const datos: DatosRegla = {
-      professional_id: profesionalId,
-      day_of_week: Number(dia),
-      start_time: desde,
-      end_time: hasta,
-    };
-    setErrores(SIN_ERRORES);
-    setEnviando(true);
+    setResultado(null);
+    ocupar(true);
+    let actual: Franja | null = null;
+    const cuerpo = (f: Franja) => ({ day_of_week: f.dia, start_time: f.desde, end_time: f.hasta });
     try {
-      if (inicial) await modificarRegla(inicial.id, { day_of_week: datos.day_of_week, start_time: desde, end_time: hasta });
-      else await crearRegla(datos);
-      alGuardar();
+      // Las bajas van al final: si algo falla a mitad de camino, el profesional no se queda sin horarios.
+      for (const f of porHacer.altas) {
+        actual = f;
+        const creada = await crearRegla({ professional_id: profesionalId, ...cuerpo(f) });
+        guardado = [...guardado, { ...f, clave: creada.id, id: creada.id }];
+        escrito = escrito.map((x) => (x.clave === f.clave ? { ...x, id: creada.id } : x));
+      }
+      for (const f of porHacer.cambios) {
+        actual = f;
+        await modificarRegla(f.id!, cuerpo(f));
+        guardado = guardado.map((x) => (x.id === f.id ? { ...f, clave: x.clave } : x));
+      }
+      actual = null;
+      for (const f of porHacer.bajas) {
+        await borrarRegla(f.id!);
+        guardado = guardado.filter((x) => x.id !== f.id);
+      }
+      setBase(guardado);
+      setBorrador(escrito);
+      setResultado({ tipo: "status", texto: "Guardado" });
+      enfocar();
     } catch (err) {
-      setErrores(erroresDeApi(err, { reglas: REGLAS_ERROR }));
-      setEnviando(false);
+      await contarFalla(err, actual, escrito, guardado);
+    } finally {
+      ocupar(false);
     }
   }
 
+  function ocupar(si: boolean) {
+    setEnviando(si);
+    alOcupar(si);
+  }
+
+  async function contarFalla(err: unknown, franja: Franja | null, escrito: Franja[], guardado: Franja[]) {
+    // Se vuelve a leer lo guardado: así reintentar no repite lo que ya entró.
+    let ahora: Franja[] | null = null;
+    try {
+      ahora = await leer();
+    } catch {
+      // Sin lectura, queda lo que respondió cada pedido; se vuelve a leer antes de reintentar.
+      sinLeer.current = true;
+    }
+    const nuevaBase = ahora ?? guardado;
+    const { borrador: nuevoBorrador, cruces } =
+      ahora === null ? { borrador: escrito, cruces: [] } : rebasar(escrito, guardado, ahora);
+    setBase(nuevaBase);
+    setBorrador(nuevoBorrador);
+    if (ahora !== null && cruces.length === 0 && !hayPendientes(pendientes(nuevoBorrador, nuevaBase))) {
+      setResultado({ tipo: "status", texto: "Guardado" });
+      enfocar();
+      return;
+    }
+    const propios = erroresDeApi(err, { reglas: REGLAS_ERROR });
+    const marcada = nuevoBorrador.find((f) => f.clave === franja?.clave);
+    if (!sinMotivo(err) && marcada !== undefined && Object.keys(propios.campos).length > 0) {
+      setAbierta({ franja: marcada, nueva: false, errores: propios.campos });
+      if (cruces.length > 0) setResultado({ tipo: "alert", texto: NO_SE_GUARDO, cruces });
+      return;
+    }
+    const sinDato = sinMotivo(err) && !(ahora === null && esIncierto(err));
+    const texto = sinDato ? NO_SE_GUARDO : (propios.general ?? Object.values(propios.campos)[0] ?? NO_SE_GUARDO);
+    setResultado({ tipo: "alert", texto, cruces });
+    enfocar();
+  }
+
   return (
-    <form className="gestion-tarjeta gestion-formulario ui-tarjeta" aria-label={inicial ? "Editar horario semanal" : "Nuevo horario semanal"} onSubmit={(e) => void enviar(e)} noValidate>
-      <Select etiqueta="Día" error={errores.campos["day_of_week"]} value={dia} onChange={(e) => setDia(e.target.value)}>
-        {ORDEN_SEMANA.map((d) => (
-          <option key={d} value={d}>
-            {DIAS[d]}
-          </option>
-        ))}
-      </Select>
-      <Campo etiqueta="Desde" error={errores.campos["start_time"]} type="time" value={desde} onChange={(e) => setDesde(e.target.value)} />
-      <Campo etiqueta="Hasta" error={errores.campos["end_time"]} type="time" value={hasta} onChange={(e) => setHasta(e.target.value)} />
-      {errores.general && <p role="alert">{errores.general}</p>}
-      <div className="gestion-botones">
-        <Boton type="submit" disabled={enviando}>
-          Guardar horario
-        </Boton>
-        <Boton variante="secundario" onClick={alCancelar}>
-          Cancelar
-        </Boton>
-      </div>
-    </form>
+    <div ref={contenido} role="region" aria-label="Horarios semanales">
+      <AvisoDeCambios hayCambios={hayCambios || hojaConCambios} />
+      {base.length === 0 && <p>Este profesional no tiene horarios cargados: no se le ofrecen turnos.</p>}
+      <ul className="disp-semana">
+        {ORDEN_SEMANA.map((dia) => {
+          const franjas = franjasDelDia(borrador, dia);
+          const atiende = franjas.length > 0;
+          const rotulo = (
+            <>
+              {/* Sin permiso no hay interruptor con nombre: el día va escrito entero para quien no ve. */}
+              {!puedeEditar && <span className="ui-solo-lectores">{DIAS[dia]}</span>}
+              <b aria-hidden="true">{DIAS_CORTOS[dia]}</b>
+              <small>{atiende ? "Sí" : "No"}</small>
+            </>
+          );
+          return (
+            <li key={dia} aria-label={DIAS[dia]}>
+              {puedeEditar ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={atiende}
+                  aria-label={`Atiende el ${DIAS[dia].toLowerCase()}`}
+                  className="disp-dia"
+                  disabled={enviando}
+                  onClick={() =>
+                    cambiar(atiende ? borrador.filter((f) => f.dia !== dia) : conDiaEncendido(borrador, base, dia, nuevaClave()))
+                  }
+                >
+                  {rotulo}
+                </button>
+              ) : (
+                <span className="disp-dia">{rotulo}</span>
+              )}
+              <div className="disp-franjas">
+                {!atiende && <span className="disp-sin-atencion">No atiende</span>}
+                {franjas.map((f) =>
+                  puedeEditar ? (
+                    <button
+                      key={f.clave}
+                      type="button"
+                      className="disp-franja"
+                      data-franja={f.clave}
+                      aria-label={`${rotuloDe(f)}, ${DIAS[dia].toLowerCase()}`}
+                      disabled={enviando}
+                      onClick={() => abrir(f, false)}
+                    >
+                      {rotuloDe(f)}
+                    </button>
+                  ) : (
+                    <span key={f.clave} className="disp-franja">
+                      {rotuloDe(f)}
+                    </span>
+                  ),
+                )}
+                {puedeEditar && (
+                  <button
+                    type="button"
+                    className="disp-otro"
+                    data-otro={dia}
+                    aria-label={`+ Otro horario, ${DIAS[dia].toLowerCase()}`}
+                    disabled={enviando}
+                    onClick={() => abrir({ clave: nuevaClave(), id: null, dia, ...HORARIO_INICIAL }, true)}
+                  >
+                    + Otro horario
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {resultado && (
+        <div data-resultado tabIndex={-1} role={resultado.tipo} className={resultado.tipo === "alert" ? "disp-error" : undefined}>
+          <p>{resultado.texto}</p>
+          {resultado.cruces?.map((c, i) => <p key={i}>{textoDelCruce(c)}</p>)}
+        </div>
+      )}
+      {puedeEditar && (
+        <button type="button" className="ajustes-guardar" disabled={enviando} onClick={() => void guardar()}>
+          {enviando ? "Guardando…" : "Guardar horarios"}
+        </button>
+      )}
+      {abierta && (
+        <HojaFranja
+          key={abierta.franja.clave}
+          franja={abierta.franja}
+          nueva={abierta.nueva}
+          erroresDelServidor={abierta.errores}
+          alListo={listo}
+          alQuitar={() => quitar(abierta.franja)}
+          alCerrar={() => setAbierta(null)}
+          alCambiar={cambiosDeLaHoja}
+        />
+      )}
+    </div>
   );
 }
 
-/** Reglas semanales de un profesional: en qué franjas de cada día atiende (hora local del negocio). */
-export function ReglasSemanales({ profesionalId, puedeEditar }: { profesionalId: string; puedeEditar: boolean }) {
+/**
+ * Horario semanal de un profesional: en qué franjas de cada día atiende (hora local del negocio). Se edita sobre la
+ * pantalla y "Guardar horarios" manda un pedido por cada franja agregada, cambiada o quitada.
+ */
+export function ReglasSemanales(props: Props) {
+  const { profesionalId } = props;
   const cargar = useCallback(() => listarReglas(profesionalId), [profesionalId]);
-  const { carga, recargar } = useCarga(cargar);
-  const [editando, setEditando] = useState<ReglaDisponibilidad | "nueva" | null>(null);
-
-  function guardada() {
-    setEditando(null);
-    recargar();
-  }
-
   return (
-    <div className="ui-tarjeta gestion-tarjeta" role="region" aria-label="Horarios semanales">
-      <h2>Horarios semanales</h2>
-      <EstadoDeCarga carga={carga} reintentar={recargar}>
-        {(reglas) => (
-          <>
-            {reglas.length === 0 ? (
-              <EstadoVacio titulo="Este profesional no tiene horarios cargados: no se le ofrecen turnos." />
-            ) : (
-              <ul className="gestion-lista">
-                {ORDEN_SEMANA.flatMap((d) =>
-                  reglas
-                    .filter((r) => r.day_of_week === d)
-                    .sort((x, y) => x.start_time.localeCompare(y.start_time))
-                    .map((r) => (
-                      <li key={r.id}>
-                        <span className="gestion-lista-texto">
-                          {DIAS[d]}: {horaCorta(r.start_time)} a {horaCorta(r.end_time)}
-                        </span>
-                        {puedeEditar && (
-                          <span className="gestion-acciones">
-                            <Boton variante="secundario" onClick={() => setEditando(r)}>
-                              Editar horario del {DIAS[d]} {horaCorta(r.start_time)}
-                            </Boton>
-                            <BotonBorrar
-                              nombre={`horario del ${DIAS[d]} ${horaCorta(r.start_time)}`}
-                              borrar={() => borrarRegla(r.id)}
-                              alBorrar={recargar}
-                            />
-                          </span>
-                        )}
-                      </li>
-                    )),
-                )}
-              </ul>
-            )}
-            {puedeEditar && editando === null && (
-              <Boton className="gestion-principal" onClick={() => setEditando("nueva")}>
-                Agregar horario
-              </Boton>
-            )}
-            {puedeEditar && editando !== null && (
-              <FormularioRegla
-                key={editando === "nueva" ? "nueva" : editando.id}
-                profesionalId={profesionalId}
-                inicial={editando === "nueva" ? null : editando}
-                alGuardar={guardada}
-                alCancelar={() => setEditando(null)}
-              />
-            )}
-          </>
-        )}
-      </EstadoDeCarga>
-    </div>
+    <Cargado cargar={cargar} que="los horarios">
+      {(reglas) => <Semana {...props} reglas={reglas} />}
+    </Cargado>
   );
 }

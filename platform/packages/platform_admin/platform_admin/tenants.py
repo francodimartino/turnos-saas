@@ -10,6 +10,10 @@ El slug del alta no puede ser un nombre reservado (`slugs_reservados`): `DatosTe
 la base. Tampoco el slug anterior, aún vigente, de otro negocio: ese choque lo detecta un trigger de la base
 (`unique_violation`) y sale como `SlugEnUso`, igual que un slug duplicado.
 
+Invitación del owner (alta y reenvío): siempre se le pide a la Auth Admin API, y su respuesta decide. Sin cuenta, o
+con una que nunca confirmó su email, manda la invitación de Supabase. Con la cuenta ya confirmada no manda nada y lo
+dice: se la vincula igual y quien llama le avisa que se le sumó un negocio.
+
 `create_tenant` no pasa por el chequeo de escalación de privilegios de platform_auth (§2.9): es otro code path.
 """
 
@@ -28,6 +32,7 @@ from platform_admin.auth_admin import ClienteAuthAdmin
 from platform_admin.cambio_slug import validar_slug
 from platform_admin.errores import (
     DatosTenantInvalidos,
+    ErrorInvitacion,
     InvitacionNoPendiente,
     PurgaEnCurso,
     SlugEnUso,
@@ -60,7 +65,7 @@ class ResultadoAlta:
     tenant_id: uuid.UUID
     owner_id: uuid.UUID
     estado: str  # INVITE_OK | INVITE_PENDIENTE
-    # Email al que avisarle que se le sumó un negocio (su cuenta ya existía y no se le mandó invitación), o None.
+    # Email al que avisarle que se le sumó un negocio (su cuenta ya estaba confirmada y no hay invitación), o None.
     avisar_a: str | None = field(default=None, repr=False)
 
 
@@ -191,29 +196,40 @@ async def _vincular_owner(
     await registrar(conn, "tenant_invite_sent", "tenant_users", owner_id, tenant_id=tenant_id)
 
 
-async def _invitar_y_registrar(
-    pool: Any,
-    cliente: ClienteAuthAdmin,
+async def _invitar(cliente: ClienteAuthAdmin, owner_email: str, owner_nombre: str | None) -> uuid.UUID | Exception:
+    """La llamada a la Auth Admin API: el id de la cuenta invitada, o el fallo (red, 4xx/5xx o cuenta ya confirmada).
+
+    El nombre viaja como user metadata. No toca la base ni lanza: el resultado lo registra `_registrar_invitacion`.
+    """
+    try:
+        return await cliente.invitar(owner_email, owner_nombre)
+    except Exception as exc:  # ningún fallo del cliente revierte lo ya hecho
+        return exc
+
+
+async def _registrar_invitacion(
+    conn: Any,
     tenant_id: uuid.UUID,
     owner_id: uuid.UUID,
     owner_email: str,
     owner_nombre: str | None,
-    actor_id: Any,
-) -> str:
-    """Reenvío de la invitación del owner. Un fallo del invite no revierte nada: queda pendiente.
+    respuesta: uuid.UUID | Exception,
+) -> tuple[str, str | None]:
+    """Deja en la base lo que respondió la API. Devuelve el estado y el email al que hay que avisarle, o None.
 
-    El nombre viaja a la Auth Admin API (user metadata). Si el invite falla se guarda en
-    `pending_invite_name` junto al email (lo anula un trigger al vincular la cuenta); nunca va al audit.
+    Con la invitación enviada, o con la cuenta ya confirmada, se vincula la cuenta al owner. Cualquier otro fallo deja
+    la invitación pendiente, sin vincular, para que se la pueda reenviar.
     """
-    try:
-        auth_user_id = await cliente.invitar(owner_email, owner_nombre)
-    except Exception as exc:  # cualquier fallo del cliente (red, 4xx/5xx) deja la invitación pendiente
-        async with admin_tx(pool, actor_id) as conn:
-            await _guardar_invite_fallido(conn, tenant_id, owner_id, owner_email, owner_nombre, exc)
-        return INVITE_PENDIENTE
-    async with admin_tx(pool, actor_id) as conn:
-        await _vincular_owner(conn, tenant_id, owner_id, auth_user_id, owner_nombre)
-    return INVITE_OK
+    if not isinstance(respuesta, Exception):
+        await _vincular_owner(conn, tenant_id, owner_id, respuesta, owner_nombre)
+        return INVITE_OK, None
+    if isinstance(respuesta, ErrorInvitacion) and respuesta.cuenta_existente:
+        cuenta = await _buscar_cuenta(conn, owner_email)
+        if cuenta is not None:
+            await _vincular_owner(conn, tenant_id, owner_id, cuenta, owner_nombre)
+            return INVITE_OK, owner_email
+    await _guardar_invite_fallido(conn, tenant_id, owner_id, owner_email, owner_nombre, respuesta)
+    return INVITE_PENDIENTE, None
 
 
 async def _invitar_en_alta(
@@ -223,18 +239,10 @@ async def _invitar_en_alta(
     owner_id: uuid.UUID,
     owner_email: str,
     owner_nombre: str,
-) -> str:
-    """Paso 2 del alta de una cuenta nueva, en la misma transacción que el paso 1.
-
-    Un fallo del invite no revierte nada: queda pendiente.
-    """
-    try:
-        auth_user_id = await cliente.invitar(owner_email, owner_nombre)
-    except Exception as exc:  # cualquier fallo del cliente (red, 4xx/5xx) deja la invitación pendiente
-        await _guardar_invite_fallido(conn, tenant_id, owner_id, owner_email, owner_nombre, exc)
-        return INVITE_PENDIENTE
-    await _vincular_owner(conn, tenant_id, owner_id, auth_user_id, owner_nombre)
-    return INVITE_OK
+) -> tuple[str, str | None]:
+    """Paso 2 del alta, en la misma transacción que el paso 1. Un fallo del invite no revierte nada."""
+    respuesta = await _invitar(cliente, owner_email, owner_nombre)
+    return await _registrar_invitacion(conn, tenant_id, owner_id, owner_email, owner_nombre, respuesta)
 
 
 async def create_tenant(
@@ -249,16 +257,17 @@ async def create_tenant(
     """Alta de un tenant en dos pasos dentro de UNA transacción (§2.2).
 
     1) Se crea el tenant y su primer `tenant_user` (`is_owner=true`, sin cuenta todavía).
-    2) Si `owner_email` ya tiene cuenta, se la vincula sin invitarla y el resultado trae `avisar_a`: quien llama le
-       manda el email de que se le sumó un negocio. Si no, se la invita por la Auth Admin API y se la vincula.
-    En los dos casos el owner queda con `aceptada_at` (sin él no puede entrar) y `owner_nombre` como su nombre en este
+    2) Se invita a `owner_email` por la Auth Admin API y se vincula la cuenta. Un email sin cuenta, o con una que
+       nunca confirmó, recibe la invitación de Supabase. Con la cuenta ya confirmada la API no manda nada: se la vincula
+       igual y el resultado trae `avisar_a`, para que quien llama le mande el email de que se le sumó un negocio.
+    En todos los casos el owner queda con `aceptada_at` (sin él no puede entrar) y `owner_nombre` como su nombre en este
     negocio. Lo que la cuenta tenga en otros negocios, incluida una invitación pendiente, no cambia nada acá.
     Un slug reservado es `DatosTenantInvalidos`; uno ya usado, o anterior y aún vigente de otro negocio, es
     `SlugEnUso` (409); en ambos casos no se invita a nadie.
-    Si el invite falla (red, 4xx/5xx), el tenant y el owner quedan creados y el estado devuelto es `invite_pendiente`
-    (se reintenta con `reenviar_invitacion`). Si el invite falla, el email y el nombre se guardan en
-    `tenant_users.pending_invite_email` / `pending_invite_name` (los anula la base al vincular la cuenta); nunca
-    van al audit ni a logs (PII).
+    Si el invite falla (red, 4xx/5xx), el tenant y el owner quedan creados, sin cuenta vinculada, y el estado devuelto
+    es `invite_pendiente` (se reintenta con `reenviar_invitacion`). Vale aunque la cuenta ya esté confirmada: sin
+    respuesta de la API no se sabe. El email y el nombre se guardan en `tenant_users.pending_invite_email` /
+    `pending_invite_name` (los anula la base al vincular la cuenta); nunca van al audit ni a logs (PII).
 
     `owner_nombre` (obligatorio) es el nombre completo del owner: viaja a la Auth Admin API como user metadata
     `full_name` y se lee después con `public.get_tenant_staff_identity` (que devuelve el pendiente mientras la cuenta
@@ -283,15 +292,8 @@ async def create_tenant(
             tenant_id,
         )
         await registrar(conn, "tenant_create", "tenants", tenant_id, {"slug": slug}, tenant_id=tenant_id)
-        cuenta = await _buscar_cuenta(conn, owner_email)
-        if cuenta is None:
-            estado = await _invitar_en_alta(conn, cliente_auth, tenant_id, owner_id, owner_email, owner_nombre)
-        else:
-            await _vincular_owner(conn, tenant_id, owner_id, cuenta, owner_nombre)
-            estado = INVITE_OK
-    return ResultadoAlta(
-        tenant_id=tenant_id, owner_id=owner_id, estado=estado, avisar_a=None if cuenta is None else owner_email
-    )
+        estado, avisar_a = await _invitar_en_alta(conn, cliente_auth, tenant_id, owner_id, owner_email, owner_nombre)
+    return ResultadoAlta(tenant_id=tenant_id, owner_id=owner_id, estado=estado, avisar_a=avisar_a)
 
 
 async def reenviar_invitacion(
@@ -305,7 +307,8 @@ async def reenviar_invitacion(
 ) -> ResultadoInvitacion:
     """Reintenta la invitación del owner de un tenant cuyo invite falló.
 
-    Si el email ya tiene cuenta, se la vincula sin invitarla y el resultado trae `avisar_a`, como en el alta.
+    Trata la cuenta igual que el alta: sin confirmar (o sin cuenta) sale la invitación de Supabase; ya confirmada,
+    se la vincula y el resultado trae `avisar_a`. La API se llama fuera de toda transacción.
 
     Usa el email guardado en `pending_invite_email`; si se pasa `owner_email` explícito (para corregirlo),
     reemplaza al guardado. Sin email guardado ni explícito, o con el owner ya vinculado, es `InvitacionNoPendiente`.
@@ -330,13 +333,10 @@ async def reenviar_invitacion(
         if not email:
             raise InvitacionNoPendiente("No hay un email de invitación guardado: pasá el email del owner")
         nombre = owner_nombre or owner["pending_invite_name"]
-        cuenta = await _buscar_cuenta(conn, email)
-        if cuenta is not None:
-            await _vincular_owner(conn, tenant_id, owner["id"], cuenta, nombre)
-    if cuenta is not None:
-        return ResultadoInvitacion(tenant_id=tenant_id, estado=INVITE_OK, avisar_a=email)
-    estado = await _invitar_y_registrar(pool, cliente_auth, tenant_id, owner["id"], email, nombre, actor_id)
-    return ResultadoInvitacion(tenant_id=tenant_id, estado=estado)
+    respuesta = await _invitar(cliente_auth, email, nombre)
+    async with admin_tx(pool, actor_id) as conn:
+        estado, avisar_a = await _registrar_invitacion(conn, tenant_id, owner["id"], email, nombre, respuesta)
+    return ResultadoInvitacion(tenant_id=tenant_id, estado=estado, avisar_a=avisar_a)
 
 
 async def _cambiar_estado(pool: Any, tenant_id: Any, accion: str, actor_id: Any) -> None:

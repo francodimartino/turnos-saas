@@ -245,6 +245,7 @@ class TurnoPropio:
     inicio_propuesto: datetime | None  # el horario pedido que espera al negocio; nulo si no hay o ya venció
     fin_propuesto: datetime | None
     cambio_vence_en: datetime | None
+    codigo: str
 
 
 @dataclass(frozen=True)
@@ -786,6 +787,7 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora
             _local(f["inicio_propuesto"]),
             _local(f["fin_propuesto"]),
             _local(f["cambio_vence_en"]),
+            f["codigo"],
         )
         for f in filas
     ]

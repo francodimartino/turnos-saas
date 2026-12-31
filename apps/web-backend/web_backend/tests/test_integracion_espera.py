@@ -12,7 +12,6 @@ asyncpg = pytest.importorskip("asyncpg")
 
 from turnos_dominio.lista_espera import generar_clave_de_enlace, huella_de_clave_de_enlace  # noqa: E402
 
-from web_backend.aviso_hueco import MAX_FALLOS_ENLACE_IP_HORA  # noqa: E402
 from web_backend.politica import VERSION_POLITICA  # noqa: E402
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
 from web_backend.tests.soporte import http  # noqa: E402
@@ -29,6 +28,7 @@ from web_backend.tests.test_integracion_reservas import (  # noqa: E402
     _proximo_lunes,
     _sesion,
 )
+from web_backend.tope_enlaces import MAX_FALLOS_ENLACE_IP_HORA  # noqa: E402
 
 servicio = _res.servicio
 CLAVE_CANAL = "channel_user_hmac_key"

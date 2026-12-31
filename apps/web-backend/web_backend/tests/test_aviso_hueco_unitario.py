@@ -5,7 +5,6 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from web_backend.aviso_hueco import MAX_FALLOS_ENLACE_IP_HORA
 from web_backend.tests.soporte import (
     PROFESIONAL_1,
     PROFESIONAL_2,
@@ -23,6 +22,7 @@ from web_backend.tests.test_reservas_unitario import (
     _escenario,
     _ficha,
 )
+from web_backend.tope_enlaces import MAX_FALLOS_ENLACE_IP_HORA
 
 LUNES = date(2026, 11, 9)
 INICIO = datetime.fromisoformat("2026-11-09T10:00:00-03:00")

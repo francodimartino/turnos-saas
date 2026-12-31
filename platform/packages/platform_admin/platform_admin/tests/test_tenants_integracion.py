@@ -49,17 +49,30 @@ class PoolDeUnaConexion:
 
 
 class AuthFalso:
-    """Auth Admin API falsa: 'crea' el usuario en auth.users (como lo haría el invite real) o falla."""
+    """Auth Admin API falsa: 'crea' el usuario en auth.users (como lo haría el invite real) o falla.
+
+    Con un email que ya tiene cuenta hace lo mismo que la real: si no confirmó la reutiliza y manda la invitación
+    (`reenviadas`); si ya confirmó no manda nada y lo dice.
+    """
 
     def __init__(self, db_superuser, falla=False):
         self._db = db_superuser
         self.falla = falla
         self.creados: list[uuid.UUID] = []
+        self.reenviadas: list[uuid.UUID] = []
         self.emails: dict[uuid.UUID, str] = {}
 
     async def invitar(self, email, nombre=None):
         if self.falla:
             raise ErrorInvitacion("red caída")
+        previa = await self._db.fetchrow(
+            "select id, email_confirmed_at from auth.users where lower(email) = lower($1)", email
+        )
+        if previa is not None:
+            if previa["email_confirmed_at"] is not None:
+                raise ErrorInvitacion("El email ya tiene una cuenta", cuenta_existente=True)
+            self.reenviadas.append(previa["id"])
+            return previa["id"]
         user_id = uuid.uuid4()
         # email único por invitación: auth.users tiene índice único y los tests repiten el mismo email
         unico = f"{user_id.hex[:8]}.{email}"
@@ -227,6 +240,10 @@ async def _owner_de(db, owner_id):
     )
 
 
+async def _confirmar(db, cuenta):
+    await db.execute("update auth.users set email_confirmed_at = now() where id = $1", cuenta)
+
+
 async def test_create_tenant_con_cuenta_nueva_escribe_aceptada_at(entorno, db_superuser):
     res = await _crear(entorno)
     assert (await _owner_de(db_superuser, res.owner_id))["aceptada_at"] is not None
@@ -237,6 +254,7 @@ async def test_owner_con_cuenta_existente_queda_como_owner_de_los_dos_negocios(e
     previo = await _crear(entorno)
     cuenta = auth.creados[-1]
     email = auth.emails[cuenta]
+    await _confirmar(db_superuser, cuenta)
     otro = AuthFalso(db_superuser)
 
     res = await create_tenant(pool, otro, _datos(), email.upper(), owner_nombre="Lu G.", actor_id=ACTOR)
@@ -260,6 +278,7 @@ async def test_el_reenvio_vincula_una_cuenta_que_ya_existe(entorno, db_superuser
     pool, _, auth = entorno
     await _crear(entorno)
     cuenta = auth.creados[-1]
+    await _confirmar(db_superuser, cuenta)
     res = await _crear(entorno, AuthFalso(db_superuser, falla=True))
 
     out = await reenviar_invitacion(pool, auth, res.tenant_id, auth.emails[cuenta], actor_id=ACTOR)
@@ -268,6 +287,108 @@ async def test_el_reenvio_vincula_una_cuenta_que_ya_existe(entorno, db_superuser
     owner = await _owner_de(db_superuser, res.owner_id)
     assert owner["auth_user_id"] == cuenta and owner["aceptada_at"] is not None
     assert owner["display_name"] == NOMBRE and owner["pending_invite_email"] is None
+
+
+_PERTENENCIAS = "select tenant_id, aceptada_at is not null as aceptada from public.tenant_users where auth_user_id = $1"
+
+
+async def _acciones(db, tenant_id):
+    return [a["action"] for a in await _auditoria(db, tenant_id)]
+
+
+async def test_alta_con_una_cuenta_sin_confirmar_la_invita_y_queda_owner_de_los_dos_negocios(entorno, db_superuser):
+    pool, tenants, auth = entorno
+    previo = await _crear(entorno)
+    cuenta = auth.creados[-1]
+    email = auth.emails[cuenta]
+    otro = AuthFalso(db_superuser)
+
+    res = await create_tenant(pool, otro, _datos(), email.upper(), owner_nombre="Lu G.", actor_id=ACTOR)
+    tenants.append(res.tenant_id)
+
+    # recibe la invitación (la misma cuenta), no el aviso, y el rastro es el de una cuenta nueva
+    assert (res.estado, res.avisar_a) == ("ok", None)
+    assert otro.reenviadas == [cuenta] and otro.creados == []
+    assert (await _owner_de(db_superuser, res.owner_id))["auth_user_id"] == cuenta
+    assert await _acciones(db_superuser, res.tenant_id) == ["tenant_create", "tenant_invite_sent"]
+
+    # aceptar la invitación confirma el email (corre el disparador): entra a los dos negocios, ya aceptados
+    await _confirmar(db_superuser, cuenta)
+    filas = await db_superuser.fetch(_PERTENENCIAS, cuenta)
+    assert {(f["tenant_id"], f["aceptada"]) for f in filas} == {(previo.tenant_id, True), (res.tenant_id, True)}
+
+
+@pytest.mark.parametrize("estado_cuenta", ["sin_cuenta", "sin_confirmar", "confirmada"])
+async def test_reenvio_segun_el_estado_de_la_cuenta(entorno, db_superuser, estado_cuenta):
+    pool, _, auth = entorno
+    email, cuenta = _email(), None
+    if estado_cuenta != "sin_cuenta":
+        await _crear(entorno)
+        cuenta = auth.creados[-1]
+        email = auth.emails[cuenta]
+        if estado_cuenta == "confirmada":
+            await _confirmar(db_superuser, cuenta)
+    res = await _crear(entorno, AuthFalso(db_superuser, falla=True), email)
+    creados_antes = len(auth.creados)
+
+    out = await reenviar_invitacion(pool, auth, res.tenant_id, actor_id=ACTOR)
+
+    assert out.estado == "ok"
+    assert out.avisar_a == (email if estado_cuenta == "confirmada" else None)
+    assert auth.reenviadas == ([cuenta] if estado_cuenta == "sin_confirmar" else [])
+    assert len(auth.creados) - creados_antes == (1 if estado_cuenta == "sin_cuenta" else 0)
+    owner = await _owner_de(db_superuser, res.owner_id)
+    assert owner["auth_user_id"] == (cuenta or auth.creados[-1])
+    assert owner["aceptada_at"] is not None and owner["pending_invite_email"] is None
+    assert await _acciones(db_superuser, res.tenant_id) == [
+        "tenant_create",
+        "tenant_invite_failed",
+        "tenant_invite_sent",
+    ]
+
+
+@pytest.mark.parametrize("confirmada", [False, True], ids=["sin_confirmar", "confirmada"])
+async def test_alta_con_una_cuenta_existente_y_envio_fallido_queda_pendiente_y_se_reenvia(
+    entorno, db_superuser, confirmada
+):
+    pool, _, auth = entorno
+    await _crear(entorno)
+    cuenta = auth.creados[-1]
+    email = auth.emails[cuenta]
+    if confirmada:
+        await _confirmar(db_superuser, cuenta)
+
+    res = await _crear(entorno, AuthFalso(db_superuser, falla=True), email)
+
+    assert (res.estado, res.avisar_a) == ("invite_pendiente", None)
+    owner = await _owner_de(db_superuser, res.owner_id)
+    assert owner["auth_user_id"] is None and owner["pending_invite_email"] == email
+
+    out = await reenviar_invitacion(pool, auth, res.tenant_id, actor_id=ACTOR)
+    assert out.estado == "ok" and out.avisar_a == (email if confirmada else None)
+    assert (await _owner_de(db_superuser, res.owner_id))["auth_user_id"] == cuenta
+
+
+async def test_el_reenvio_no_pisa_al_owner_que_se_vinculo_mientras_se_llamaba_a_la_api(entorno, db_superuser):
+    pool, _, auth = entorno
+    await _crear(entorno)
+    otra_cuenta = auth.creados[-1]
+    res = await _crear(entorno, AuthFalso(db_superuser, falla=True))
+
+    class SeVinculaEnElMedio(AuthFalso):
+        async def invitar(self, email, nombre=None):
+            user_id = await super().invitar(email, nombre)
+            await self._db.execute(
+                "update public.tenant_users set auth_user_id = $2 where id = $1", res.owner_id, otra_cuenta
+            )
+            return user_id
+
+    medio = SeVinculaEnElMedio(db_superuser)
+    try:
+        await reenviar_invitacion(pool, medio, res.tenant_id, actor_id=ACTOR)
+        assert (await _owner_de(db_superuser, res.owner_id))["auth_user_id"] == otra_cuenta
+    finally:
+        auth.creados += medio.creados  # las borra la limpieza del fixture
 
 
 async def test_una_invitacion_pendiente_en_otro_negocio_no_frena_el_alta(entorno, db_superuser):

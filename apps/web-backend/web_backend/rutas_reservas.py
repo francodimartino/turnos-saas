@@ -167,6 +167,7 @@ async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj)
         turnos=[
             TurnoPropioOut(
                 id=t.id,
+                codigo=t.codigo,
                 servicio=t.servicio,
                 profesional=t.profesional,
                 inicio=t.inicio,

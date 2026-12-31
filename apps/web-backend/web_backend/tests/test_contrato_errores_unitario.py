@@ -27,7 +27,7 @@ Respuestas que NO se declaran por ruta, porque no pertenecen a ninguna ruta, y l
 import copy
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -35,7 +35,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from web_backend.lista_espera import MAX_PEDIDOS_ACTIVOS, MAX_PEDIDOS_IP_HORA
-from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, app_de_prueba, http
+from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _con_cookie, _equivocado, _pedir, _sesion_abierta
 from web_backend.tests.test_acceso_unitario import _entrar as _canjear
 from web_backend.tests.test_aviso_hueco_unitario import _con_aviso, _confirmar, _leer
@@ -43,6 +43,7 @@ from web_backend.tests.test_cambios_unitario import LUNES_12 as OTRO_HORARIO
 from web_backend.tests.test_cambios_unitario import _cancelar, _con_turno, _huecos, _mover
 from web_backend.tests.test_contrato_unitario import _rutas
 from web_backend.tests.test_datos_propios_unitario import _con_codigo_nuevo, _reautenticar
+from web_backend.tests.test_enlace_turno_unitario import _con_enlace
 from web_backend.tests.test_reservas_idempotencia_unitario import OTRA_CLAVE
 from web_backend.tests.test_reservas_idempotencia_unitario import _reservar as _reservar_con_clave
 from web_backend.tests.test_reservas_unitario import (
@@ -55,6 +56,7 @@ from web_backend.tests.test_reservas_unitario import (
     _escenario,
     _reservar,
 )
+from web_backend.tope_enlaces import MAX_FALLOS_ENLACE_IP_HORA
 
 RESERVA = str(uuid.uuid4())
 ATACANTE = "192.0.2.66"
@@ -95,6 +97,18 @@ VER_LISTA = ("get", "/negocios/{slug}/lista-espera")
 BORRAR_PEDIDO = ("delete", "/negocios/{slug}/lista-espera/{pedido_id}")
 VER_AVISO = ("post", "/negocios/{slug}/aviso-hueco")
 TOMAR_HUECO = ("post", "/negocios/{slug}/aviso-hueco/confirmar")
+VER_ENLACE = ("post", "/negocios/{slug}/enlace-turno")
+CONFIRMAR_ENLACE = ("post", "/negocios/{slug}/enlace-turno/confirmar")
+CANCELAR_ENLACE = ("post", "/negocios/{slug}/enlace-turno/cancelar")
+HORARIOS_ENLACE = ("post", "/negocios/{slug}/enlace-turno/horarios")
+MOVER_ENLACE = ("post", "/negocios/{slug}/enlace-turno/mover")
+RUTAS_DEL_ENLACE = [VER_ENLACE, CONFIRMAR_ENLACE, CANCELAR_ENLACE, HORARIOS_ENLACE, MOVER_ENLACE]
+ENLACE = {
+    **COMUNES,
+    **ORIGEN_AJENO,
+    404: {"no_disponible", "enlace_no_disponible"},
+    429: {"demasiados_intentos"},
+}
 
 # Los estados no exitosos de cada ruta y los códigos de error que el recorrido tiene que provocar en cada uno.
 TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
@@ -205,6 +219,11 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         409: {"horario_ocupado"},
         429: {"demasiados_intentos"},
     },
+    VER_ENLACE: ENLACE,
+    CONFIRMAR_ENLACE: {**ENLACE, 409: {"turno_no_modificable"}},
+    CANCELAR_ENLACE: {**ENLACE, 409: {"fuera_de_plazo"}},
+    HORARIOS_ENLACE: {**ENLACE, 409: {"fuera_de_plazo"}},
+    MOVER_ENLACE: {**ENLACE, 409: {"fuera_de_plazo", "horario_ocupado"}},
 }
 
 # Pedido válido de cada ruta: lo que hay que mandarle para que llegue a donde falla por lo que se quiere provocar.
@@ -229,6 +248,11 @@ CUERPOS_VALIDOS: dict[tuple[str, str], Any] = {
     EDITAR_DATOS: {"nombre": "Ana"},
     PEDIR_CAMBIO: {"email": EMAIL_NUEVO, "turnstile_token": "captcha"},
     CONFIRMAR_CAMBIO: {"email": EMAIL_NUEVO, "codigo": "123456"},
+    VER_ENLACE: {"token": "A" * 43},
+    CONFIRMAR_ENLACE: {"token": "A" * 43},
+    CANCELAR_ENLACE: {"token": "A" * 43},
+    HORARIOS_ENLACE: {"token": "A" * 43, "desde": "2026-11-09", "hasta": "2026-11-09"},
+    MOVER_ENLACE: {"token": "A" * 43, "inicio": LUNES_11},
 }
 PARAMS_VALIDOS: dict[tuple[str, str], dict[str, str]] = {
     HUECOS: {
@@ -501,7 +525,7 @@ CUERPOS_HOSTILES: dict[str, bytes] = {
     "no_es_objeto": b"[1, 2]",
 }
 CON_CUERPO = [CODIGOS, SESION, REAUTENTICAR, RESERVAR, MOVER, DENUNCIAR, ANOTARSE, VER_AVISO, TOMAR_HUECO]
-CON_CUERPO += [EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO]
+CON_CUERPO += [EDITAR_DATOS, PEDIR_CAMBIO, CONFIRMAR_CAMBIO, *RUTAS_DEL_ENLACE]
 
 
 async def _hostiles() -> list[tuple[tuple[str, str], str, httpx.Response]]:
@@ -536,13 +560,40 @@ def _observar(ruta: tuple[str, str], respuesta: httpx.Response) -> Observada:
     return Observada(ruta, respuesta.status_code, codigo, cuerpo, encabezados)
 
 
+async def _del_enlace() -> list[tuple[tuple[str, str], httpx.Response]]:
+    """Los errores propios del enlace de un turno: 404 y 429 en las cinco rutas y el 409 de las que escriben."""
+    r: list[tuple[tuple[str, str], httpx.Response]] = []
+
+    async def pedir(app, ruta, token, **mas) -> None:
+        r.append((ruta, await _pedir_a(app, _con(_base(ruta), json={**CUERPOS_VALIDOS[ruta], "token": token, **mas}))))
+
+    for ruta in RUTAS_DEL_ENLACE:
+        app, pool, _, token = _con_enlace()
+        await pedir(app, ruta, "B" * 43)
+        for _ in range(MAX_FALLOS_ENLACE_IP_HORA):
+            await pedir(app, ruta, "B" * 43)
+        app, pool, turno, token = _con_enlace(estado="pending")
+        if ruta == CONFIRMAR_ENLACE:
+            turno["pending_expires_at"] = pool.conn.reservas.ahora
+        else:
+            pool.conn.reservas.settings[TENANT_A] = {"cancelacion_plazo_horas": "240"}
+        if ruta != VER_ENLACE:
+            await pedir(app, ruta, token)
+    app, pool, turno, token = _con_enlace()
+    pool.conn.reservas.agregar_turno(
+        TENANT_A, turno["end_customer_id"], SERVICIO_1, PROFESIONAL_1, datetime.fromisoformat(LUNES_11)
+    )
+    await pedir(app, MOVER_ENLACE, token)
+    return r
+
+
 async def recorrer() -> list[Observada]:
     """Provoca las respuestas de todas las rutas y las devuelve."""
     observadas = []
     for ruta in RUTAS_DE_NEGOCIO:
         for respuesta in await _comunes(ruta):
             observadas.append(_observar(ruta, respuesta))
-    for ruta, respuesta in await _especificas():
+    for ruta, respuesta in [*await _especificas(), *await _del_enlace()]:
         observadas.append(_observar(ruta, respuesta))
     for ruta, _, respuesta in await _hostiles():
         observadas.append(_observar(ruta, respuesta))
