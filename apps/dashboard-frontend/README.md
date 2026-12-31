@@ -47,6 +47,12 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   (`POST /mensajes/envios`, con `Idempotency-Key`) y "Todavía no" vuelve atrás sin registrar. Las marcas "Enviado" de
   Hoy las guarda el servidor; las de la oferta de un hueco en la Agenda duran lo que se esté en ese día. Con todas las
   personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
+- Se actualiza sola (`useResumen.ts`): un pedido por minuto por pestaña a la vista, muy por debajo de los topes de la
+  API (300 por minuto por sesión y 900 por negocio), y otro al volver a mirarla o al recuperar la conexión (como mucho
+  uno cada 10 segundos). Con la pestaña oculta o con una hoja abierta no pide nada. Cambia en silencio: no mueve el foco,
+  las tareas conservan su orden y se compensa el desplazamiento. Un fallo suelto no se muestra; dos seguidos dejan fijo
+  abajo "Sin conexión. Ves lo último que se cargó, de las …" con "Reintentar". Ante un 429 espera lo que indique
+  `Retry-After`. Lo que pide sola va con `X-Pedido-Automatico` y el servidor no lo cuenta como uso de la sesión; montada con la pestaña oculta, espera a que se la mire.
 
 ## Hojas y títulos
 
@@ -75,6 +81,9 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 - El estado `confirmed` se lee "Agendado". Si el cliente confirmó desde su enlace (`cliente_confirmo`), la grilla y la
   semana en columnas muestran "✓" antes del nombre y el talón "✓ Viene", con el recordatorio como botón secundario. La
   base borra esa marca cuando el turno cambia de horario.
+- "Anular el enlace del cliente" (`AnularEnlace.tsx`) aparece en el talón de un turno futuro cuyo detalle trae
+  `enlace_en_uso`, con `approve_bookings` y `view_bookings`; pregunta antes, no toca el turno y no le avisa a nadie. El
+  detalle se vuelve a pedir al cerrar la hoja de mensajes, porque mandar uno puede haber creado un enlace.
 - "Lista de espera (n)" (sin número si no hay nadie o no se pudo saber) abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
   baja de cada uno (`DELETE`).
 - Notas internas (`compartido/NotasInternas.tsx`), en el talón del turno y en la ficha del cliente: se editan con
@@ -156,6 +165,9 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
     cerrando la pestaña o siguiendo "Ver el cliente existente") pregunta antes.
   - Unir con otra ficha (`manage_customers`): se busca la otra, se elige cuál queda (la abierta viene marcada) y se
     confirma. La otra ficha queda anonimizada.
+  - Teléfono sin comprobar (`telefono_sin_comprobar`, lo escribió la persona en la web): se ve la etiqueta "Sin
+    comprobar" y, con `manage_customers`, "Es su teléfono" (`ConfirmarTelefono.tsx`), que pregunta antes y manda el
+    número que se vio. Si ese número ya está en otra ficha, ofrece unirlas; nunca las une solo.
   - Anonimizar (`delete_customers`): irreversible; se confirma escribiendo ANONIMIZAR (y, según la cuenta, con la
     contraseña actual o un código TOTP). Después se vuelve a la lista.
   - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Sin conexión o con una falla del

@@ -302,7 +302,7 @@ describe("carga y errores de la pantalla", () => {
     await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
     expect(await screen.findByText(aviso)).toHaveAttribute("role", "alert");
-    expect(screen.getByRole("button", { name: "Recordarles" }).matches(":disabled")).toBe(!sePuedeTocar);
+    expect(screen.getByRole("button", { name: "Recordarles" }).getAttribute("aria-disabled") === "true").toBe(!sePuedeTocar);
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByText("Todo al día.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

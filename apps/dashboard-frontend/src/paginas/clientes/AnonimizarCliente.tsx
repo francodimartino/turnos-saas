@@ -6,7 +6,7 @@ import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
-import { fallaAlGuardar } from "./estadosClientes";
+import { fallaAlGuardar } from "../../compartido/errores";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */

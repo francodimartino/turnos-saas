@@ -54,6 +54,8 @@ class ClienteOut(ClienteBaseOut):
     extra_data: dict[str, Any] | None
     # Notas internas del negocio: nunca salen en la web de reservas ni en el bot.
     notas: str | None
+    # Tiene teléfono y nadie lo comprobó (se escribió en la web): el bot no reconoce a la persona por él.
+    telefono_sin_comprobar: bool
 
 
 class ClienteFichaOut(VisitasDeFilaOut, ClienteOut):

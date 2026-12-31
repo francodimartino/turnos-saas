@@ -97,7 +97,7 @@ describe("títulos con datos cargados", () => {
     } as Turno;
     montarConSesion(
       <ProveedorEnVuelo>
-        <DetalleTurno turno={turno} ahora={0} diaVisible="2030-03-06" puedeGestionar={false} alCambiar={nada} recordatorioEnviado={false} alRecordar={nada} alFallarNotas={nada} />
+        <DetalleTurno turno={turno} ahora={0} diaVisible="2030-03-06" puedeGestionar={false} alCambiar={nada} recordatorioEnviado={false} alRecordar={nada} alFallarNotas={nada} mensajeAbierto={false} />
       </ProveedorEnVuelo>,
     );
     await cortado(LARGO);

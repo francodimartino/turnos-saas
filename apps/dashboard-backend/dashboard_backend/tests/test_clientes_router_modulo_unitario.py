@@ -23,6 +23,7 @@ def test_el_router_es_de_modulo_con_las_mismas_rutas():
         ("PATCH", "/clientes/{cliente_id}"),
         ("POST", "/clientes/{cliente_id}/anonimizar"),
         ("POST", "/clientes/{cliente_id}/unir"),
+        ("POST", "/clientes/{cliente_id}/telefono/confirmar"),
     }
 
 

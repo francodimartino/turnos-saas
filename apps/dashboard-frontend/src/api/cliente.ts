@@ -103,6 +103,12 @@ function avisarSiSeRechazoElNegocio(ruta: string, negocio: string | null, error:
     alPerderNegocio?.({ codigo: error.codigo, negocio });
 }
 
+/**
+ * `X-Pedido-Automatico` marca lo que la pantalla pide sola, sin que nadie toque nada: el servidor no lo cuenta como uso de la sesión, así
+ * una pestaña a la vista y desatendida vence igual por falta de uso.
+ */
+const esAutomatico = (marcas?: Readonly<Record<string, string>>) => marcas?.["X-Pedido-Automatico"] !== undefined;
+
 let refreshEnCurso: Promise<boolean> | null = null;
 /** Tras un refresh fallido no se vuelve a intentar hasta que alguna petición salga bien (evita ráfagas contra el rate limit). */
 let sesionPerdida = false;
@@ -131,7 +137,7 @@ export function registrarAlPerderSesion(callback: () => void): () => void {
  * Un 429 (el tope de refrescos) no dice nada de la sesión: no se la da por perdida, y todas las peticiones que
  * esperaban fallan con ese `ErrorApi`, con su `reintentarEnSeg`. La próxima vuelve a intentar el refresco.
  */
-function renovarSesion(): Promise<boolean> {
+function renovarSesion(automatico: boolean): Promise<boolean> {
   if (refreshEnCurso) return refreshEnCurso;
   refreshEnCurso = (async () => {
     const negocio = negocioActivo();
@@ -140,7 +146,11 @@ function renovarSesion(): Promise<boolean> {
       r = await fetch(`${URL_API}/auth/refrescar`, {
         method: "POST",
         credentials: "include",
-        headers: negocio === null ? {} : { "X-Negocio-Id": negocio },
+        headers: {
+          ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+          // La renovación que dispara un pedido automático tampoco cuenta como uso.
+          ...(automatico ? { "X-Pedido-Automatico": "1" } : {}),
+        },
       });
     } catch {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
@@ -206,7 +216,7 @@ async function ejecutar(
   let respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida) {
-    if (await renovarSesion()) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
+    if (await renovarSesion(esAutomatico(cabeceras))) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   }
   if (respuesta.ok) sesionPerdida = false;
   else {

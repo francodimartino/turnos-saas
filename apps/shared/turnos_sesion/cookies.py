@@ -33,6 +33,11 @@ VIDA_DISPOSITIVO_SEG = 90 * 24 * 3600
 PREFIJO_HOST = "__Host-"
 VIDA_INVITACION_PENDIENTE_SEG = 900
 _METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
+# La manda la pantalla en lo que pide sola, sin que nadie toque nada: ese pedido no cuenta como uso de la sesión. Solo
+# puede evitar la renovación (con cualquier valor); no evita ningún control ni alarga nada, así que no hace falta
+# confiar en quien la manda.
+CABECERA_PEDIDO_AUTOMATICO = "X-Pedido-Automatico"
+_CABECERA_AUTOMATICO_ASGI = CABECERA_PEDIDO_AUTOMATICO.lower().encode("latin-1")
 _LARGO_MAX_SESION = 128
 _LARGO_MAX_PAYLOAD = 8192  # un JWT de Supabase pesa unos pocos cientos de bytes; más que esto no es un token legítimo
 
@@ -169,8 +174,16 @@ class CookiesSesion:
         """La marca de la cookie de actividad de esa sesión, o `None` si falta o no es válida."""
         return self._leer(galleta, sesion) if galleta is not None and sesion else None
 
-    def poner(self, respuesta: Response, tokens: TokensSesion, *, marca: MarcaSesion | None = None) -> None:
-        """Pone las cookies de una sesión. `marca` es la de la sesión que se renueva; sin ella empieza una."""
+    def poner(
+        self,
+        respuesta: Response,
+        tokens: TokensSesion,
+        *,
+        marca: MarcaSesion | None = None,
+        cuenta_como_uso: bool = True,
+    ) -> None:
+        """Pone las cookies de una sesión. `marca` es la de la sesión que se renueva; sin ella empieza una. Sin
+        `cuenta_como_uso` (renovación que no pidió la persona) la marca queda como estaba y no se reescribe."""
         ahora = self.reloj()
         sesion = sesion_de_acceso(tokens.access_token) if self.politica is not None else None
         if self.politica is not None and sesion is None:
@@ -180,11 +193,16 @@ class CookiesSesion:
         acceso_max_age = tokens.expires_in
         refresco_max_age = self._refresh_max_age
         if self.politica is not None:
-            marca = (marca or MarcaSesion.nueva(ahora)).usada(ahora)
+            conservar = marca is not None and not cuenta_como_uso
+            marca = marca or MarcaSesion.nueva(ahora)
+            if not conservar:
+                marca = marca.usada(ahora)
             restante = self.politica.restante_seg(marca, ahora)
             acceso_max_age = min(acceso_max_age, restante)
             refresco_max_age = min(refresco_max_age, restante)
-            self.poner_actividad(respuesta, marca, sesion or "")
+            # Sin uso no se reescribe: no pisa la que haya dejado un pedido de la persona que corrió a la vez.
+            if not conservar:
+                self.poner_actividad(respuesta, marca, sesion or "")
         respuesta.set_cookie(self.acceso, tokens.access_token, max_age=acceso_max_age, path="/", **self._opciones)
         respuesta.set_cookie(
             self.refresco,
@@ -338,6 +356,10 @@ class CookiesSesion:
         respuesta.headers["Cache-Control"] = "no-store"
 
 
+def es_pedido_automatico(headers: list[tuple[bytes, bytes]]) -> bool:
+    return any(nombre == _CABECERA_AUTOMATICO_ASGI for nombre, _ in headers)
+
+
 def _cookies(headers: list[tuple[bytes, bytes]]) -> dict[str, str]:
     jar: SimpleCookie = SimpleCookie()
     for nombre, valor in headers:
@@ -400,7 +422,8 @@ class MiddlewareSesionCookie:
     Con `cookies` que tienen política de duración, una sesión que entra por cookie y venció (inactividad o máximo, o sin
     cookie de actividad válida) recibe 401 `no_autenticado`, se borran sus cookies y se llama a
     `al_vencer(access_token)` para invalidar la sesión en el proveedor (de mejor esfuerzo). Una sesión vigente renueva
-    su último uso, como mucho una vez por minuto. Un `Authorization` explícito no depende de la cookie y no pasa por la
+    su último uso, como mucho una vez por minuto, salvo en un pedido marcado como automático
+    (`CABECERA_PEDIDO_AUTOMATICO`). Un `Authorization` explícito no depende de la cookie y no pasa por la
     política.
 
     El 403 por origen emite `acceso_denegado` (`turnos_seguridad_http.rechazos`); la sesión vencida no: es el
@@ -457,7 +480,8 @@ class MiddlewareSesionCookie:
                         if motivo is not None or marca is None or sesion is None:
                             await self._rechazar_vencida(send, cookies, acceso, motivo or "invalida")
                             return
-                        send = self._renovando_uso(send, cookies, marca, sesion)
+                        if not es_pedido_automatico(headers):
+                            send = self._renovando_uso(send, cookies, marca, sesion)
         await self.app(scope, receive, send)
 
     async def _rechazar_vencida(self, send, cookies: CookiesSesion, acceso: str, motivo: str) -> None:
