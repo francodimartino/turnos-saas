@@ -70,6 +70,7 @@ OPERACION_SERVICIO = "servicio"
 OPERACION_PROFESIONAL = "profesional"
 OPERACION_CLIENTE = "cliente"
 OPERACION_INVITACION = "invitacion"
+OPERACION_ENVIO = "envio"
 
 # Los tiempos del SQL (24 horas, 120 segundos) son `VENTANA_HORAS` y `ESPERA_EN_CURSO_SEGUNDOS`: un test las compara.
 SQL_PODAR = """

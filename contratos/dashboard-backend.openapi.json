@@ -465,6 +465,180 @@
         "title": "BloqueoParche",
         "type": "object"
       },
+      "BorradorDeHueco": {
+        "properties": {
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "professional_id": {
+            "format": "uuid",
+            "title": "Professional Id",
+            "type": "string"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "professional_id",
+          "start_at",
+          "end_at"
+        ],
+        "title": "BorradorDeHueco",
+        "type": "object"
+      },
+      "BorradorDeRecuperacion": {
+        "properties": {
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end_customer_id"
+        ],
+        "title": "BorradorDeRecuperacion",
+        "type": "object"
+      },
+      "BorradorDeTurno": {
+        "properties": {
+          "booking_id": {
+            "format": "uuid",
+            "title": "Booking Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "title": "BorradorDeTurno",
+        "type": "object"
+      },
+      "BorradorOut": {
+        "properties": {
+          "aviso_hueco_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aviso Hueco Id"
+          },
+          "booking_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Id"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "customer_phone": {
+            "title": "Customer Phone",
+            "type": "string"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "enlace": {
+            "title": "Enlace",
+            "type": "string"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          },
+          "texto": {
+            "title": "Texto",
+            "type": "string"
+          },
+          "tipo": {
+            "enum": [
+              "recordatorio",
+              "cambio",
+              "aviso_hueco",
+              "recuperacion"
+            ],
+            "title": "Tipo",
+            "type": "string"
+          },
+          "whatsapp_url": {
+            "title": "Whatsapp Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo",
+          "end_customer_id",
+          "customer_name",
+          "customer_phone",
+          "texto",
+          "enlace",
+          "whatsapp_url",
+          "booking_id",
+          "aviso_hueco_id",
+          "start_at"
+        ],
+        "title": "BorradorOut",
+        "type": "object"
+      },
+      "BorradoresDeHuecoOut": {
+        "properties": {
+          "borradores": {
+            "items": {
+              "$ref": "#/components/schemas/BorradorOut"
+            },
+            "title": "Borradores",
+            "type": "array"
+          },
+          "sin_telefono": {
+            "items": {
+              "$ref": "#/components/schemas/SinTelefonoOut"
+            },
+            "title": "Sin Telefono",
+            "type": "array"
+          }
+        },
+        "required": [
+          "borradores",
+          "sin_telefono"
+        ],
+        "title": "BorradoresDeHuecoOut",
+        "type": "object"
+      },
       "CalendarioLimpiezaOut": {
         "properties": {
           "estado": {
@@ -1485,6 +1659,124 @@
           "uri"
         ],
         "title": "EnrolarMFAOut",
+        "type": "object"
+      },
+      "EnvioCuerpo": {
+        "properties": {
+          "aviso_hueco_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aviso Hueco Id"
+          },
+          "booking_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Id"
+          },
+          "end_customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Customer Id"
+          },
+          "tipo": {
+            "enum": [
+              "recordatorio",
+              "cambio",
+              "aviso_hueco",
+              "recuperacion"
+            ],
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo"
+        ],
+        "title": "EnvioCuerpo",
+        "type": "object"
+      },
+      "EnvioOut": {
+        "properties": {
+          "aviso_hueco_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aviso Hueco Id"
+          },
+          "booking_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Id"
+          },
+          "confirmado_at": {
+            "format": "date-time",
+            "title": "Confirmado At",
+            "type": "string"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "tipo": {
+            "enum": [
+              "recordatorio",
+              "cambio",
+              "aviso_hueco",
+              "recuperacion"
+            ],
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "end_customer_id",
+          "booking_id",
+          "aviso_hueco_id",
+          "confirmado_at"
+        ],
+        "title": "EnvioOut",
         "type": "object"
       },
       "ErrorOut": {
@@ -3109,6 +3401,32 @@
           "expira_en"
         ],
         "title": "SiguientePasoOut",
+        "type": "object"
+      },
+      "SinTelefonoOut": {
+        "properties": {
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end_customer_id",
+          "customer_name"
+        ],
+        "title": "SinTelefonoOut",
         "type": "object"
       },
       "SolicitarCambioEmailIn": {
@@ -5493,6 +5811,229 @@
         "summary": "Modificar Settings",
         "tags": [
           "local"
+        ]
+      }
+    },
+    "/mensajes/borradores/cambio": {
+      "post": {
+        "operationId": "borrador_cambio_mensajes_borradores_cambio_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BorradorDeTurno"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorradorOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Borrador Cambio",
+        "tags": [
+          "mensajes"
+        ]
+      }
+    },
+    "/mensajes/borradores/hueco": {
+      "post": {
+        "operationId": "borradores_hueco_mensajes_borradores_hueco_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BorradorDeHueco"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorradoresDeHuecoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Borradores Hueco",
+        "tags": [
+          "mensajes"
+        ]
+      }
+    },
+    "/mensajes/borradores/recordatorio": {
+      "post": {
+        "operationId": "borrador_recordatorio_mensajes_borradores_recordatorio_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BorradorDeTurno"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorradorOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Borrador Recordatorio",
+        "tags": [
+          "mensajes"
+        ]
+      }
+    },
+    "/mensajes/borradores/recuperacion": {
+      "post": {
+        "operationId": "borrador_recuperacion_mensajes_borradores_recuperacion_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BorradorDeRecuperacion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BorradorOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Borrador Recuperacion",
+        "tags": [
+          "mensajes"
+        ]
+      }
+    },
+    "/mensajes/envios": {
+      "post": {
+        "operationId": "confirmar_envio_mensajes_envios_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvioCuerpo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Confirmar Envio",
+        "tags": [
+          "mensajes"
         ]
       }
     },

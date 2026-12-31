@@ -7,6 +7,9 @@ Variables:
                            La service_role NO se lee acá: vive solo en el flujo de invitaciones de platform_auth.
   DASHBOARD_ORIGIN         único origen (esquema://host[:puerto]) del dashboard-frontend: lo usa CORS y la
                            comprobación de origen de los métodos que escriben.
+  WEB_ORIGIN               origen de la web de reservas (esquema://host[:puerto]), con el que se arman los enlaces que
+                           van en los mensajes de WhatsApp. Opcional (defecto https://agendemos.ar); el mismo valor que
+                           usa el web-backend.
   COOKIE_SECURE            "true" (defecto) o "false" (solo desarrollo sobre http).
   COOKIE_SAMESITE          "strict" (defecto) o "lax". "none" no se admite.
   SESION_ACTIVIDAD_CLAVE   clave que firma la cookie de actividad de la sesión (al azar, mínimo 32 caracteres).
@@ -100,6 +103,9 @@ TIMEOUT_EMAIL_TOTAL_SEG = 10.0
 TIMEOUT_EMAIL_ESPERA_MAXIMA_SEG = 3.0
 REINTENTOS_EMAIL = 1
 
+# La web pública de reservas (§2.12).
+WEB_ORIGIN_DEFECTO = "https://agendemos.ar"
+
 __all__ = ["POLITICA_SESION", "Config", "ConfigInvalida"]
 
 
@@ -109,6 +115,7 @@ class Config:
     supabase_url: str
     supabase_anon_key: str = field(repr=False)
     dashboard_origin: str
+    web_origin: str = WEB_ORIGIN_DEFECTO
     cookie_secure: bool = True
     cookie_samesite: str = "strict"
     cookie_refresh_max_age: int = POLITICA_SESION.maximo_seg
@@ -170,6 +177,7 @@ class Config:
             supabase_url=supabase_url,
             supabase_anon_key=anon,
             dashboard_origin=origen,
+            web_origin=validar_origen(texto_opcional(entorno, "WEB_ORIGIN") or WEB_ORIGIN_DEFECTO, "WEB_ORIGIN"),
             cookie_secure=booleano(entorno.get("COOKIE_SECURE"), "COOKIE_SECURE", True),
             cookie_samesite=cookie_samesite,
             sesion_actividad_clave=clave_de_actividad(entorno),

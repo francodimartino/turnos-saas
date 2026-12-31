@@ -237,6 +237,7 @@ class Panel:
     async def pedir(self, metodo: str, ruta: str, quien: str, negocio=None, *, aal: str = "aal2", **opciones):
         """Un pedido de `quien` operando en `negocio` (`"a"`, `"b"`, `"c"`, un UUID, o `None` para no declararlo)."""
         cabeceras = {"Cookie": f"__Host-dash_acceso={await self.token_de(quien, aal=aal)}", "Origin": ORIGEN}
+        cabeceras.update(opciones.pop("headers", {}))
         if negocio is not None:
             cabeceras["X-Negocio-Id"] = str(self.escenario.get(negocio, negocio))
         async with http(self.app) as cliente:

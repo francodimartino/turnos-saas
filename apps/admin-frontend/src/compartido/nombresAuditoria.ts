@@ -106,6 +106,8 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   web_lista_espera_anotada: "Anotado en la lista de espera",
   web_lista_espera_borrada: "Pedido de la lista de espera borrado",
   waitlist_entry_cancelled: "Pedido de la lista de espera dado de baja",
+  manual_message_drafted: "Mensaje de WhatsApp preparado",
+  manual_message_confirmed: "Envío de WhatsApp confirmado",
   web_turno_confirmado_por_enlace: "Turno confirmado desde el enlace",
   web_politica_aceptada: "Política de privacidad aceptada",
   web_sesion_cerrada: "Sesión de cliente cerrada",
