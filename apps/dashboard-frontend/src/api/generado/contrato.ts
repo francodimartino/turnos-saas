@@ -1770,6 +1770,7 @@ export interface components {
             profesional_id: string;
             /** Puede Conectar */
             puede_conectar: boolean;
+            retiro: components["schemas"]["RetiroCalendarOut"] | null;
         };
         /** EstadoStaffOut */
         EstadoStaffOut: {
@@ -2227,6 +2228,23 @@ export interface components {
             profesional_id: string;
             /** Resultado */
             resultado: string;
+        };
+        /** RetiroCalendarOut */
+        RetiroCalendarOut: {
+            /** Cerrado */
+            cerrado: string | null;
+            /**
+             * Desde
+             * Format: date-time
+             */
+            desde: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "pendiente" | "completo" | "vencido";
+            /** Eventos Sin Borrar */
+            eventos_sin_borrar: number;
         };
         /** SaludOut */
         SaludOut: {

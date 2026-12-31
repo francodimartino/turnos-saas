@@ -80,6 +80,14 @@ select created_at from public.tenant_integrations
 where tenant_id = $1 and integration_type = 'google_calendar' and professional_id = $2
 """
 
+# El último retiro por baja (ver `enviador_app/retiro_calendario.py`): cómo terminó, sin secretos ni ids de eventos.
+SQL_RETIRO = """
+select estado, eventos_sin_borrar, creado_at, cerrado_at from public.calendar_retiros
+where tenant_id = $1 and professional_id = $2
+order by creado_at desc
+limit 1
+"""
+
 # La cuenta del profesional vinculado (la RLS acota al negocio de la transacción).
 SQL_CUENTA_VINCULADA = """
 select u.auth_user_id
@@ -128,6 +136,19 @@ async def puede_conectar(conn: Any, sesion: Any, fila: Any) -> bool:
 async def leer_integracion(conn: Any, sesion: Any, professional_id: uuid.UUID) -> Any:
     """La fila (sin secretos) de la integración del profesional, o `None` si no está conectado."""
     return await conn.fetchrow(SQL_INTEGRACION, sesion.tenant_id, professional_id)
+
+
+async def leer_retiro(conn: Any, sesion: Any, professional_id: uuid.UUID) -> dict[str, Any] | None:
+    """El último retiro del Calendar del profesional, o `None` si nunca hubo uno."""
+    fila = await conn.fetchrow(SQL_RETIRO, sesion.tenant_id, professional_id)
+    if fila is None:
+        return None
+    return {
+        "estado": fila["estado"],
+        "eventos_sin_borrar": fila["eventos_sin_borrar"],
+        "desde": fila["creado_at"],
+        "cerrado": fila["cerrado_at"],
+    }
 
 
 async def validar(

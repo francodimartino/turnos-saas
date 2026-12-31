@@ -28,6 +28,7 @@ from turnos_seguridad_http import MiddlewareHeadersSeguridad, transporte_seguro_
 from enviador_app.bucle import Enviador
 from enviador_app.config import ROL, SERVICIO, TIMEOUT_TELEGRAM_SEG, Config
 from enviador_app.procesador import ProcesadorOutbox
+from enviador_app.retiro_calendario import RetiradorCalendario
 
 TIMEOUT_HEALTH_SEG = 3.0
 
@@ -92,6 +93,7 @@ def crear_app(
         correo = cliente_email or ClienteEmail(config.email)
         detener = app.state.detener = asyncio.Event()
         tarea: asyncio.Future | None = None
+        retiros: asyncio.Future | None = None
         try:
             await verificar_rol(app.state.pool)
             procesador = ProcesadorOutbox(
@@ -123,6 +125,8 @@ def crear_app(
             )
             app.state.inicio = time.monotonic()
             tarea = app.state.tarea = asyncio.ensure_future(app.state.enviador.correr(detener))
+            retirador = RetiradorCalendario(app.state.pool, google=config.google, cliente_http=http)
+            retiros = app.state.retiros = asyncio.ensure_future(retirador.correr(detener))
             yield
         finally:
             detener.set()  # SIGTERM: uvicorn cierra el lifespan y el bucle termina lo que tiene en curso
@@ -132,6 +136,9 @@ def crear_app(
                 except Exception:  # noqa: BLE001 - el apagado no se queda colgado (incluye el plazo agotado)
                     tarea.cancel()
                     _log.error("apagado_forzado", extra={"motivo": "plazo_agotado"})
+            if retiros is not None:
+                retiros.cancel()  # idempotente: lo que quede lo retoma otra pasada al vencer el arriendo
+                await asyncio.gather(retiros, return_exceptions=True)
             if correo_propio:
                 await correo.cerrar()
             if http_propio:
