@@ -36,6 +36,7 @@ function montar() {
 const PESTANAS = ["Hoy", "Agenda", "Clientes"];
 const EN_MAS = [
   "Servicios",
+  "Packs",
   "Profesionales",
   "Disponibilidad",
   "Equipo",

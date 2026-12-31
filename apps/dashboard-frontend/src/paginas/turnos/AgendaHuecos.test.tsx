@@ -142,7 +142,8 @@ describe("huecos libres", () => {
     backend();
     await montar();
     const bloque = await hueco();
-    expect(bloque).toHaveTextContent("Hueco libreSin reservar");
+    expect(bloque).toHaveTextContent("Hueco libre2 en lista de espera");
+    expect(bloque).toHaveClass("bloque-espera");
     expect(bloque).toHaveAccessibleName(/11:00 a 12:00/);
     expect(bloque).toHaveAttribute("aria-current", "true");
     const talon = await panel();
@@ -157,7 +158,8 @@ describe("huecos libres", () => {
     [2, false, "Este hueco ya no se puede ofrecer.", false],
   ])("con %i en espera (ofrecible: %s)", async (personas, ofrecible, texto, conBoton) => {
     backend({ "GET /agenda": [agendaCon([libre("14:00", "15:00", personas, ofrecible)])] });
-    await montar();
+    const usuario = await montar();
+    await usuario.click(await hueco());
     const talon = await panel();
     await waitFor(() => expect(talon).toHaveTextContent(texto));
     expect(within(talon).queryByRole("button", { name: "Ofrecer este hueco" }) !== null).toBe(conBoton);
@@ -172,7 +174,7 @@ describe("huecos libres", () => {
     await usuario.click(screen.getByRole("button", { name: /Lucía/ }));
     expect(await within(talon).findByText("Alérgica al látex")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mandar recordatorio" })).toBeNull();
-    await usuario.click(screen.getByRole("button", { name: "Lista de espera" }));
+    await usuario.click(screen.getByRole("button", { name: /^Lista de espera/ }));
     expect(await screen.findByText("Juana Inventada")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Dar de baja/ })).toBeNull();
   });
@@ -245,6 +247,124 @@ describe("huecos libres", () => {
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await hueco()).toHaveFocus();
+  });
+});
+
+describe("lo elegido al abrir", () => {
+  beforeEach(() => conAncho(1366));
+  const SIN_ELEGIR = "Tocá un turno o un hueco para verlo.";
+
+  it("es el primer hueco que alguien espera, no el primero del día", async () => {
+    backend({ "GET /agenda": [agendaCon([libre("12:00", "13:00", 0), libre("15:00", "16:00", 1), libre("18:00", "19:00", 3)])] });
+    await montar();
+    const talon = await panel();
+    await waitFor(() => expect(talon).toHaveTextContent("12:00 a 13:00 · con Ana"));
+    const [sinNadie, primero, segundo] = screen.getAllByRole("button", { name: /Hueco libre/ });
+    expect(primero).toHaveAttribute("aria-current", "true");
+    expect(primero).toHaveTextContent("1 en lista de espera");
+    expect(segundo).toHaveTextContent("3 en lista de espera");
+    expect(segundo).not.toHaveAttribute("aria-current");
+    expect(sinNadie).toHaveTextContent("Sin reservar");
+    expect(sinNadie).not.toHaveClass("bloque-espera");
+  });
+
+  it("un hueco que ya terminó no se elige aunque alguien lo esperara", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DIA}T16:00:00+00:00`));
+    backend({ "GET /agenda": [agendaCon([libre("14:00", "15:00", 2)])] });
+    await montar();
+    expect(await panel()).toHaveTextContent(SIN_ELEGIR);
+    vi.useRealTimers();
+  });
+
+  it("si nadie espera ningún hueco no queda nada elegido, ni un turno", async () => {
+    backend({ "GET /agenda": [agendaCon([libre("14:00", "15:00", 0)])] });
+    await montar();
+    const talon = await panel();
+    expect(talon).toHaveTextContent(SIN_ELEGIR);
+    expect(within(talon).queryByRole("heading")).toBeNull();
+    expect(document.querySelector('.bloque[aria-current="true"]')).toBeNull();
+  });
+});
+
+describe("el botón de la lista de espera", () => {
+  beforeEach(() => conAncho(1366));
+  const boton = () => screen.findByRole("button", { name: /^Lista de espera/ });
+
+  it("dice cuántos esperan y va en la fila de Día y Semana", async () => {
+    backend({ "GET /lista-espera": [espera([PEDIDO, { ...PEDIDO, id: "w-2" }])] });
+    await montar();
+    await waitFor(async () => expect(await boton()).toHaveTextContent("Lista de espera (2)"));
+    expect((await boton()).closest(".agenda-barra")).not.toBeNull();
+  });
+
+  it.each([
+    ["sin nadie", espera([])],
+    ["si no se puede saber", { status: 503 }],
+    ["sin permiso", { status: 403 }],
+  ])("%s va sin número", async (_caso, respuesta) => {
+    const b = backend({ "GET /lista-espera": [respuesta] });
+    await montar();
+    await waitFor(() => expect(b.cuantas("GET /lista-espera")).toBe(1));
+    expect(await boton()).toHaveTextContent(/^Lista de espera$/);
+  });
+
+  it("al cerrar la hoja vuelve a contar", async () => {
+    conAncho(390);
+    backend({ "GET /lista-espera": [espera([]), espera([PEDIDO])] });
+    const usuario = await montar();
+    await usuario.click(await boton());
+    await within(screen.getByRole("dialog")).findByText("Juana Inventada");
+    await usuario.keyboard("{Escape}");
+    await waitFor(async () => expect(await boton()).toHaveTextContent("Lista de espera (1)"));
+    expect(await boton()).toHaveFocus();
+  });
+});
+
+describe("la confirmación del cliente", () => {
+  const CONFIRMO = { ...TURNO, cliente_confirmo: true };
+  const detalle = { "GET /turnos/t-1": [{ cuerpo: { ...CONFIRMO, notas: null } }] };
+
+  it("en la grilla va '✓' antes del nombre, y el talón dice que viene con el recordatorio secundario", async () => {
+    conAncho(1366);
+    backend(detalle, OWNER, [CONFIRMO]);
+    const usuario = await montar();
+    const bloque = await screen.findByRole("button", { name: /confirmó que viene Lucía/ });
+    expect(bloque).toHaveTextContent("✓ confirmó que viene Lucía");
+    await usuario.click(bloque);
+    const talon = await panel();
+    expect(within(talon).getByText("✓ Viene")).toBeInTheDocument();
+    expect(within(talon).getByText("Confirmó desde su enlace.")).toBeInTheDocument();
+    expect(within(talon).getByText("Agendado")).toBeInTheDocument();
+    expect(within(talon).getByRole("button", { name: "Mandar recordatorio" })).toHaveClass("ui-boton-contorno");
+  });
+
+  it("sin confirmar no hay marca y el recordatorio sigue destacado", async () => {
+    conAncho(1366);
+    backend();
+    const usuario = await montar();
+    await usuario.click(await screen.findByRole("button", { name: /Lucía/ }));
+    const talon = await panel();
+    expect(screen.queryByRole("button", { name: /confirmó que viene/ })).toBeNull();
+    expect(within(talon).queryByText("✓ Viene")).toBeNull();
+    expect(within(talon).getByRole("button", { name: "Mandar recordatorio" })).toHaveClass("ui-boton-cliente");
+  });
+
+  it("también se marca en la semana", async () => {
+    conAncho(1366);
+    backend({}, OWNER, [CONFIRMO]);
+    const usuario = await montar();
+    await usuario.click(screen.getByRole("button", { name: "Semana" }));
+    expect(await screen.findByRole("button", { name: /confirmó que viene Lucía/ })).toBeInTheDocument();
+  });
+
+  it("el filtro de estado dice 'Agendado' y sigue pidiendo `confirmed`", async () => {
+    conAncho(1366);
+    const b = backend();
+    const usuario = await montar();
+    await usuario.selectOptions(screen.getByLabelText("Estado"), "Agendado");
+    await waitFor(() => expect(b.llamadas.some((l) => l.url.includes("estado=confirmed") && !l.url.includes("estado=pending"))).toBe(true));
+    expect(screen.queryByText("Confirmado")).toBeNull();
   });
 });
 
@@ -440,7 +560,7 @@ describe("lista de espera", () => {
 
   async function abrir() {
     const usuario = await montar();
-    await usuario.click(await screen.findByRole("button", { name: "Lista de espera" }));
+    await usuario.click(await screen.findByRole("button", { name: /^Lista de espera/ }));
     return { usuario, dialogo: screen.getByRole("dialog", { name: "Lista de espera" }) };
   }
 
@@ -450,7 +570,7 @@ describe("lista de espera", () => {
     await within(dialogo).findByText("Juana Inventada");
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Lista de espera" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^Lista de espera/ })).toHaveFocus();
   });
 
   it("cargando, lista y vacía", async () => {
@@ -459,16 +579,17 @@ describe("lista de espera", () => {
     const { dialogo } = await abrir();
     expect(dialogo).toHaveTextContent("Cargando");
     await carga.soltar(espera([]));
-    expect(await within(dialogo).findByText("No hay nadie en lista de espera.")).toBeInTheDocument();
+    expect(await within(dialogo).findByText("No hay nadie esperando.")).toBeInTheDocument();
   });
 
   it("si falla la carga, avisa y deja reintentar", async () => {
-    const b = backend({ "GET /lista-espera": [{ status: 503 }, { status: 503 }, espera([PEDIDO])] });
+    // La primera lectura es la del número del botón.
+    const b = backend({ "GET /lista-espera": [{ status: 503 }, { status: 503 }, { status: 503 }, espera([PEDIDO])] });
     const { usuario, dialogo } = await abrir();
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent("No pudimos cargar la lista de espera.");
     // Si vuelve a fallar, el botón sigue ahí con el foco.
     await usuario.click(within(dialogo).getByRole("button", { name: "Reintentar" }));
-    await waitFor(() => expect(b.cuantas("GET /lista-espera")).toBe(2));
+    await waitFor(() => expect(b.cuantas("GET /lista-espera")).toBe(3));
     expect(within(dialogo).getByRole("button", { name: "Reintentar" })).toHaveFocus();
     await usuario.keyboard("{Enter}");
     expect(await within(dialogo).findByText("Juana Inventada")).toBeInTheDocument();
@@ -523,7 +644,7 @@ describe("lista de espera", () => {
     const hecho = within(dialogo).getByText("Listo, lo diste de baja.");
     expect(hecho).toHaveAttribute("role", "status");
     expect(hecho).toHaveFocus();
-    expect(within(dialogo).getByText("No hay nadie en lista de espera.")).toBeInTheDocument();
+    expect(within(dialogo).getByText("No hay nadie esperando.")).toBeInTheDocument();
   });
 
   it("sin respuesta al dar de baja no ofrece repetir, y sin conexión el botón queda", async () => {
@@ -531,8 +652,9 @@ describe("lista de espera", () => {
     const b = backend({
       "GET /lista-espera": () => {
         lecturas += 1;
-        if (lecturas === 2) return Promise.reject(new TypeError("Failed to fetch"));
-        return espera(lecturas === 1 ? [PEDIDO] : []);
+        // La primera es la del número del botón y la segunda, la de la hoja.
+        if (lecturas === 3) return Promise.reject(new TypeError("Failed to fetch"));
+        return espera(lecturas <= 2 ? [PEDIDO] : []);
       },
       "DELETE /lista-espera/w-1": () => Promise.reject(new TypeError("Failed to fetch")),
     });
@@ -547,7 +669,7 @@ describe("lista de espera", () => {
     // Escape hace lo mismo que el único botón.
     await usuario.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(await within(dialogo).findByText("No hay nadie en lista de espera.")).toBeInTheDocument();
+    expect(await within(dialogo).findByText("No hay nadie esperando.")).toBeInTheDocument();
     expect(document.activeElement).not.toBe(document.body);
     expect(b.cuantas("DELETE /lista-espera/w-1")).toBe(1);
   });
@@ -559,14 +681,15 @@ describe("lista de espera", () => {
     const estilos = document.head.appendChild(document.createElement("style"));
     estilos.textContent = readFileSync(join(process.cwd(), "src/paginas/turnos/agenda.css"), "utf-8");
     const b = backend({
-      "GET /lista-espera": [espera([PEDIDO]), espera([])],
+      "GET /lista-espera": [espera([PEDIDO]), espera([PEDIDO]), espera([])],
       "DELETE /lista-espera/w-1": [{ status, cuerpo: { detail: { codigo: "pedido_cerrado", mensaje } } }],
     });
     const { usuario, dialogo } = await preguntar();
     await usuario.click(screen.getByRole("button", { name: "Sí, dar de baja" }));
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent(texto);
-    expect(await within(dialogo).findByText("No hay nadie en lista de espera.")).toBeInTheDocument();
-    expect(b.cuantas("GET /lista-espera")).toBe(2);
+    expect(await within(dialogo).findByText("No hay nadie esperando.")).toBeInTheDocument();
+    // El número del botón, la hoja y, tras el rechazo, las dos otra vez.
+    expect(b.cuantas("GET /lista-espera")).toBe(4);
     expect(within(dialogo).getByRole("alert")).toHaveFocus();
     expect(getComputedStyle(document.activeElement!).display).not.toBe("none");
     expect(getComputedStyle(dialogo.querySelector(".espera-estado")!).display).toBe("none");
@@ -932,7 +1055,7 @@ describe("área táctil, con las hojas de estilo de verdad", () => {
     await screen.findByRole("textbox", { name: "Notas internas" });
     expect(medir([...screen.getByRole("dialog").querySelectorAll("button, textarea")])).toEqual([]);
     await usuario.keyboard("{Escape}");
-    await usuario.click(screen.getByRole("button", { name: "Lista de espera" }));
+    await usuario.click(screen.getByRole("button", { name: /^Lista de espera/ }));
     await usuario.click(await screen.findByRole("button", { name: /Dar de baja el pedido/ }));
     expect(medir([...screen.getByRole("dialog").querySelectorAll("button"), ...screen.getByRole("alertdialog").querySelectorAll("button")])).toEqual([]);
     estilo.remove();

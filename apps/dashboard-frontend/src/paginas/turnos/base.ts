@@ -1,7 +1,7 @@
 import { listarProfesionales, listarServicios, serviciosDeProfesional, type Profesional, type Servicio } from "../../api/catalogo";
 import { listarClientes, type Cliente } from "../../api/turnos";
 
-/** Datos de referencia para los selectores y para poner nombres a los packs. */
+/** Datos de referencia para los selectores. */
 export interface Base {
   profesionales: Profesional[];
   servicios: Servicio[];

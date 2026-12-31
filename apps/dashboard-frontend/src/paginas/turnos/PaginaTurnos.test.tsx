@@ -143,11 +143,13 @@ describe("agenda por día", () => {
     expect(consultasDeAgenda(b).at(-1)?.url).not.toContain("cancelled");
   });
 
-  it("en computadora deja a la vista el talón del próximo turno y cambia al tocar otro", async () => {
+  it("en computadora, sin huecos esperados, no hay nada elegido hasta tocar un turno", async () => {
     conAncho(1366);
     backend();
     const { u, a } = await montar();
     const panel = await within(a).findByRole("complementary", { name: "El talón que tocaste" });
+    expect(within(panel).getByText("Tocá un turno o un hueco para verlo.")).toBeInTheDocument();
+    await u.click(within(a).getByRole("button", { name: /Lucía P\./ }));
     expect(await within(panel).findByRole("heading", { name: "Lucía Pérez" })).toBeInTheDocument();
     expect(within(panel).getByText("10:00 a 10:30 · con Ana")).toBeInTheDocument();
     await u.click(within(a).getByRole("button", { name: /Diego R\./ }));
@@ -299,7 +301,7 @@ describe("agenda por día", () => {
     expect(await screen.findByText(/no se pudo actualizar Google Calendar/)).toBeInTheDocument();
   });
 
-  it("sin approve_bookings se ve todo pero no hay acciones, ni alta, ni franja de pedidos, ni alta de packs", async () => {
+  it("sin approve_bookings se ve todo pero no hay acciones, ni alta, ni franja de pedidos", async () => {
     const b = backend({}, SOLO_VER);
     const { u, a } = await montar();
     const hoja = await abrir(u, a, /Lucía P\./);
@@ -307,7 +309,6 @@ describe("agenda por día", () => {
     expect(screen.queryByRole("button", { name: "Nuevo turno" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Revisar" })).toBeNull();
     expect(screen.queryByText(/tu OK/)).toBeNull();
-    expect(screen.queryByRole("form", { name: "Asignar pack" })).toBeNull();
     expect(screen.getByText(/Solo podés ver los turnos/)).toBeInTheDocument();
     // Los pedidos de turno nuevo ni se consultan.
     expect(b.llamadas.filter((l) => l.url.includes("estado=pending") && !l.url.includes("estado=confirmed"))).toEqual([]);
@@ -347,25 +348,26 @@ describe("agenda por día", () => {
   });
 });
 
-describe("actuar sobre el talón que el panel muestra por defecto", () => {
+describe("actuar sobre el talón del panel", () => {
   const EN_CURSO = turno({ id: "t-1" }, DIA_PASADO);
   const SIGUIENTE = turno({ id: "t-4", customer_name: "Sol Díaz" }, DIA_PASADO, "15");
 
-  /** En computadora, con el primer turno en curso, sin tocar ningún bloque. */
-  async function panelPorDefecto(rutas: Rutas) {
+  /** En computadora, con el primer turno en curso ya tocado. */
+  async function panelConTurno(rutas: Rutas) {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(`${DIA_PASADO}T13:10:00+00:00`));
     conAncho(1366);
     backend(rutas);
     const { u, a } = await montar(DIA_PASADO);
     const panel = await within(a).findByRole("complementary", { name: "El talón que tocaste" });
+    await u.click(await within(a).findByRole("button", { name: /Lucía P\./ }));
     expect(await within(panel).findByRole("heading", { name: "Lucía Pérez" })).toBeInTheDocument();
     return { u, a, panel };
   }
 
   it("al completarlo queda en el panel con el sello HECHO y el foco no se pierde", async () => {
     let hecho = false;
-    const { u, a, panel } = await panelPorDefecto({
+    const { u, a, panel } = await panelConTurno({
       "GET /turnos": (c, url) =>
         turnosDe({ agenda: [hecho ? { ...EN_CURSO, status: "completed" } : EN_CURSO, SIGUIENTE] })(c, url),
       "POST /turnos/t-1/completar": () => {
@@ -381,9 +383,9 @@ describe("actuar sobre el talón que el panel muestra por defecto", () => {
     expect(within(a).getByRole("status")).toHaveTextContent("Marcado como completado.");
   });
 
-  it("si otro usuario ya lo había cambiado, el motivo queda a la vista aunque el panel pase a otro", async () => {
+  it("si otro usuario ya lo había cambiado, el motivo queda a la vista aunque el turno salga del panel", async () => {
     let cancelado = false;
-    const { u, a, panel } = await panelPorDefecto({
+    const { u, a, panel } = await panelConTurno({
       "GET /turnos": (c, url) => turnosDe({ agenda: cancelado ? [SIGUIENTE] : [EN_CURSO, SIGUIENTE] })(c, url),
       "POST /turnos/t-1/completar": () => {
         cancelado = true;
@@ -392,7 +394,7 @@ describe("actuar sobre el talón que el panel muestra por defecto", () => {
     });
     await u.click(within(panel).getByRole("button", { name: "Marcar completado" }));
     await u.click(within(panel).getByRole("button", { name: "Sí" }));
-    expect(await within(panel).findByRole("heading", { name: "Sol Díaz" })).toBeInTheDocument();
+    expect(await within(panel).findByText("Tocá un turno o un hueco para verlo.")).toBeInTheDocument();
     expect(within(a).getByRole("alert")).toHaveTextContent("El turno ya está cancelado.");
   });
 });
@@ -766,7 +768,7 @@ describe("pedidos que esperan el OK", () => {
   });
 });
 
-describe("alta de turnos y packs", () => {
+describe("alta de turnos", () => {
   async function abrirAlta() {
     const u = userEvent.setup();
     montarConSesion(<PaginaTurnos />);
@@ -861,46 +863,5 @@ describe("alta de turnos y packs", () => {
     await u.keyboard("{Escape}");
     await u.click((screen.getAllByRole("button", { name: "Nuevo turno" }))[0] as HTMLElement);
     expect(screen.getByLabelText("Cliente")).toHaveValue("c-1");
-  });
-
-  it("lista los packs con su consumo y asigna uno manual", async () => {
-    const pack = {
-      id: "k-1",
-      end_customer_id: "c-1",
-      service_id: "s-1",
-      total_sessions: 5,
-      used_sessions: 2,
-      origin: "manual_grant",
-      expires_at: null,
-    };
-    const b = backend({
-      "GET /packs": [{ cuerpo: { packs: [pack] } }],
-      "POST /packs": () => ({ status: 201, cuerpo: { id: "k-2" } }),
-    });
-    const u = userEvent.setup();
-    montarConSesion(<PaginaTurnos />);
-    const k = await screen.findByRole("region", { name: "Packs" });
-    expect(await within(k).findByText("2 de 5 usadas")).toBeInTheDocument();
-    expect(within(k).getByText("Sin vencimiento")).toBeInTheDocument();
-    await u.selectOptions(within(k).getByLabelText("Cliente del pack"), "c-1");
-    await u.selectOptions(within(k).getByLabelText("Servicio del pack"), "s-1");
-    await u.type(within(k).getByLabelText("Cantidad de sesiones"), "10");
-    await u.click(within(k).getByRole("button", { name: "Asignar pack" }));
-    expect(await within(k).findByText("Pack asignado.")).toBeInTheDocument();
-    expect(b.llamadas.find((l) => l.clave === "POST /packs")?.cuerpo).toEqual({
-      end_customer_id: "c-1",
-      service_id: "s-1",
-      total_sessions: 10,
-    });
-  });
-
-  it("valida la cantidad de sesiones del pack", async () => {
-    const b = backend();
-    const u = userEvent.setup();
-    montarConSesion(<PaginaTurnos />);
-    const k = await screen.findByRole("region", { name: "Packs" });
-    await u.click(await within(k).findByRole("button", { name: "Asignar pack" }));
-    expect(within(k).getByText(/Indicá cuántas sesiones/)).toBeInTheDocument();
-    expect(b.cuantas("POST /packs")).toBe(0);
   });
 });

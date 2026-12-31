@@ -48,7 +48,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 ## Turnos y cambios de horario
 
 - `/turnos` (pestaña "Agenda"): el día en una grilla por profesional (uno por vez en celular) o la semana, el talón de
-  cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), el alta y los packs. Gestionar turnos (aprobar,
+  cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), y el alta. Gestionar turnos (aprobar,
   rechazar, mover, cancelar, completar, crear) requiere `approve_bookings` y `view_bookings`; sin `approve_bookings` la
   pantalla es de solo lectura.
   La vista elegida (Día o Semana) se recuerda en el dispositivo.
@@ -56,13 +56,16 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
   se piden salvo que se elija ese estado en el filtro.
 - Huecos libres (vista de día sin filtro de estado, `GET /agenda`): bloques "Hueco libre / Sin reservar" de los espacios
-  que no terminaron, de 30 minutos o más (o más cortos si alguien los espera). En el panel queda elegido el primero del
-  día. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
+  que no terminaron, de 30 minutos o más (o más cortos si alguien los espera); con gente en lista de espera van en
+  amarillo con "{n} en lista de espera". En el panel queda elegido el primero de esos; si no hay ninguno, nada. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
   quién escribirle lo decide el servidor. "Lista de espera avisada" se recuerda solo mientras se está en ese día: la API
   no lista los avisos enviados. Si `/agenda` falla, los turnos se ven igual y se puede reintentar.
 - "Mandar recordatorio" en un turno confirmado que no empezó usa la misma hoja de Hoy (`compartido/mensajes/`); con
   `recordatorio_enviado` dice "Recordatorio enviado".
-- "Lista de espera" abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
+- El estado `confirmed` se lee "Agendado". Si el cliente confirmó desde su enlace (`cliente_confirmo`), la grilla y la
+  semana en columnas muestran "✓" antes del nombre y el talón "✓ Viene", con el recordatorio como botón secundario. La
+  base borra esa marca cuando el turno cambia de horario.
+- "Lista de espera (n)" (sin número si no hay nadie o no se pudo saber) abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
   baja de cada uno (`DELETE`).
 - Notas internas (`compartido/NotasInternas.tsx`), en el talón del turno y en la ficha del cliente: se editan con
   `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
@@ -118,7 +121,9 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
     (`paginas/clientes/fechas.ts`). La API no informa el total: con exactamente 50 clientes igual aparece "Siguientes".
   - Ficha: contacto, canales, datos adicionales (`end_customer_extra_fields` de los ajustes del local), visitas, "viene
     cada" (con menos de tres visitas, "—"), última vez, packs de sesiones y próximo turno. Asignar un pack requiere
-    `approve_bookings`. La lista general de packs sigue en `/turnos`.
+    `approve_bookings`. La lista general de packs está en `/packs`.
+- `/packs` ("Más" → "Packs", `view_bookings`): la lista de los packs de todo el negocio (cliente, servicio, sesiones
+  usadas y vencimiento; los agotados y los vencidos, al final). Es de consulta: se asignan en la ficha.
   - Alta y edición (`manage_customers`), asignar pack, unión y anonimización se abren en la hoja compartida
     (`compartido/ui/Hoja.tsx`): se cierran con Escape, con su botón o tocando el velo (no con un pedido en curso) y
     devuelven el foco a lo que las abrió. En alta, edición y asignar pack, salir con algo cambiado (también con Atrás,

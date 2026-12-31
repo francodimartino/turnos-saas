@@ -1,34 +1,13 @@
+import { diaDeCalendario as diaDe, fechaCorta, type DiaDeCalendario as Dia } from "../../compartido/fechaCorta";
 import { ZONA_HORARIA } from "../../compartido/formato";
 
+export { fechaCorta };
+
 const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const DIA_MS = 24 * 60 * 60 * 1000;
-
-interface Dia {
-  anio: number;
-  mes: number;
-  dia: number;
-}
-
-/** El día de calendario en el local. Una fecha sin hora ("2026-12-09") ya viene en esa zona y se toma tal cual. */
-function diaDe(valor: string | Date): Dia {
-  const texto =
-    typeof valor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valor)
-      ? valor
-      : new Intl.DateTimeFormat("en-CA", { timeZone: ZONA_HORARIA }).format(new Date(valor));
-  const [anio = 0, mes = 1, dia = 1] = texto.split("-").map(Number);
-  return { anio, mes, dia };
-}
 
 const enUtc = ({ anio, mes, dia }: Dia) => Date.UTC(anio, mes - 1, dia);
 const diaSemana = (d: Dia) => DIAS[new Date(enUtc(d)).getUTCDay()] ?? "";
-
-/** "9 dic"; con el año si no es el actual. */
-export function fechaCorta(valor: string, hoy: Date = new Date()): string {
-  const d = diaDe(valor);
-  const base = `${d.dia} ${MESES[d.mes - 1]}`;
-  return d.anio === diaDe(hoy).anio ? base : `${base} ${d.anio}`;
-}
 
 /** "jue 31"; con el mes si no es el actual. */
 export function diaDeTurno(valor: string, hoy: Date = new Date()): string {

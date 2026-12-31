@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { leerAgenda } from "../../api/agenda";
+import { leerAgenda, listarEspera } from "../../api/agenda";
 import { listarBloqueosEntre, listarTodasLasReglas, type Profesional } from "../../api/catalogo";
 import { ESTADOS_TURNO, LIMITE_TURNOS, listarTurnos, type EstadoTurno, type Turno } from "../../api/turnos";
 import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes/HojaDeMensajes";
@@ -33,7 +33,7 @@ const EN_AGENDA: readonly EstadoTurno[] = ["pending", "confirmed", "completed"];
 
 const ETIQUETA_FILTRO: Record<EstadoTurno, string> = {
   pending: "Pendiente de aprobación",
-  confirmed: "Confirmado",
+  confirmed: "Agendado",
   cancelled: "Cancelado",
   completed: "Completado",
 };
@@ -115,6 +115,15 @@ export function Agenda(props: Props) {
   const { carga: cargaHorarios } = useCarga(cargarHorarios);
   const horarios = cargaHorarios.estado === "lista" ? cargaHorarios.datos : { reglas: [], bloqueos: [], fallo: false };
 
+  // Cuántos esperan, para el botón. Si no se puede saber, el botón va sin número (la hoja dice qué pasó).
+  const contarEspera = useCallback(
+    async () => (await listarEspera()).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version],
+  );
+  const { carga: cargaEspera, recargar: recontarEspera } = useCarga(contarEspera);
+  const enEspera = cargaEspera.estado === "lista" ? cargaEspera.datos : 0;
+
   useEffect(() => {
     if (enfocarAviso > 0) (cajaAviso.current ?? titulo.current)?.focus();
   }, [enfocarAviso]);
@@ -164,12 +173,11 @@ export function Agenda(props: Props) {
   const enPanel = conPanel && vista === "dia";
   // Sin turnos que mirar (cargando, error o día vacío) el panel no ocupa lugar.
   const conTalonAlCostado = enPanel && hayGrilla;
-  // Al costado siempre hay un talón: el que se tocó o, si no, el primer hueco del día o el próximo turno.
-  const proximo = bloques.find((b) => b.tipo === "turno" && b.turno.status !== "completed" && b.hasta > 0 && Date.parse(b.turno.end_at) > ahora);
+  // Al costado va el talón que se tocó o, si no, el del primer hueco que alguien espera; sin ninguno, nada elegido.
   const tocado = elegido === null ? undefined : conocidos.get(elegido);
   const huecoTocado = elegido === null ? undefined : huecos.find((h) => h.clave === elegido);
-  const huecoVisto = huecoTocado ?? (enPanel && !tocado ? huecos[0] : undefined);
-  const detalle = huecoVisto ? undefined : (tocado ?? (enPanel ? proximo?.turno : undefined));
+  const huecoVisto = huecoTocado ?? (enPanel && !tocado ? huecos.find((h) => h.personas_en_espera > 0) : undefined);
+  const detalle = huecoVisto ? undefined : tocado;
   const enHoja = !enPanel && (tocado !== undefined || huecoTocado !== undefined);
   // Si lo tocado dejó de estar (turno cancelado o movido, hueco ocupado), se olvida.
   if (elegido !== null && turnos !== null && pedidos.carga === "lista" && !tocado && !huecoTocado) setElegido(null);
@@ -236,11 +244,6 @@ export function Agenda(props: Props) {
     setEnfocarAviso((n) => n + 1);
   }
 
-  /** Al actuar sobre el turno que el panel muestra por defecto, queda elegido: no salta a otro mientras tanto. */
-  function alActuar() {
-    if (enPanel && detalle) setElegido(detalle.id);
-  }
-
   const cambiarVista = (nueva: VistaAgenda) => pedirCierre(() => verVista(nueva));
   const irA = (nuevo: string) => pedirCierre(() => verDia(nuevo));
 
@@ -286,7 +289,6 @@ export function Agenda(props: Props) {
       diaVisible={vista === "dia" ? dia : diaDe(detalle.start_at)}
       puedeGestionar={puedeGestionar}
       alCambiar={alCambiar}
-      alActuar={alActuar}
       alHacer={alHacer}
     />
   ) : (
@@ -479,6 +481,9 @@ export function Agenda(props: Props) {
             </label>
           </div>
         </details>
+        <Boton variante="contorno" className="agenda-espera" onClick={() => setVerEspera(true)}>
+          {enEspera > 0 ? `Lista de espera (${enEspera})` : "Lista de espera"}
+        </Boton>
       </div>
       {vista === "semana" && (
         <div className="agenda-opciones" role="group" aria-label="Equipo">
@@ -512,10 +517,6 @@ export function Agenda(props: Props) {
         </div>
       )}
 
-      <Boton variante="contorno" className="agenda-espera" onClick={() => setVerEspera(true)}>
-        Lista de espera
-      </Boton>
-
       {libres === null && (
         <div className="agenda-franja agenda-franja-error">
           <p role="alert">No pudimos cargar los huecos libres.</p>
@@ -534,7 +535,7 @@ export function Agenda(props: Props) {
         {conTalonAlCostado && (
           <aside ref={panel} className="agenda-panel" aria-label="El talón que tocaste" tabIndex={-1}>
             <p className="agenda-panel-rotulo">El talón que tocaste</p>
-            {talon ?? <p>Tocá un turno para ver su talón.</p>}
+            {talon ?? <p>Tocá un turno o un hueco para verlo.</p>}
           </aside>
         )}
       </div>
@@ -573,7 +574,15 @@ export function Agenda(props: Props) {
         />
       )}
       {verEspera && (
-        <ListaDeEspera puedeGestionar={puedeGestionar} alCambiar={() => alCambiar(undefined)} alCerrar={() => setVerEspera(false)} />
+        <ListaDeEspera
+          puedeGestionar={puedeGestionar}
+          alCambiar={() => alCambiar(undefined)}
+          alCerrar={() => {
+            setVerEspera(false);
+            // La hoja pidió la lista de nuevo: pudo anotarse alguien.
+            recontarEspera();
+          }}
+        />
       )}
     </section>
   );
