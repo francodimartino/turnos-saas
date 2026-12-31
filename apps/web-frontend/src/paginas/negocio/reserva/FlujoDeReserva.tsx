@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorApi, type HorarioOcupado } from "../../../api/cliente";
 import type { MisDatos } from "../../../api/datos";
 import type { Negocio } from "../../../api/negocios";
@@ -12,6 +11,7 @@ import type { ResultadoDeEnvio } from "../../../compartido/acceso/WidgetTurnstil
 import { instanteDe } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
+import { NoSabemos, useVerEnMisTurnos } from "../../../compartido/NoSabemos";
 import { Talon } from "./talon/Talon";
 import { VERSION_POLITICA } from "../../../politica";
 import { CodigoDeReserva } from "./CodigoDeReserva";
@@ -85,6 +85,7 @@ export function FlujoDeReserva(props: Props) {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const { enviando, ejecutar } = useUnoALaVez();
   const titulo = useRef<HTMLHeadingElement>(null);
+  const verEnMisTurnos = useVerEnMisTurnos(slug);
   const [enfocar, setEnfocar] = useState<{ campo: CampoDelFormulario } | null>(null);
   // El horario que se ocupó, a quién se le pidió (`null`: "cualquiera") y lo que el servidor ofrece en su lugar.
   const [ocupado, setOcupado] = useState<{ inicio: string; pedido: string | null; respuesta: HorarioOcupado | null } | null>(null);
@@ -138,9 +139,8 @@ export function FlujoDeReserva(props: Props) {
     const telefono = normalizarTelefono(escritos.telefono);
     const pedido = conQuien ?? (candidatos.length === 1 ? candidatos[0]! : null);
     // Un reintento tras un corte repite la misma clave y el mismo cuerpo; otro pedido lleva otra clave.
-    const clave = intento.para(
-      huellaDelPedido({ servicioId: servicio.id, inicio: elegido.inicio, profesional: pedido, nombre, telefono, aceptaPolitica: escritos.aceptaPolitica }),
-    );
+    const enviado = intento.completar({ servicioId: servicio.id, inicio: elegido.inicio, profesional: pedido, nombre, telefono, aceptaPolitica: escritos.aceptaPolitica });
+    const clave = intento.para(huellaDelPedido(enviado));
     try {
       const reserva = await reservar(
         slug,
@@ -148,10 +148,10 @@ export function FlujoDeReserva(props: Props) {
           servicio_id: servicio.id,
           profesional_id: pedido,
           inicio: elegido.inicio,
-          nombre,
-          telefono,
-          acepta_politica: escritos.aceptaPolitica,
-          version_politica: escritos.aceptaPolitica ? VERSION_POLITICA : null,
+          nombre: enviado.nombre,
+          telefono: enviado.telefono,
+          acepta_politica: enviado.aceptaPolitica,
+          version_politica: enviado.aceptaPolitica ? VERSION_POLITICA : null,
         },
         clave,
         senal,
@@ -169,6 +169,7 @@ export function FlujoDeReserva(props: Props) {
       const fallo = falloAlReservar(e);
       // Ese intento ya no sirve: el próximo pedido empieza con una clave nueva.
       if (fallo.tipo === "nueva_clave") intento.olvidar();
+      if (fallo.tipo === "incierto") intento.quedoSinRespuesta(enviado);
       if (fallo.tipo === "sesion") {
         // La sesión venció: sigue el camino normal (datos y código), sin mensaje de error.
         acceso.pedirOtro();
@@ -232,7 +233,8 @@ export function FlujoDeReserva(props: Props) {
   // la hoja (el foco es de la hoja) o se haya pedido enfocar un campo con error.
   const previo = useRef<{ pantalla: string | null; enfocar: typeof enfocar }>({ pantalla: null, enfocar });
   const hayHoja = ocupado !== null;
-  useEffect(() => {
+  // Antes de pintar: el formulario que tenía el foco ya no está.
+  useLayoutEffect(() => {
     const antes = previo.current;
     previo.current = { pantalla, enfocar };
     if (antes.pantalla !== pantalla && antes.enfocar === enfocar && !hayHoja) titulo.current?.focus();
@@ -313,7 +315,7 @@ export function FlujoDeReserva(props: Props) {
       if (ficha === "datos") {
         return (
           <>
-            {falla !== null && <Falla slug={slug} falla={falla} onElegirOtro={props.onElegirOtro} />}
+            {falla !== null && <Falla falla={falla} onElegirOtro={props.onElegirOtro} />}
             <FormularioDeDatos
               datos={datos}
               onDatos={onDatos}
@@ -332,7 +334,6 @@ export function FlujoDeReserva(props: Props) {
       }
       return (
         <Confirmacion
-          slug={slug}
           sesion={conSesion}
           falla={falla}
           mensaje={mensaje}
@@ -402,6 +403,14 @@ export function FlujoDeReserva(props: Props) {
     );
   })();
 
+  if (falla?.tipo === "incierto") {
+    return (
+      <section className="reserva-paso flujo-reserva">
+        <NoSabemos que="turno" estilo="reserva" onVer={verEnMisTurnos} />
+      </section>
+    );
+  }
+
   return (
     <section className="reserva-paso flujo-reserva" aria-labelledby="flujo-titulo">
       <Talon
@@ -436,7 +445,6 @@ export function FlujoDeReserva(props: Props) {
 
 /** "¿Lo confirmamos?": quien ya ingresó ve sus datos y confirma sin código. */
 function Confirmacion({
-  slug,
   sesion,
   falla,
   mensaje,
@@ -447,7 +455,6 @@ function Confirmacion({
   volver,
   consentimiento,
 }: {
-  slug: string;
   sesion: { email: string | null; datos: MisDatos | null };
   falla: FalloAlReservar | null;
   mensaje: string | null;
@@ -462,7 +469,7 @@ function Confirmacion({
   const { datos } = sesion;
   const email = datos?.email ?? sesion.email;
   const pila = nombreDePila(datos?.nombre);
-  const repetir = falla?.tipo === "reintentar" || falla?.tipo === "incierto" || falla?.tipo === "nueva_clave";
+  const repetir = falla?.tipo === "reintentar" || falla?.tipo === "nueva_clave";
   const texto = falla?.tipo === "nueva_clave" ? "Reservar de nuevo" : repetir ? "Reintentar" : "Confirmar turno";
   const puedeConfirmar = falla === null || repetir;
   return (
@@ -481,7 +488,7 @@ function Confirmacion({
           {mensaje}
         </p>
       )}
-      {falla !== null && <Falla slug={slug} falla={falla} onElegirOtro={onElegirOtro} />}
+      {falla !== null && <Falla falla={falla} onElegirOtro={onElegirOtro} />}
       {puedeConfirmar &&
         (consentimiento !== null ? (
           consentimiento(texto)
@@ -498,7 +505,7 @@ function Confirmacion({
   );
 }
 
-function Falla({ slug, falla, onElegirOtro }: { slug: string; falla: FalloAlReservar; onElegirOtro: (motivo: string) => void }) {
+function Falla({ falla, onElegirOtro }: { falla: FalloAlReservar; onElegirOtro: (motivo: string) => void }) {
   return (
     <>
       <p role="alert" className="mensaje-error">
@@ -508,11 +515,6 @@ function Falla({ slug, falla, onElegirOtro }: { slug: string; falla: FalloAlRese
         <button type="button" className="reserva-principal" onClick={() => onElegirOtro(falla.mensaje)}>
           Elegir otro horario
         </button>
-      )}
-      {falla.tipo === "incierto" && (
-        <Link to={`/${slug}/mis-turnos`} className="reserva-enlace ui-enlace-suelto">
-          Ver mis turnos
-        </Link>
       )}
       {falla.tipo === "politica" && (
         <button type="button" className="reserva-principal" onClick={() => window.location.reload()}>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaCuenta } from "./PaginaCuenta";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 const sesion = vi.hoisted(() => ({
   estado: { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: [] } } as unknown,
@@ -132,10 +133,6 @@ describe("Mi cuenta: cambio de email", () => {
     [error(400, "contrasena_actual_incorrecta", "x"), /La contraseña actual no es correcta/],
     [error(422, "email_invalido", "x"), /no tiene un formato válido/],
     [error(422, "email_igual_al_actual", "x"), /Ese ya es el email de tu cuenta/],
-    [error(503, "email_no_enviado", "x"), /No pudimos enviar el email de confirmación/],
-    [error(503, "email_no_disponible", "x"), /No podemos enviar emails por ahora/],
-    [error(503, "servicio_no_disponible", "x"), /no está disponible/],
-    [error(500, "error_interno", "Algo falló en el servidor"), /Algo falló/],
   ])("muestra un mensaje en español para el error %#", async (respuesta, mensaje) => {
     instalarBackend({ [RUTA]: [respuesta] });
     const u = userEvent.setup();
@@ -146,13 +143,24 @@ describe("Mi cuenta: cambio de email", () => {
     expect(screen.queryByText(/Te enviamos un enlace de confirmación a/)).not.toBeInTheDocument();
   });
 
-  it("sin conexión informa el problema", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("red")));
+  it.each([
+    ["sin conexión", "red" as const],
+    ["con un 500", { status: 500 }],
+    ["con un 503", error(503, "email_no_enviado", "x")],
+  ])("%s no sabe si se pidió: ver cómo quedó relee la sesión y deja el formulario vacío", async (_, respuesta) => {
+    const backend = instalarBackend({
+      [RUTA]: respuesta === "red" ? () => Promise.reject(new TypeError("red")) : [respuesta],
+      "GET /auth/sesion": [{ cuerpo: { user_id: "u-1", tenant_id: "t-1", aal: "aal1", is_owner: false, permisos: [] } }],
+    });
     const u = userEvent.setup();
     montarPantalla(<PaginaCuenta />);
     await llenar(u);
     await enviar(u);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/conectarnos con el servidor/);
+    await mirarComoQuedo(u);
+    expect(backend.cuantas("GET /auth/sesion")).toBe(1);
+    expect(screen.getByLabelText("Email nuevo")).toHaveValue("");
+    expect(screen.getByLabelText("Contraseña actual (para cambiar el email)")).toHaveValue("");
+    expect(backend.cuantas(RUTA)).toBe(1);
   });
 
   it("el owner confirma con un código TOTP y el pedido se reintenta una vez", async () => {

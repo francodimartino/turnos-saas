@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { ErrorApi } from "../../../api/cliente";
 import { verMisDatos, type MisDatos } from "../../../api/datos";
@@ -10,14 +10,16 @@ import { verMisTurnos } from "../../../api/turnos";
 import { AccesoConCodigo } from "../../../compartido/acceso/AccesoConCodigo";
 import { fechaEnZona, fechaLarga, horaEnZona, instanteDe, zonaValida } from "../../../compartido/horarios/fechas";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
-import { EncabezadoNegocio } from "../../../compartido/negocio/EncabezadoNegocio";
+import { NoSabemos, useVerEnMisTurnos } from "../../../compartido/NoSabemos";
 import { normalizarTelefono } from "../../../compartido/telefono";
 import { resultadoIncierto } from "../../../compartido/turnos";
+import { useTituloAjustado } from "../../../compartido/ui/useTituloAjustado";
 import { VERSION_POLITICA } from "../../../politica";
 import { CodigoDeReserva } from "../reserva/CodigoDeReserva";
 import { DATOS_VACIOS, normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "../reserva/datos";
 import { FormularioDeDatos } from "../reserva/FormularioDeDatos";
 import { avisoDeEmail, falloAlReservar } from "../reserva/mensajes";
+import { EncabezadoDelEnlace } from "./EncabezadoDelEnlace";
 import { CargandoEnlace, NoSePudoCargar, SinSalidaPorElEnlace } from "./Estados";
 import { esHuecoNoDisponible, mensajeAlVerElTurno } from "./mensajes";
 import { TalonDelEnlace } from "./TalonDelEnlace";
@@ -32,14 +34,13 @@ type Vista =
   | { tipo: "ofrecido"; hueco: HuecoOfrecido }
   | { tipo: "ocupado" }
   | { tipo: "vencido" }
+  | { tipo: "sin_saber" }
   | { tipo: "tomado"; reserva: Reserva; codigo: string | undefined; email: string | null; nombre: string | null };
 
 type Sesion = null | "error" | { autenticada: false } | { autenticada: true; email: string | null; datos: MisDatos | null };
 
 /** Qué pasa con el botón después de un rechazo que deja la pantalla como estaba. */
-type Falla = { mensaje: string; tipo: "reintentar" | "incierto" | "sin_boton" | "politica" | "otro_email" | "no_cerro" };
-
-const INCIERTO = "No pudimos confirmar si el turno quedó a tu nombre. Reintentá o fijate en Mis turnos.";
+type Falla = { mensaje: string; tipo: "reintentar" | "sin_boton" | "politica" | "otro_email" | "no_cerro" };
 
 const nombreDePila = (nombre: string | null | undefined) => nombre?.trim().split(/\s+/)[0] || null;
 
@@ -95,6 +96,7 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const verEnMisTurnos = useVerEnMisTurnos(slug);
 
   useEffect(() => {
     const c = new AbortController();
@@ -218,14 +220,17 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
       // También ante "ocupado": quien lo ocupó pudo ser un intento propio cuya respuesta no llegó.
       const propio = await buscarPropio(hueco, senal);
       if (senal.aborted) return;
-      if (propio === "sin_sesion") {
-        onCambioDePersona(hueco, "No pudimos confirmar si el turno quedó a tu nombre. Tu sesión venció: pedí un código nuevo para ver cómo quedó.");
-      } else if (propio !== null) {
+      if (propio !== null && propio !== "sin_sesion") {
         const reserva = { id: propio.id, estado: propio.estado, servicio: propio.servicio, profesional: propio.profesional, inicio: propio.inicio, fin: propio.fin, vence_en: null };
         await tomado(reserva, propio.codigo, conocido, senal);
         return;
-      } else if (incierto) setFalla({ tipo: "incierto", mensaje: INCIERTO });
-      else setVista({ tipo: "ocupado" });
+      }
+      // Sin sesión no se puede saber; "Ver cómo quedó" lleva a ingresar en "Mis turnos", sin volver a confirmar solo.
+      if (incierto || propio === "sin_sesion") {
+        setVista({ tipo: "sin_saber" });
+        return;
+      }
+      setVista({ tipo: "ocupado" });
     } else if (esHuecoNoDisponible(e)) {
       setVista({ tipo: "invalido", nota: "El enlace venció o se dio de baja antes de confirmar: con este intento no se tomó el turno." });
     } else if (codigo === "hueco_de_otro_email") {
@@ -314,7 +319,7 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
 
   return (
     <div className="pagina-negocio">
-      <EncabezadoNegocio negocio={negocio} />
+      <EncabezadoDelEnlace negocio={negocio} />
 
       {(vista.tipo === "cargando" || (ofrecido !== null && sesion === null)) && <CargandoEnlace texto="Cargando el horario…" />}
 
@@ -343,10 +348,8 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
       )}
 
       {vista.tipo === "ocupado" && (
-        <SinSalidaPorElEnlace titulo="Uy, ese horario se acaba de ocupar." refTitulo={titulo}>
-          <p role="alert" className="mensaje-error">
-            Ese horario ya no está libre. Si ya lo habías confirmado, está en Mis turnos.
-          </p>
+        <SinSalidaPorElEnlace titulo="Ese horario ya no está libre." refTitulo={titulo}>
+          <p className="reserva-texto">Si ya lo habías confirmado, lo ves en Mis turnos.</p>
           {otroHorario}
           {misTurnos("reserva-enlace")}
         </SinSalidaPorElEnlace>
@@ -357,6 +360,12 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
           {otroHorario}
           {misTurnos("reserva-enlace")}
         </SinSalidaPorElEnlace>
+      )}
+
+      {vista.tipo === "sin_saber" && (
+        <section className="reserva-paso">
+          <NoSabemos que="turno" estilo="reserva" onVer={verEnMisTurnos} />
+        </section>
       )}
 
       {vista.tipo === "tomado" && <Tomado negocio={negocio} zona={zona} vista={vista} refTitulo={titulo} />}
@@ -373,9 +382,9 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
             etiqueta="El horario que se liberó"
           />
           <h2 ref={titulo} tabIndex={-1} className="reserva-titulo">
-            ¿Lo confirmamos?
+            ¿Lo querés?
           </h2>
-          <p className="reserva-texto">El primero que confirme se lo queda.</p>
+          <p className="reserva-texto">Es para el primero que lo pida.</p>
 
           {sesion === "error" ? (
             <>
@@ -448,7 +457,7 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
                   Ingresar con otro email
                 </button>
               )}
-              {(falla === null || falla.tipo === "reintentar" || falla.tipo === "incierto" || falla.tipo === "no_cerro") &&
+              {(falla === null || falla.tipo === "reintentar" || falla.tipo === "no_cerro") &&
                 (ficha !== null ? (
                   <FormularioDeDatos
                     datos={datos}
@@ -468,7 +477,7 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
                     {ocupado && !saliendo ? "Confirmando…" : falla === null || falla.tipo === "no_cerro" ? "Confirmar turno" : "Reintentar"}
                   </button>
                 ))}
-              {(falla?.tipo === "incierto" || falla?.tipo === "sin_boton") && misTurnos("reserva-enlace")}
+              {falla?.tipo === "sin_boton" && misTurnos("reserva-enlace")}
               {falla?.tipo !== "otro_email" && (
                 <button type="button" className="reserva-enlace" disabled={ocupado} onClick={() => void salir(ofrecido)}>
                   {nombreDePila(conSesion.datos?.nombre) === null ? "No soy yo" : `No soy ${nombreDePila(conSesion.datos?.nombre)}`}
@@ -492,8 +501,9 @@ function Tomado({
   negocio: Negocio;
   zona: string;
   vista: Extract<Vista, { tipo: "tomado" }>;
-  refTitulo: Ref<HTMLHeadingElement>;
+  refTitulo: RefObject<HTMLHeadingElement | null>;
 }) {
+  useTituloAjustado(refTitulo);
   const { reserva } = vista;
   const pendiente = reserva.estado === "pending";
   const vence = reserva.vence_en === null ? null : instanteDe(reserva.vence_en);

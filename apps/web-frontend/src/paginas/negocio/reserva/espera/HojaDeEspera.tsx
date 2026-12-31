@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../../../api/cliente";
-import { anotarEnEspera, borrarPedidoEnEspera, type Franja, type PedidoDeEspera } from "../../../../api/espera";
+import { anotarEnEspera, borrarPedidoEnEspera, verPedidosEnEspera, type Franja, type PedidoDeEspera } from "../../../../api/espera";
 import { ahoraDelServidor } from "../../../../api/relojDelServidor";
 import { cerrarSesion } from "../../../../api/sesion";
 import { AccesoConCodigo } from "../../../../compartido/acceso/AccesoConCodigo";
@@ -10,6 +10,8 @@ import { useAccesoPorCodigo } from "../../../../compartido/acceso/useAccesoPorCo
 import type { ResultadoDeEnvio } from "../../../../compartido/acceso/WidgetTurnstile";
 import { fechaEnZona, fechaLarga } from "../../../../compartido/horarios/fechas";
 import { mensajeAlCerrarSesion } from "../../../../compartido/mensajesDeError";
+import { motivoDeNoVer, NoSabemos } from "../../../../compartido/NoSabemos";
+import { resultadoIncierto } from "../../../../compartido/turnos";
 import { VERSION_POLITICA } from "../../../../politica";
 import { CodigoDeReserva } from "../CodigoDeReserva";
 import { DatosConVerificacion } from "../DatosConVerificacion";
@@ -60,6 +62,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   const { enviando, ejecutar } = useUnoALaVez();
   const [franja, setFranja] = useState<Franja>("manana");
   const [dia, setDia] = useState(diaInicial);
+  const [diaDeApertura] = useState(diaInicial);
   const [errorDia, setErrorDia] = useState<string | null>(null);
   const [ficha, setFicha] = useState<"datos" | "consentimiento" | null>(null);
   const [errores, setErrores] = useState<ErroresDelFormulario>({});
@@ -73,6 +76,8 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   const [borrando, setBorrando] = useState<string | null>(null);
   const [baja, setBaja] = useState<{ tipo: "hecho" | "error"; mensaje: string } | null>(null);
   const [bajas, setBajas] = useState(0);
+  /** No se sabe si la última baja se hizo. */
+  const [bajaSinSaber, setBajaSinSaber] = useState(false);
 
   const conSesion = sesion !== null && sesion !== "error" && sesion.autenticada ? sesion : null;
   const anotarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
@@ -121,6 +126,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
     acceso.pedirOtro();
     setFicha(null);
     setHecho(null);
+    setBajaSinSaber(false);
     setSesion({ autenticada: false });
   };
   const alVencerLaSesion = (texto: string) => {
@@ -207,6 +213,8 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
           alVencerLaSesion("Tu sesión venció. Pedí un código nuevo.");
         } else if (e instanceof ErrorApi && e.codigo === "no_encontrado") {
           alCerrarPedido({ tipo: "hecho", mensaje: mensajeAlDarDeBaja(e) });
+        } else if (resultadoIncierto(e)) {
+          setBajaSinSaber(true);
         } else {
           setBaja({ tipo: "error", mensaje: mensajeAlDarDeBaja(e) });
           pedidos.recargar();
@@ -215,6 +223,21 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
         if (!senal.aborted) setBorrando(null);
       }
     });
+
+  /** "Ver cómo quedó" de una baja sin respuesta: vuelve a la hoja con la lista recién leída. */
+  const verComoQuedo = async (senal: AbortSignal): Promise<string | null> => {
+    try {
+      await verPedidosEnEspera(slug, senal);
+    } catch (e) {
+      if (!(e instanceof ErrorApi && e.estado === 401)) return motivoDeNoVer(e);
+    }
+    if (senal.aborted) return null;
+    setBajaSinSaber(false);
+    setHecho(null);
+    pedidos.recargar();
+    setBajas((n) => n + 1);
+    return null;
+  };
 
   const noSoy = () =>
     void ejecutar(async (senal) => {
@@ -498,7 +521,10 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   };
 
   return (
-    <Hoja titulo={sinLugar(dia) ? "No queda nada ese día." : "Lista de espera"} alCerrar={onCerrar} bloqueada={trabajando} className="hoja-espera">
+    <Hoja titulo={dia === diaDeApertura && sinLugar(dia) ? "No queda nada ese día." : "Lista de espera"} alCerrar={onCerrar} bloqueada={trabajando} className="hoja-espera">
+      {bajaSinSaber ? (
+        <NoSabemos que="baja" estilo="panel" onVer={verComoQuedo} />
+      ) : (
       <div className="espera">
         {pantalla !== "hecho" && pantalla !== "ingresar" && (
           <>
@@ -522,6 +548,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
           />
         )}
       </div>
+      )}
     </Hoja>
   );
 }

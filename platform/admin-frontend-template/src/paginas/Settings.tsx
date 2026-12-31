@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { ErrorApi } from "../api/cliente";
 import { CLAVE_PERIODO_GRACIA, MINIMO_PERIODO_GRACIA, guardarSetting, listarSettings } from "../api/panel";
 import { esAccionCancelada, useReautenticar } from "../auth/Reautenticacion";
 import { Hoja } from "../compartido/Hoja";
 import { Boton } from "../compartido/ui/Boton";
 import { Campo } from "../compartido/ui/Campo";
+import { Tarjeta } from "../compartido/ui/Tarjeta";
 import { EstadoCargando, EstadoError, EstadoVacio } from "../compartido/ui/Estados";
 import { mensajeDeError, useCarga } from "../compartido/useCarga";
+import { DESDE_CONTRASENA } from "./cuenta/CambiarContrasena";
 
 /** Claves editables (las mismas que valida el backend); el resto se muestra pero no se edita. */
 const EDITABLES: Record<string, string> = {
@@ -36,7 +39,29 @@ export function Settings() {
           ),
         )
       )}
+      <TuCuenta />
     </section>
+  );
+}
+
+/** La propia cuenta de quien administra: no depende de que los valores de la plataforma carguen. */
+function TuCuenta() {
+  const estado: unknown = useLocation().state;
+  const vuelve = (estado as { desde?: unknown } | null)?.desde === DESDE_CONTRASENA.desde;
+  const fila = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (vuelve) fila.current?.focus();
+  }, [vuelve]);
+  return (
+    <Tarjeta titulo="Tu cuenta">
+      <Link ref={fila} to="/configuracion/contrasena" className="ui-enlace-suelto fila-de-cuenta">
+        <span>
+          <strong>Cambiar contraseña</strong>
+          <small>Cierra tus otras sesiones</small>
+        </span>
+        <span aria-hidden="true">›</span>
+      </Link>
+    </Tarjeta>
   );
 }
 

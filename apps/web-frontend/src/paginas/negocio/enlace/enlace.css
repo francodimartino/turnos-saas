@@ -35,17 +35,17 @@
 }
 
 .enlace-talon .ui-talon-cuerpo {
-  padding: 20px 20px 14px;
+  padding: 20px;
 }
 
-.enlace-talon .ui-talon-pie {
-  padding: 16px 20px 20px;
+/* Con `.ui-talon` delante le gana a las muescas en rem de la variante "tarea". */
+.ui-talon.enlace-talon .ui-talon-pie {
+  --ui-muesca: 22px;
+  padding: 14px 20px;
   font-size: 16px;
 }
 
-/* El sello va arriba: la primera línea le deja el lugar. */
 .enlace-talon-rotulo {
-  min-height: 30px;
   font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
@@ -68,22 +68,50 @@
   line-height: 1.2;
 }
 
+/* El sello va entero adentro, arriba a la derecha; con sello, la hora baja para que no la tape. */
 .enlace-talon .ui-sello {
-  top: -4px;
-  right: 10px;
-  border-width: 4px;
+  top: 20px;
+  right: 16px;
+  padding: 0 12px;
+  line-height: 1.15;
+  border-width: 5px;
+  border-radius: 12px;
   border-color: var(--negocio-acento);
   color: var(--negocio-acento);
-  font-size: 22px;
+  font-size: 28px;
   white-space: nowrap;
 }
 
-/* En las pantallas más angostas el sello se achica para no tapar el código del turno. */
+.enlace-talon-sellado .enlace-talon-hora {
+  margin-top: 40px;
+}
+
+/* "CONFIRMADO" y "CANCELADO" son más anchos: antes de llegar a 390 px ya taparían el código, así que bajan. */
+@media (max-width: 389px) {
+  .enlace-talon-sello-largo .ui-sello {
+    top: 46px;
+  }
+
+  .enlace-talon-sello-largo .enlace-talon-hora {
+    margin-top: 76px;
+  }
+}
+
+/* En las pantallas más angostas el sello va debajo de "Tu turno" y es más chico. */
 @media (max-width: 359px) {
+  .enlace-talon-hora {
+    font-size: 64px;
+  }
+
   .enlace-talon .ui-sello {
-    top: 3px;
-    border-width: 3px;
-    font-size: 16px;
+    top: 46px;
+    right: 12px;
+    border-width: 4px;
+    font-size: 22px;
+  }
+
+  .enlace-talon-sellado .enlace-talon-hora {
+    margin-top: 76px;
   }
 }
 
@@ -128,6 +156,23 @@
   from {
     opacity: 0;
   }
+}
+
+/* El contacto del local: debajo de las acciones, separado por una línea. Es texto, se puede seleccionar. */
+.enlace-contacto {
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.enlace-contacto p {
+  margin: 0;
+}
+
+.enlace-contacto-rotulo {
+  font-size: 14px;
+  font-weight: 700;
 }
 
 /* Las hojas se dibujan fuera de la página: no llevan los colores del negocio. */

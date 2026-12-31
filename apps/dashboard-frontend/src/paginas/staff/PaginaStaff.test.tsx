@@ -105,7 +105,11 @@ describe("PaginaStaff", () => {
   it("desactiva con confirmación y reactiva, y recarga la lista", async () => {
     const backend = instalarBackend({
       "GET /auth/sesion": [OWNER],
-      "GET /staff": [STAFF(YO, BETO, CARLA), STAFF(YO, { ...BETO, is_active: false }, CARLA)],
+      "GET /staff": [
+        STAFF(YO, BETO, CARLA),
+        STAFF(YO, { ...BETO, is_active: false }, CARLA),
+        STAFF(YO, { ...BETO, is_active: false }, { ...CARLA, is_active: true, invitacion_pendiente: true }),
+      ],
       "POST /staff/u-2/desactivar": () => ({ cuerpo: { id: "u-2", is_owner: false, is_active: false } }),
       "POST /staff/u-3/reactivar": () => ({ cuerpo: { id: "u-3", is_owner: false, is_active: true } }),
     });
@@ -124,7 +128,10 @@ describe("PaginaStaff", () => {
     expect(screen.queryByText("Beto Gómez fue desactivada.")).not.toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Reactivar a Carla Ruiz" }));
     await waitFor(() => expect(backend.cuantas("POST /staff/u-3/reactivar")).toBe(1));
-    expect(await screen.findByText("Carla Ruiz fue reactivada.")).toHaveFocus();
+    // No vuelve de una: queda como invitación pendiente hasta que acepte.
+    expect(await screen.findByText("Invitación enviada.")).toHaveFocus();
+    expect(screen.getByText("Invitación pendiente.")).toBeInTheDocument();
+    expect(screen.queryByText(/fue reactivada/)).not.toBeInTheDocument();
   });
 
   it("invitar: manda email y permisos elegidos, y avisa", async () => {
@@ -490,16 +497,18 @@ describe("PaginaStaff", () => {
     await u.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Guardado")).toHaveFocus();
     expect(screen.getByRole("switch", { name: "Editar precios" })).toBeChecked();
-    await u.click(screen.getByRole("button", { name: "Desactivar a Beto Gómez" }));
-    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
-    expect(await screen.findByText("Beto Gómez fue desactivada.")).toHaveFocus();
-    await u.click(screen.getByRole("button", { name: "Reactivar a Beto Gómez" }));
-    expect(await screen.findByText("Beto Gómez fue reactivada.")).toHaveFocus();
     await u.click(screen.getByRole("button", { name: "Hacer owner a Beto Gómez" }));
     expect(await screen.findByText("Beto Gómez ahora es owner.")).toHaveFocus();
     expect(screen.getByRole("heading", { name: "Beto Gómez" })).toBeInTheDocument();
     await u.click(screen.getByRole("button", { name: "Quitar owner a Beto Gómez" }));
     expect(await screen.findByText("Beto Gómez ya no es owner.")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Desactivar a Beto Gómez" }));
+    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    expect(await screen.findByText("Beto Gómez fue desactivada.")).toHaveFocus();
+    await u.click(screen.getByRole("button", { name: "Reactivar a Beto Gómez" }));
+    expect(await screen.findByText("Invitación enviada.")).toHaveFocus();
+    expect(screen.getByText("Invitación pendiente.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hacer owner a Beto Gómez" })).not.toBeInTheDocument();
     await volver(u);
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar el equipo.");
   });

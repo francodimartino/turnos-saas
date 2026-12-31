@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaCuenta } from "./PaginaCuenta";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 const sesion = vi.hoisted(() => ({
   estado: { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: [] } } as unknown,
@@ -247,9 +248,6 @@ describe("PaginaCuenta: errores del servidor", () => {
     [error(429, "demasiados_intentos", "x", { "Retry-After": "90" }), /2 minutos/],
     [error(429, "demasiados_intentos", "x"), /Esperá un rato/],
     [error(502, "sesiones_no_cerradas", "x"), /se cambió, pero no pudimos cerrar tus otras sesiones/],
-    [error(502, "auth_no_disponible", "x"), /no está disponible/],
-    [error(503, "servicio_no_disponible", "x"), /no está disponible/],
-    [error(500, "error_interno", "Algo falló en el servidor"), /Algo falló/],
   ])("muestra un mensaje en español para %#", async (respuesta, mensaje) => {
     instalarBackend({ [RUTA]: [respuesta] });
     const u = userEvent.setup();
@@ -260,13 +258,22 @@ describe("PaginaCuenta: errores del servidor", () => {
     expect(screen.getByRole("button", { name: "Cambiar contraseña" })).toBeEnabled();
   });
 
-  it("sin conexión informa el problema", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("red")));
+  it.each([
+    ["sin conexión", "red" as const],
+    ["con un 500", { status: 500 }],
+    ["con un 503", error(503, "servicio_no_disponible", "x")],
+  ])("%s no sabe si se cambió: al ver cómo quedó el formulario vuelve vacío, sin repetir", async (_, respuesta) => {
+    const backend = instalarBackend({ [RUTA]: respuesta === "red" ? () => Promise.reject(new TypeError("red")) : [respuesta] });
     const u = userEvent.setup();
     montarPantalla(<PaginaCuenta />);
     await llenar(u);
     await enviar(u);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/conectarnos con el servidor/);
+    await mirarComoQuedo(u);
+    for (const etiqueta of ["Contraseña actual", "Contraseña nueva", "Repetí la contraseña nueva"])
+      expect(screen.getByLabelText(etiqueta)).toHaveValue("");
+    expect(screen.getByRole("heading", { name: "Mi cuenta" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(backend.cuantas(RUTA)).toBe(1);
   });
 
   it("un doble envío mientras el primero sigue en curso manda un solo pedido", async () => {
@@ -339,7 +346,10 @@ describe("estados de Mi cuenta", () => {
   });
 
   it("error: cada formulario lo anuncia y conserva lo que no es la contraseña actual", async () => {
-    instalarBackend({ [RUTA]: [{ status: 500 }], "POST /cuenta/email": [{ status: 500 }] });
+    instalarBackend({
+      [RUTA]: [error(422, "contrasena_debil", "x")],
+      "POST /cuenta/email": [error(422, "email_invalido", "x")],
+    });
     const u = userEvent.setup();
     montarPantalla(<PaginaCuenta />);
     await llenar(u);
@@ -355,7 +365,7 @@ describe("estados de Mi cuenta", () => {
 
 describe("foco después de enviar y vuelta", () => {
   it("al cambiar la contraseña va al mensaje de éxito, y al fallar al del error", async () => {
-    instalarBackend({ [RUTA]: [{ status: 500 }, OK] });
+    instalarBackend({ [RUTA]: [error(422, "contrasena_debil", "x"), OK] });
     const u = userEvent.setup();
     montarPantalla(<PaginaCuenta />);
     await llenar(u);

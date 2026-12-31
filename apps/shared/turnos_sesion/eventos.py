@@ -42,6 +42,7 @@ from turnos_proteccion_login.ip import IP_DESCONOCIDA
 
 RECURSO_SESION = "sesion"
 RECURSO_MFA = "mfa"
+RECURSO_CUENTA = "cuenta"
 RECURSO_INVITACION = "invitacion"
 RECURSO_GENERICO = "recurso"
 
@@ -113,6 +114,21 @@ def sesion_refrescada(identidad: IdentidadJWT, ip: str | None) -> None:
 
 def sesion_cerrada(identidad: IdentidadJWT, ip: str | None) -> None:
     _de_la_sesion(TipoEvento.SESION_CERRADA, identidad, ip)
+
+
+def cambio_credenciales(
+    user_id: Any, motivo: str, *, ok: bool = False, ip: str | None = None, tenant_id: Any = None
+) -> None:
+    """El cambio de contraseña (o de email) de quien actúa: `ok` si se hizo, fallido si se rechazó por `motivo`."""
+    emitir_evento_seguridad(
+        TipoEvento.CAMBIO_CREDENCIALES,
+        resultado=Resultado.OK if ok else Resultado.FALLIDO,
+        recurso=RECURSO_CUENTA,
+        actor=ActorEvento(TipoIdentidad.USUARIO_AUTH, user_id),
+        tenant_id=tenant_id,
+        ip=ip,
+        motivo=motivo,
+    )
 
 
 def mfa_fallido(motivo: str, ip: str | None, *, sesion: Any = None) -> None:

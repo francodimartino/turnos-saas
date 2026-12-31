@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../App";
+import { simularTitulos } from "../../../compartido/ui/medidasSimuladas";
 import type { Esquemas } from "../../../api/tipos";
 import {
   acortarTiempoMaximo,
@@ -23,6 +24,7 @@ const SESION = `GET /negocios/${SLUG}/sesion`;
 const CODIGOS = `POST /negocios/${SLUG}/codigos`;
 const INICIAR = `POST /negocios/${SLUG}/sesion`;
 const RESERVAS = `POST /negocios/${SLUG}/reservas`;
+const MIS_TURNOS = `GET /negocios/${SLUG}/mis-turnos`;
 const CERRAR = `POST /negocios/${SLUG}/sesion/cerrar`;
 const MIS_DATOS = `GET /negocios/${SLUG}/mis-datos`;
 
@@ -72,6 +74,7 @@ function backend(rutas: Rutas) {
   return instalarBackend({
     [NEGOCIO]: [{ cuerpo: negocioConEquipo() }],
     [HUECOS]: () => ({ cuerpo: huecosDePrueba([INICIO, "2026-12-18T11:00:00-03:00"]) }),
+    [MIS_TURNOS]: () => ({ cuerpo: { turnos: [], cancelados: [] } }),
     ...rutas,
   });
 }
@@ -117,6 +120,15 @@ const CAMPO_CODIGO = "Código de 6 números";
 /** Al sexto número se envía solo. */
 const escribirCodigo = async (codigo: string) => userEvent.type(await screen.findByLabelText(CAMPO_CODIGO), codigo);
 const confirmarTurno = async () => userEvent.click(await screen.findByRole("button", { name: "Confirmar turno" }));
+const SIN_SABER = "No sabemos si tu turno quedó guardado.";
+const noSabemos = () => screen.findByRole("heading", { name: SIN_SABER });
+/** El camino de quien no sabe si quedó: "Ver cómo quedó", "Sacar otro turno" y otra vez la frase. */
+async function verYVolverALaFrase() {
+  await userEvent.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Sacar otro turno" }));
+  await elegirEnLaFrase(/^Servicio:/, /^Color/);
+  await screen.findByRole("button", { name: "Hora: 10:00" });
+}
 const VENCIO = "Tu sesión venció. Ingresá tu email para seguir.";
 /** Nada de quien tenía la sesión: ni nombre, ni teléfono, ni email, ni la política aceptada. */
 function soloPideElEmail() {
@@ -673,7 +685,7 @@ describe("reservar: errores del pedido de reserva", () => {
   it("'Ver todos los horarios' desde la hoja abre la lista completa en la frase", async () => {
     await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ver todos los horarios" }));
-    const hoja = await screen.findByRole("dialog", { name: "Todos los horarios" });
+    const hoja = await screen.findByRole("dialog", { name: "Ver todos los horarios" });
     expect(await within(hoja).findByRole("radio", { name: "11:00" })).toBeInTheDocument();
   });
 
@@ -748,7 +760,6 @@ describe("reservar: errores del pedido de reserva", () => {
   it.each([
     ["503 operacion_para_reintentar", errorDePrueba(503, "operacion_para_reintentar", { "Retry-After": "1" }), /1 segundo/],
     ["503 base_no_disponible", errorDePrueba(503, "base_no_disponible"), /unos segundos|unos instantes/],
-    ["500 error_interno", errorDePrueba(500, "error_interno"), /No pudimos confirmar tu reserva/],
   ] satisfies [string, RespuestaFalsa, RegExp][])("%s: ofrece reintentar el mismo pedido", async (_n, error, mensaje) => {
     const b = await hastaLaReserva({ [RESERVAS]: [error, reservaOut()] });
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
@@ -776,25 +787,26 @@ describe("reservar: errores del pedido de reserva", () => {
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
   });
 
-  it("sin conexión al reservar ofrece reintentar", async () => {
+  it.each([
+    ["500 error_interno", errorDePrueba(500, "error_interno")],
+    ["sin conexión", "red"],
+  ] as const)("%s: no se sabe si se guardó, solo se ofrece ver cómo quedó", async (_n, falla) => {
     let cortada = true;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (entrada: string, init?: RequestInit) => {
-        const url = new URL(String(entrada));
-        if (url.pathname.endsWith("/negocios/" + SLUG)) return new Response(JSON.stringify(negocioConEquipo()), { status: 200 });
-        if (url.pathname.endsWith("/huecos")) return new Response(JSON.stringify(huecosDePrueba([INICIO])), { status: 200 });
-        if (url.pathname.endsWith("/sesion")) return new Response(JSON.stringify(CON_SESION.cuerpo), { status: 200 });
-        if (init?.method === "POST" && cortada) throw new TypeError("Failed to fetch");
-        return new Response(JSON.stringify(reservaOut().cuerpo), { status: 201 });
-      }),
-    );
-    await llegarAlFormulario();
-    await userEvent.click(await screen.findByRole("button", { name: "Confirmar turno" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+    const b = await hastaLaReserva({
+      [RESERVAS]: () => (falla === "red" ? Promise.reject(new TypeError("Failed to fetch")) : falla),
+      [MIS_TURNOS]: () => (cortada ? Promise.reject(new TypeError("Failed to fetch")) : { cuerpo: { turnos: [], cancelados: [] } }),
+    });
+    expect(await noSabemos()).toHaveFocus();
+    expect(screen.getByText("Se cortó la conexión justo cuando tocaste. Antes de repetirlo, fijate cómo quedó.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirmar|Reintentar|Reservar|Volver|No soy/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    expect(screen.getByRole("heading", { name: SIN_SABER })).toHaveFocus();
     cortada = false;
-    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    await reservaHecha();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Mis turnos" })).toHaveFocus());
+    expect(b.cuantas(RESERVAS)).toBe(1);
   });
 });
 
@@ -1166,8 +1178,13 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
 
   const pedidos = (b: ReturnType<typeof instalarBackend>) => b.llamadas.filter((l) => l.clave === RESERVAS);
   const claves = (b: ReturnType<typeof instalarBackend>) => pedidos(b).map((l) => l.headers.get("Idempotency-Key"));
-  const reintentar = () => userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   const confirmar = confirmarTurno;
+  /** Después de no saber: mirar, volver a la frase y confirmar el mismo horario. */
+  const reintentar = async () => {
+    await verYVolverALaFrase();
+    await reservarLaFrase();
+    await confirmar();
+  };
 
   it("cada reserva manda una clave UUID en Idempotency-Key", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [reservaOut()] });
@@ -1178,14 +1195,14 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect(claves(b)[0]).toMatch(UUID);
   });
 
-  it("si la conexión se corta, Reintentar manda la misma clave y exactamente el mismo cuerpo", async () => {
+  it("si la conexión se corta y vuelve a intentar después de mirar, va la misma clave y el mismo cuerpo", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, RED, reservaOut()]) });
     await llegarAlFormulario();
     await confirmar();
-    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+    await noSabemos();
     await reintentar();
     await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(2));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor");
+    await noSabemos();
     await reintentar();
     await reservaHecha();
     const [a, segunda, tercera] = claves(b);
@@ -1197,38 +1214,38 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect(c3).toEqual(c1);
   });
 
+  it("quien reservó con el código y vuelve ya con sesión manda el mismo cuerpo, con lo que había escrito", async () => {
+    let sesiones = 0;
+    const b = backend({
+      [SESION]: () => (sesiones++ === 0 ? SIN_SESION : CON_SESION),
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+      [RESERVAS]: secuencia([RED, reservaOut()]),
+    });
+    await llegarAlFormulario();
+    await escribirDatos();
+    await enviarDatos();
+    await escribirCodigo("123456");
+    await noSabemos();
+    await reintentar();
+    await reservaHecha();
+    expect(cuerpos(b, RESERVAS)[1]).toEqual(cuerpos(b, RESERVAS)[0]);
+    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: "Ana Pérez" });
+    expect(claves(b)[1]).toBe(claves(b)[0]);
+  });
+
   describe("cuando el servidor no contesta a tiempo", () => {
-    const hastaElTiempoAgotado = async (rutas: Rutas) => {
+    it("dice que no se sabe, sin afirmar que falló, y al mirar y volver no duplica el turno", async () => {
       acortarTiempoMaximo();
-      const b = backend({ [SESION]: [CON_SESION], ...rutas });
-      await llegarAlFormulario();
-      await confirmar();
-      return b;
-    };
-
-    it("no dice que falló: avisa que no se pudo confirmar y que puede haberse hecho, en un aviso accesible", async () => {
-      await hastaElTiempoAgotado({ [RESERVAS]: SIN_RESPUESTA });
-      const alerta = await screen.findByRole("alert");
-      expect(alerta).toHaveTextContent("No pudimos confirmar tu reserva");
-      expect(alerta).toHaveTextContent("puede haberse hecho");
-      expect(alerta).not.toHaveTextContent(/tardó demasiado|no se pudo reservar/i);
-    });
-
-    it("ofrece Reintentar, Ver mis turnos y Volver", async () => {
-      await hastaElTiempoAgotado({ [RESERVAS]: SIN_RESPUESTA });
-      await screen.findByRole("alert");
-      expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
-      expect(screen.getByRole("link", { name: "Ver mis turnos" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
-    });
-
-    it("Reintentar vuelve a mandar la misma clave y el mismo cuerpo, y muestra el turno si ya se había creado", async () => {
       let n = 0;
-      const b = await hastaElTiempoAgotado({
+      const b = backend({
+        [SESION]: [CON_SESION],
         [RESERVAS]: (url, cuerpo) => (n++ === 0 ? SIN_RESPUESTA(url, cuerpo) : { ...reservaOut(), headers: { "Idempotent-Replayed": "true" } }),
       });
-      await screen.findByRole("alert");
-      expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+      await llegarAlFormulario();
+      await confirmar();
+      await noSabemos();
+      expect(document.body).not.toHaveTextContent(/tardó demasiado|no se pudo reservar/i);
       await reintentar();
       await reservaHecha();
       expect(new Set(claves(b)).size).toBe(1);
@@ -1236,11 +1253,11 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     });
   });
 
-  it("un servidor que contesta con un error que no se entiende también reintenta con la misma clave", async () => {
+  it("un servidor que contesta con un error que no se entiende conserva la clave", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: [errorDePrueba(500, "error_interno"), reservaOut()] });
     await llegarAlFormulario();
     await confirmar();
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar tu reserva");
+    await noSabemos();
     await reintentar();
     await reservaHecha();
     expect(new Set(claves(b)).size).toBe(1);
@@ -1254,7 +1271,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     });
     await llegarAlFormulario();
     await confirmar();
-    await screen.findByRole("alert");
+    await noSabemos();
     await reintentar();
     await reservaHecha();
     expect(screen.getByRole("article", { name: "Tu turno" })).toHaveTextContent("Lucía Fernández");
@@ -1268,7 +1285,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     let n = 0;
     const b = backend({
       [SESION]: [CON_SESION],
-      [RESERVAS]: () => (n++ === 0 ? Promise.reject(new TypeError("Failed to fetch")) : reserva.manejar()),
+      [RESERVAS]: () => (n++ === 0 ? errorDePrueba(409, "reserva_no_completada") : reserva.manejar()),
     });
     await llegarAlFormulario();
     await confirmar();
@@ -1291,17 +1308,11 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     expect(claves(b)[0]).toMatch(UUID);
   });
 
-  const volverAlaFrase = async () => {
-    await userEvent.click(screen.getByRole("button", { name: "Volver" }));
-    await screen.findByRole("button", { name: "Dale, reservar" });
-  };
-
   it("al elegir otro horario después de un corte, la clave es otra", async () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
     await llegarAlFormulario();
     await confirmar();
-    await screen.findByRole("alert");
-    await volverAlaFrase();
+    await verYVolverALaFrase();
     await elegirHora("11:00");
     await reservarLaFrase();
     await confirmar();
@@ -1317,8 +1328,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     const b = backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
     await llegarAlFormulario();
     await confirmar();
-    await screen.findByRole("alert");
-    await volverAlaFrase();
+    await verYVolverALaFrase();
     await reservarLaFrase();
     await confirmar();
     await reservaHecha();
@@ -1348,7 +1358,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     await llegarAlFormulario();
     await confirmar();
     expect(await screen.findByRole("alert")).toHaveTextContent(new RegExp(aviso, "i"));
-    await reintentar();
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     await reservaHecha();
     expect(new Set(claves(b)).size).toBe(1);
     expect(b.cuantas(RESERVAS)).toBe(2);
@@ -1398,7 +1408,7 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
     backend({ [SESION]: [CON_SESION], [RESERVAS]: secuencia([RED, reservaOut()]) });
     await llegarAlFormulario();
     await confirmar();
-    await screen.findByRole("alert");
+    await noSabemos();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     await reintentar();
@@ -1411,8 +1421,12 @@ describe("reintento seguro de la reserva (Idempotency-Key)", () => {
   describe("con 'Cualquiera'", () => {
     it("el reintento tras un corte manda el mismo cuerpo sin profesional y la misma clave", async () => {
       const b = await confirmarConCualquiera({ [RESERVAS]: secuencia([RED, reservaOut()]) });
-      await screen.findByRole("alert");
-      await reintentar();
+      await noSabemos();
+      await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+      await userEvent.click(await screen.findByRole("link", { name: "Sacar otro turno" }));
+      await screen.findByRole("button", { name: "Profesional: cualquiera" });
+      await reservarLaFrase();
+      await confirmarTurno();
       await reservaHecha();
       expect(profesionalesPedidos(b)).toEqual([null, null]);
       expect(new Set(claves(b)).size).toBe(1);
@@ -1593,7 +1607,7 @@ describe("el foco y las hojas de la reserva", () => {
     await abrir();
     await screen.findByRole("dialog");
     await enLaHoja("Ver todos los horarios");
-    await screen.findByRole("dialog", { name: "Todos los horarios" });
+    await screen.findByRole("dialog", { name: "Ver todos los horarios" });
   };
 
   const HOJAS: [string, () => Promise<void>][] = [
@@ -1713,7 +1727,7 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
     expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: "Beto Gómez" });
     expect(claves(b)[1]).not.toBe(claves(b)[0]);
     await alta.soltar(errorDePrueba(500, "error_interno"));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await noSabemos();
     expect(document.body.textContent).not.toMatch(/Ana Pérez|ana@ejemplo/i);
   });
 
@@ -1721,7 +1735,7 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
     const alta = retenida();
     let n = 0;
     // El primer intento se corta (pudo haberse creado) y el reintento encuentra la sesión vencida.
-    const b = await anaYVence(() => (n++ === 0 ? { status: 500, cuerpo: {} } : n === 2 ? SESION_VENCIDA : alta.manejar()));
+    const b = await anaYVence(() => (n++ === 0 ? errorDePrueba(409, "reserva_no_completada") : n === 2 ? SESION_VENCIDA : alta.manejar()));
     await userEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
     await screen.findByText(VENCIO);
     soloPideElEmail();
@@ -1733,7 +1747,7 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
     await alta.llego;
     expect(cuerpos(b, RESERVAS)[2]).toEqual(cuerpos(b, RESERVAS)[0]);
     expect(claves(b)[2]).toBe(claves(b)[0]);
-    await alta.soltar(errorDePrueba(500, "error_interno"));
+    await alta.soltar(errorDePrueba(409, "reserva_no_completada"));
     await userEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
     await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(4));
     expect(claves(b)[3]).toBe(claves(b)[0]);
@@ -1756,7 +1770,7 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
 
   it("tras un corte, volver a la frase sin poder leer sus datos conserva la clave del intento", async () => {
     let sesiones = 0;
-    const b = await anaYVence([{ status: 500, cuerpo: {} }, reservaOut()], {
+    const b = await anaYVence([errorDePrueba(409, "reserva_no_completada"), reservaOut()], {
       [SESION]: () => (sesiones++ === 0 ? SIN_SESION : CON_SESION),
       [MIS_DATOS]: [errorDePrueba(500, "error_interno")],
     });
@@ -1793,5 +1807,24 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
     expect(within(hoja).getByLabelText("WhatsApp")).toHaveValue("");
     expect(within(hoja).getByLabelText("Email")).toHaveValue("");
     expect(within(hoja).getByRole("checkbox")).not.toBeChecked();
+  });
+});
+
+describe("títulos con nombres largos: la letra se achica en la pantalla", () => {
+  it("el nombre del negocio y las palabras de la frase", async () => {
+    simularTitulos();
+    backend({});
+    abrirPagina();
+    const palabra = await screen.findByRole("button", { name: /^Servicio:/ });
+    expect(palabra.style.fontSize).toBe("30px");
+    expect(screen.getByRole("heading", { level: 1 }).style.fontSize).toBe("30px");
+  });
+
+  it("el 'Listo, {nombre}.' de la reserva", async () => {
+    simularTitulos();
+    backend({ [SESION]: [CON_SESION], [MIS_DATOS]: [{ cuerpo: { nombre: "Lucía Pérez", telefono: "+5491155500101", email: "lucia@mail.com", canales: [], politica: null } }], [RESERVAS]: [reservaOut()] });
+    await llegarAlFormulario();
+    await confirmarTurno();
+    expect((await screen.findByRole("heading", { name: "Listo, Lucía." })).style.fontSize).toBe("30px");
   });
 });

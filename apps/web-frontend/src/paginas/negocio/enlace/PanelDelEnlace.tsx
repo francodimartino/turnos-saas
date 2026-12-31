@@ -7,11 +7,12 @@ import { ahoraDelServidor } from "../../../api/relojDelServidor";
 import type { Cancelacion } from "../../../api/turnos";
 import { instanteDe, zonaValida } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
-import { EncabezadoNegocio } from "../../../compartido/negocio/EncabezadoNegocio";
+import { motivoDeNoVer, NoSabemos, useVerEnMisTurnos } from "../../../compartido/NoSabemos";
 import { Boton } from "../../../compartido/ui/Boton";
 import { Hoja } from "../../../compartido/ui/Hoja";
 import { cuandoEs, descripcion, resultadoIncierto, textoDemasiadosCambios } from "../../../compartido/turnos";
 import { CambioDeHorario } from "./CambioDeHorario";
+import { EncabezadoDelEnlace } from "./EncabezadoDelEnlace";
 import { CargandoEnlace, NoSePudoCargar, SinSalidaPorElEnlace } from "./Estados";
 import { esEnlaceInvalido, hastaCuando, mensajeAlVerElTurno, sinConfirmar, type AccionDelEnlace } from "./mensajes";
 import { TalonDelEnlace } from "./TalonDelEnlace";
@@ -22,7 +23,7 @@ import "./enlace.css";
 type Vista =
   | { tipo: "cargando" }
   | { tipo: "error"; mensaje: string }
-  | { tipo: "invalido"; nota: string | null }
+  | { tipo: "invalido" }
   | { tipo: "listo"; turno: TurnoDelEnlace }
   | { tipo: "cancelado"; turno: TurnoDelEnlace; comprobante: Cancelacion };
 
@@ -41,10 +42,10 @@ const mismoInstante = (a: string | null, b: string | null) => a !== null && b !=
 export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: string }) {
   const slug = negocio.slug;
   const zona = zonaValida(negocio.zona_horaria);
-  const [vista, setVista] = useState<Vista>(token === "" ? { tipo: "invalido", nota: null } : { tipo: "cargando" });
+  const [vista, setVista] = useState<Vista>(token === "" ? { tipo: "invalido" } : { tipo: "cargando" });
   const [intento, setIntento] = useState(0);
   const [hoja, setHoja] = useState<"cancelar" | "cambiar" | null>(null);
-  const [ocupado, setOcupado] = useState<AccionDelEnlace | "releer" | null>(null);
+  const [ocupado, setOcupado] = useState<AccionDelEnlace | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [porVerificar, setPorVerificar] = useState<PorVerificar | null>(null);
@@ -57,6 +58,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const verEnMisTurnos = useVerEnMisTurnos(slug);
 
   useEffect(() => {
     const c = new AbortController();
@@ -73,7 +75,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
       },
       (e: unknown) => {
         if (c.signal.aborted) return;
-        setVista(esEnlaceInvalido(e) ? { tipo: "invalido", nota: null } : { tipo: "error", mensaje: mensajeAlVerElTurno(e) });
+        setVista(esEnlaceInvalido(e) ? { tipo: "invalido" } : { tipo: "error", mensaje: mensajeAlVerElTurno(e) });
       },
     );
     return () => c.abort();
@@ -93,7 +95,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
   };
 
   /** Un pedido a la vez: el segundo toque llega antes de que el botón se deshabilite y no hace nada. */
-  const ejecutar = async (que: AccionDelEnlace | "releer", tarea: (senal: AbortSignal) => Promise<void>) => {
+  const ejecutar = async (que: AccionDelEnlace, tarea: (senal: AbortSignal) => Promise<void>) => {
     const senal = control.current?.signal;
     if (enCurso.current || senal === undefined) return;
     enCurso.current = true;
@@ -113,32 +115,34 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
       ? `Listo: tu turno ahora es el ${descripcion(resultado.inicio, zona)}.`
       : `Pedimos mover tu turno al ${descripcion(resultado.inicio_propuesto, zona)}. Tu turno sigue en su horario original (${descripcion(resultado.inicio, zona)}) hasta que el negocio responda.`;
 
-  /** Relee el turno para saber cómo quedó un pedido sin respuesta. */
-  const releer = async ({ accion, inicio }: PorVerificar, senal: AbortSignal) => {
+  /**
+   * Relee el turno tras un pedido sin respuesta y, si no prueba que se hizo, dice que no se sabe. `aPedido`: la persona tocó
+   * "Ver cómo quedó" y se le muestra lo que haya. Devuelve por qué no se pudo ver.
+   *
+   * Si el enlace dejó de servir después del pedido (cancelar lo revoca), el turno ya no se puede releer por acá: tampoco se
+   * sabe, y "Ver cómo quedó" lleva a "Mis turnos". "Este enlace no funciona." queda para el que ya no servía de antes.
+   */
+  const releer = async ({ accion, inicio }: PorVerificar, senal: AbortSignal, aPedido = false): Promise<string | null> => {
     let turno: TurnoDelEnlace;
     try {
       turno = await verEnlace(slug, token, senal);
     } catch (e) {
-      if (senal.aborted) return;
+      if (senal.aborted) return null;
       cerrarHoja();
-      if (esEnlaceInvalido(e)) {
-        setPorVerificar(null);
-        setVista({
-          tipo: "invalido",
-          nota: accion === "cancelar" ? `${sinConfirmar(accion)} Puede que el turno ya esté cancelado: revisalo en Mis turnos.` : `${sinConfirmar(accion)} Revisalo en Mis turnos.`,
-        });
-      } else {
-        setPorVerificar({ accion, inicio });
-        setError(`${sinConfirmar(accion)} Revisá tu conexión y fijate cómo quedó.`);
-      }
-      enfocar();
-      return;
+      if (esEnlaceInvalido(e) && aPedido) return verEnMisTurnos(senal);
+      setPorVerificar({ accion, inicio });
+      return esEnlaceInvalido(e) ? null : motivoDeNoVer(e, mensajeAlVerElTurno(e));
     }
-    if (senal.aborted) return;
+    if (senal.aborted) return null;
     cerrarHoja();
+    const cambiado = accion === "cambiar" && (mismoInstante(turno.inicio, inicio) || mismoInstante(turno.inicio_propuesto, inicio));
+    if (!aPedido && !cambiado && !(accion === "confirmar" && turno.confirmado)) {
+      setPorVerificar({ accion, inicio });
+      return null;
+    }
     setPorVerificar(null);
     setVista({ tipo: "listo", turno });
-    if (accion === "cambiar" && (mismoInstante(turno.inicio, inicio) || mismoInstante(turno.inicio_propuesto, inicio))) {
+    if (cambiado) {
       setAviso(avisoDeCambio(turno));
     } else if (accion === "cambiar") {
       setError(`${sinConfirmar(accion)} Por ahora sigue el ${descripcion(turno.inicio, zona)}.`);
@@ -148,6 +152,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
       setError(`${sinConfirmar(accion)} Probá de nuevo en unos instantes.`);
     }
     enfocar();
+    return null;
   };
 
   /** Un rechazo que el servidor explicó: nada se hizo. `guardando`: lo rechazado fue guardar el horario nuevo. */
@@ -155,7 +160,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
     const codigo = e instanceof ErrorApi ? e.codigo : "";
     if (esEnlaceInvalido(e)) {
       cerrarHoja();
-      setVista({ tipo: "invalido", nota: null });
+      setVista({ tipo: "invalido" });
     } else if (e instanceof ErrorApi && codigo === "fuera_de_plazo") {
       cerrarHoja();
       setVista({ tipo: "listo", turno: { ...turno, en_plazo: false, horas_plazo: e.horasPlazo ?? turno.horas_plazo, contacto: e.contacto } });
@@ -266,16 +271,6 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
     if (turnoActual.current !== null) alRechazar.current(e, turnoActual.current);
   }, []);
 
-  const encabezado = (
-    <EncabezadoNegocio
-      negocio={negocio}
-      derecha={
-        <Link to={`/${slug}/mis-turnos`} className="ui-enlace-suelto">
-          Mis turnos
-        </Link>
-      }
-    />
-  );
   const otroTurno = (
     <Link to={`/${slug}`} className="reserva-principal ui-enlace-suelto">
       Sacar otro turno
@@ -287,12 +282,12 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
   const limite = listo === null || inicio === null ? null : new Date(inicio.getTime() - listo.horas_plazo * 3_600_000);
   const porAprobar = listo?.estado === "pending";
   const cambioPendiente = listo !== null && listo.inicio_propuesto !== null;
-  const editable = bloqueo !== "todo" && porVerificar === null;
+  const editable = bloqueo !== "todo";
   const puedeCambiar = editable && bloqueo === null && !cambioPendiente;
 
   return (
     <div className="pagina-negocio">
-      {encabezado}
+      <EncabezadoDelEnlace negocio={negocio} />
 
       {vista.tipo === "cargando" && <CargandoEnlace texto="Cargando tu turno…" />}
 
@@ -308,11 +303,6 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
 
       {vista.tipo === "invalido" && (
         <SinSalidaPorElEnlace titulo="Este enlace no funciona." refTitulo={titulo}>
-          {vista.nota !== null && (
-            <p role="alert" className="mensaje-error">
-              {vista.nota}
-            </p>
-          )}
           <Link to={`/${slug}/mis-turnos`} className="reserva-principal ui-enlace-suelto">
             Ver mis turnos
           </Link>
@@ -337,7 +327,13 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
         </section>
       )}
 
-      {listo !== null && (
+      {listo !== null && porVerificar !== null && (
+        <section className="reserva-paso">
+          <NoSabemos que={porVerificar.accion === "cancelar" ? "baja" : "cambio"} estilo="reserva" onVer={(senal) => releer(porVerificar, senal, true)} />
+        </section>
+      )}
+
+      {listo !== null && porVerificar === null && (
           <section className="reserva-paso">
             <TalonDelEnlace
               codigo={listo.codigo}
@@ -373,28 +369,11 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
               editable && limite !== null && <p className="reserva-texto">Podés cambiarlo o cancelarlo hasta {hastaCuando(limite, ahoraDelServidor(), zona)}.</p>
             )}
 
-            {porVerificar !== null && (
-              <button
-                type="button"
-                className="reserva-principal"
-                disabled={ocupado !== null}
-                onClick={() =>
-                  void ejecutar("releer", (senal) => {
-                    titulo.current?.focus();
-                    return releer(porVerificar, senal);
-                  })
-                }
-              >
-                {ocupado === "releer" ? "Revisando…" : "Ver cómo quedó"}
-              </button>
-            )}
             {editable && !listo.confirmado && (
               <button type="button" className="reserva-principal" disabled={ocupado !== null} onClick={() => void confirmar(listo)}>
                 {ocupado === "confirmar" ? "Confirmando…" : "Confirmo"}
               </button>
             )}
-            {/* El contacto es texto libre del negocio: se muestra, no se arma un enlace con él. */}
-            {!listo.en_plazo && listo.contacto !== null && <p className="reserva-texto enlace-contacto">{listo.contacto}</p>}
             {editable && listo.en_plazo && (
               <p className="reserva-enlaces">
                 {puedeCambiar && (
@@ -425,6 +404,13 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
                 </button>
               </p>
             )}
+            {/* El contacto es texto libre del negocio: se muestra, no se arma un enlace con él. */}
+            {listo.contacto !== null && listo.contacto.trim() !== "" && (
+              <div className="enlace-contacto">
+                <p className="enlace-contacto-rotulo">Contacto del local</p>
+                <p className="reserva-texto">{listo.contacto}</p>
+              </div>
+            )}
             {bloqueo === "todo" && otroTurno}
 
             {hoja === "cancelar" && (
@@ -444,7 +430,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
               </Hoja>
             )}
             {hoja === "cambiar" && (
-              <Hoja titulo="Elegí el nuevo día y hora" textoCerrar="Volver" bloqueada={ocupado !== null} alCerrar={() => {
+              <Hoja titulo="Cambiar" bloqueada={ocupado !== null} alCerrar={() => {
                 setError(null);
                 cerrarHoja();
               }}>

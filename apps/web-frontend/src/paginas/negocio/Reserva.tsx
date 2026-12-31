@@ -14,6 +14,7 @@ import { FlujoDeReserva, type ReservaHecha } from "./reserva/FlujoDeReserva";
 import { avisoDeEmail } from "./reserva/mensajes";
 import { DetalleDelTurno, momentoDe, type Servicio } from "./reserva/turno";
 import { CUALQUIERA, HojaDeEleccion, type Palabra } from "./reserva/HojaDeEleccion";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import "./reserva/reserva.css";
 
 /** Mensaje cuando el horario elegido dejó de estar libre al volver a consultar. */
@@ -84,7 +85,7 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
   const [abierta, setAbierta] = useState<Palabra | null>(null);
   const [enEspera, setEnEspera] = useState(false);
   // La clave del intento de reserva sobrevive a volver a la frase: un reintento tras un corte no duplica el turno.
-  const [intento] = useState(() => new AlmacenDeIntento());
+  const [intento] = useState(() => new AlmacenDeIntento(negocio.slug));
   const persona = useLoEscrito(intento);
   const [hecha, setHecha] = useState<ReservaHecha | null>(null);
 
@@ -102,6 +103,9 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
   }, [nivel, navegar, ubicacion.pathname]);
 
   const titulo = useRef<HTMLHeadingElement>(null);
+  // La frase es el título a la vista y lleva nombres cargados por el local.
+  const frase = useRef<HTMLParagraphElement>(null);
+  useTituloAjustado(frase, ".palabra");
   const enFrase = hecha === null && (nivel === 1 || horario === null || servicio === null);
   const previo = useRef({ enFrase, hayHoja: false });
   // Al volver a la frase (no la primera vez) el foco va a su título, salvo que haya una hoja abierta: ahí es de la hoja.
@@ -217,7 +221,7 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
           {aviso}
         </p>
       )}
-      <p className="frase">
+      <p ref={frase} className="frase">
         Quiero {servicio.articulo} {palabra("servicio", "Servicio", enMinuscula(servicio.nombre), servicio.nombre)} con{" "}
         {palabra("profesional", "Profesional", nombreProfesional)} el {palabra("dia", "Día", dia ?? sinPalabra, momento?.fecha)} a{" "}
         {momento?.hora.startsWith("01:") ? "la" : "las"} {palabra("hora", "Hora", momento?.hora ?? sinPalabra)}
@@ -362,6 +366,7 @@ function Final({
   const email = avisoDeEmail(reserva.estado, hecha.email);
   const titulo = useRef<HTMLHeadingElement>(null);
   useEffect(() => titulo.current?.focus(), []);
+  useTituloAjustado(titulo);
   return (
     <section className="reserva-paso flujo-reserva" aria-labelledby="final-titulo">
       <Talon
