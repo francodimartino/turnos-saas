@@ -64,7 +64,7 @@ todos, y un código sirve para todos. Ninguna respuesta del panel dice en qué o
 | `POST /auth/negocios/{tenant_id}/entrar` | — | Valida en vivo la pertenencia y el segundo factor, deja `auth_negocio_seleccionado` en el audit de ese negocio y devuelve `{tenant_id, is_owner, permisos}`. Con `aal1` de quien debe tener `aal2`, 403 `mfa_requerida` (se sube con `/auth/mfa/verificar` sin cerrar sesión). |
 | `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. Con varios negocios y sin `X-Negocio-Id`, `tenant_id` e `is_owner` van en null y `permisos` vacío. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
 
-Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`. Un cuerpo o parámetro que no cumple el modelo (en cualquier ruta, no solo en `/auth/*`) responde 422 `parametros_invalidos` con un mensaje fijo, sin `loc`, `type`, `msg` ni lo recibido (una contraseña, por ejemplo); un cuerpo ilegible (bytes que no son UTF-8) responde ese mismo 422. El contrato OpenAPI no declara `HTTPValidationError`: el 422 usa `ErrorOut`.
+Errores: `{"detail": {"codigo": ..., "mensaje": ...}}`, el mismo formato que usa `platform_auth`. Un cuerpo o parámetro que no cumple el modelo (en cualquier ruta, no solo en `/auth/*`) responde 422 `parametros_invalidos` con un mensaje fijo, sin `loc`, `type`, `msg` ni lo recibido (una contraseña, por ejemplo); un cuerpo ilegible (bytes que no son UTF-8) responde ese mismo 422. El contrato OpenAPI no declara `HTTPValidationError`: el 422 usa `ErrorOut`. Toda fecha o fecha y hora que recibe el panel tiene que estar entre los años 2000 y 2100 (`turnos_http.fechas`), y las horas de las reglas de disponibilidad van sin zona: si no, 422 `parametros_invalidos`.
 
 ### Protección contra fuerza bruta
 
@@ -104,7 +104,7 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 Un valor inválido (por ejemplo un límite 0) hace que el servicio no arranque.
 
 El mail de invitación de Supabase tiene que apuntar a una página del dashboard-frontend con
-`?token_hash={{ .TokenHash }}` (plantilla "Invite user"); esa página manda `token_hash` y la contraseña elegida a
+`#token_hash={{ .TokenHash }}` (plantilla "Invite user"; en el fragmento, para que el token no llegue a los logs del hosting); esa página manda `token_hash` y la contraseña elegida a
 `/auth/invitacion/aceptar`.
 
 ## La propia cuenta (`rutas_cuenta.py`, `reautenticacion.py`)
