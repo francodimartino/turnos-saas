@@ -624,6 +624,10 @@
             "title": "Borradores",
             "type": "array"
           },
+          "restantes": {
+            "title": "Restantes",
+            "type": "integer"
+          },
           "sin_telefono": {
             "items": {
               "$ref": "#/components/schemas/SinTelefonoOut"
@@ -634,7 +638,8 @@
         },
         "required": [
           "borradores",
-          "sin_telefono"
+          "sin_telefono",
+          "restantes"
         ],
         "title": "BorradoresDeHuecoOut",
         "type": "object"

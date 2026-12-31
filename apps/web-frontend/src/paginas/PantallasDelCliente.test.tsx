@@ -386,7 +386,8 @@ describe("textos que solo se ven en situaciones puntuales", () => {
       <MoverTurno slug={SLUG} turno={turnoPropio} zona="America/Argentina/Buenos_Aires" elegido={null} onElegir={vi.fn()} ocupado={false} mensaje={null} sinSalida={false} onConfirmar={vi.fn()} onSesionVencida={vencida} onActualizar={vi.fn()} />,
     );
     expect(await screen.findByText("Tu sesión venció…")).toBeInTheDocument();
-    expect(vencida).toHaveBeenCalled();
+    // El aviso sale en el render y la llamada en un efecto posterior.
+    await waitFor(() => expect(vencida).toHaveBeenCalled());
   });
 });
 

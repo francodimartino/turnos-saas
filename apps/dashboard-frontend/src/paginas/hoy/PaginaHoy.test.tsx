@@ -496,6 +496,7 @@ describe("hoja de mensajes", () => {
       cuerpo: {
         borradores: [borrador("c-1", { tipo: "aviso_hueco" }), borrador("c-7", { tipo: "aviso_hueco", customer_name: "Nueva Inventada" })],
         sin_telefono: [{ end_customer_id: "c-2", customer_name: "Tomás Inventado" }],
+        restantes: 0,
       },
     });
     expect(llamadas.find((l) => l.clave === "POST /mensajes/borradores/hueco")!.cuerpo).toEqual({
@@ -515,10 +516,39 @@ describe("hoja de mensajes", () => {
 
   it("si nadie tiene teléfono lo dice", async () => {
     const { dialogo } = await hoja(
-      { "GET /hoy": conTareas(HUECO), "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [], sin_telefono: [] } }] },
+      { "GET /hoy": conTareas(HUECO), "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [], sin_telefono: [], restantes: 0 } }] },
       "Avisarles",
     );
     expect(await within(dialogo).findByText("No hay a quién escribirle por WhatsApp.")).toBeInTheDocument();
+  });
+
+  it("aviso del hueco por tandas: dice cuántas personas quedan para el pedido siguiente", async () => {
+    const cuerpo = { borradores: [borrador("c-1", { tipo: "aviso_hueco" })], sin_telefono: [], restantes: 205 };
+    const { dialogo } = await hoja({ "GET /hoy": conTareas(HUECO), "POST /mensajes/borradores/hueco": [{ cuerpo }] }, "Avisarles");
+    expect(await within(dialogo).findByText(/Quedan 205 personas más en espera\./)).toBeInTheDocument();
+  });
+
+  it("aviso del hueco: enviada la tanda y con gente por avisar, se vuelve a abrir y aparece la siguiente", async () => {
+    const de = (cliente: string, nombre: string) => borrador(cliente, { tipo: "aviso_hueco", customer_name: nombre });
+    const { usuario, origen, dialogo } = await hoja(
+      {
+        "GET /hoy": conTareas(HUECO),
+        "POST /mensajes/borradores/hueco": [
+          { cuerpo: { borradores: [de("c-1", "Marina Inventada")], sin_telefono: [], restantes: 1 } },
+          { cuerpo: { borradores: [de("c-2", "Tomás Inventado")], sin_telefono: [], restantes: 0 } },
+        ],
+      },
+      "Avisarles",
+    );
+    await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
+    expect(await within(dialogo).findByText(/Queda 1 persona más en espera\./)).toBeInTheDocument();
+    expect(within(dialogo).queryByText("Listo, marcaste todos como enviados.")).not.toBeInTheDocument();
+    await usuario.keyboard("{Escape}");
+
+    await usuario.click(origen);
+    const segunda = screen.getByRole("dialog", { name: "Avisarles" });
+    expect(await within(segunda).findByDisplayValue("Hola c-2.")).toBeInTheDocument();
   });
 
   it("recuperar: el borrador es del cliente y se anota con su ficha", async () => {

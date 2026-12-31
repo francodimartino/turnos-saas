@@ -21,8 +21,6 @@ vigente es el 401 `sesion_invalida` de siempre (y no gasta el código); con la s
 Los endpoints que cambian datos (`POST`) exigen `Origin` propio (`MiddlewareOrigen`, en `app.py`). Este módulo solo
 traduce HTTP: las reglas están en `acceso`, las llamadas externas en `externos` y el SQL en `consultas_acceso`.
 
-Canjear un código (`/sesion` y `/sesion/reautenticar`) admite además un máximo de pedidos en curso por IP, antes de
-tomar una conexión (`dependencias.lugar_por_ip`): el canje hace fila en un candado por IP.
 """
 
 import logging
@@ -36,12 +34,12 @@ from turnos_proteccion_login import ip_real, ip_visitante
 
 from web_backend import acceso, cookie_sesion, datos_propios, eventos, externos
 from web_backend.dependencias import (
-    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     correo_actual,
     fijar_tenant_para_logs,
     pool_actual,
+    sin_rechazar_por_el_lugar,
     turnstile_actual,
 )
 from web_backend.esquemas_acceso import IniciarSesionIn, PedirCodigoIn, ReautenticarIn
@@ -116,8 +114,9 @@ def _envio_no_disponible() -> HTTPException:
 async def _abandonar_pedido(pool: Any, tenant_id: Any, codigo_id: Any) -> None:
     """Mejora de mejor esfuerzo: sin esto el pedido igual nunca se activa y el código anterior sigue vigente."""
     try:
-        async with abrir_negocio(pool, tenant_id) as conn:
-            await acceso.abandonar_codigo(conn, tenant_id=tenant_id, codigo_id=codigo_id)
+        with sin_rechazar_por_el_lugar():
+            async with abrir_negocio(pool, tenant_id) as conn:
+                await acceso.abandonar_codigo(conn, tenant_id=tenant_id, codigo_id=codigo_id)
     except Exception:
         _log.warning("abandono_de_codigo_fallido")
 
@@ -193,8 +192,10 @@ async def pedir_y_enviar_codigo(
         eventos.fallo_integracion(resuelto.tenant_id, "email", "envio_fallido")
         raise _envio_no_disponible() from None
     try:
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            activado = await acceso.activar_codigo(conn, tenant_id=resuelto.tenant_id, codigo_id=pedido.id)
+        # El email ya salió: la activación espera su lugar y no se rechaza.
+        with sin_rechazar_por_el_lugar():
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                activado = await acceso.activar_codigo(conn, tenant_id=resuelto.tenant_id, codigo_id=pedido.id)
     except Exception as error:
         _log.warning("activacion_de_codigo_fallida")
         reportar_a_sentry("activacion_de_codigo_fallida", motivo=type(error).__name__)
@@ -240,7 +241,6 @@ async def pedir_codigo(
 
 @router.post(
     "/negocios/{slug}/sesion",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=SesionIniciadaOut,
     responses={**errores(401, 429, escribe=True, borra_cookie_en_401=False), 200: {"headers": COOKIE_DE_SESION}},
 )
@@ -316,7 +316,6 @@ async def cerrar_sesion(slug: Slug, request: Request, response: Response, pool: 
 
 @router.post(
     "/negocios/{slug}/sesion/reautenticar",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=ReautenticadaOut,
     responses=errores(401, 429, escribe=True),
     openapi_extra=cuerpo_json(ReautenticarIn),

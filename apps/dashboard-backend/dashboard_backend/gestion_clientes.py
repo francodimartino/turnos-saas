@@ -67,6 +67,10 @@ class ErrorCampoNulo(ErrorCliente):
     """`phone` o `name` vinieron explícitamente en `null` en una edición."""
 
 
+class ErrorSinCambios(ErrorCliente):
+    """Una edición que no manda ningún dato: no puede servir para leer la ficha."""
+
+
 class ErrorClienteInexistente(ErrorCliente):
     """No existe en este tenant (otro tenant e inexistente son indistinguibles)."""
 
@@ -81,6 +85,10 @@ class ErrorUnionClienteAnonimizado(ErrorClienteAnonimizado):
 
 class ErrorUnionMismaFicha(ErrorCliente):
     """Se pidió unir una ficha consigo misma."""
+
+
+class ErrorUnionNotasLargas(ErrorCliente):
+    """Las notas de las dos fichas no entran juntas: unirlas recortaría texto."""
 
 
 class ErrorCanalEnConflicto(ErrorCliente):
@@ -285,6 +293,9 @@ async def editar(
 ) -> dict[str, Any]:
     if ("name" in enviados and name is None) or ("phone" in enviados and phone is None):
         raise ErrorCampoNulo
+    # En `email` y `notas` el null es un cambio (borra); en el resto, null es no mandar el campo.
+    if phone is None and name is None and extra_data is None and not enviados & {"email", "notas"}:
+        raise ErrorSinCambios
     telefono = normalizar_e164(phone) if phone is not None else None
     nombre = _nombre(name) if name is not None else None
     # `email` enviado en null borra el email de la ficha; sin enviar, no se toca.
@@ -386,15 +397,29 @@ async def anonimizar(conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID) -> 
         raise
 
 
+async def _exigir_que_las_notas_entren(
+    conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbida_id: uuid.UUID
+) -> None:
+    filas = await conn.fetch(c.SQL_NOTAS_PARA_UNIR, tenant_id, [principal_id, absorbida_id])
+    notas = {f["notas"] for f in filas if f["notas"]}
+    # Con un solo texto distinto no se concatena nada. El `+ 1` es el salto de línea que las separa.
+    if len(notas) == 2 and sum(map(len, notas)) + 1 > c.MAX_LARGO_NOTAS:
+        raise ErrorUnionNotasLargas
+
+
 async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbida_id: uuid.UUID) -> dict[str, Any]:
     """Une dos fichas de la misma persona dentro de la transacción del endpoint (el permiso ya está verificado).
 
     La ficha `principal_id` queda; la `absorbida_id` se anonimiza. El trabajo es de la función de la base, que bloquea
     las dos filas en un orden fijo, valida contra el tenant del contexto y audita en la misma transacción; acá solo se
     traducen sus errores. Una ficha de otro tenant, una inexistente y un contexto sin tenant son indistinguibles.
+
+    La función junta las notas de las dos (una debajo de la otra, salvo que sean iguales) y recorta lo que pase del
+    máximo. Para no perder texto en silencio, si no entran no se une: `ErrorUnionNotasLargas`, y el negocio las acorta.
     """
     if principal_id == absorbida_id:
         raise ErrorUnionMismaFicha
+    await _exigir_que_las_notas_entren(conn, tenant_id, principal_id, absorbida_id)
     try:
         movido = c.a_json(await conn.fetchval(c.SQL_UNIR, principal_id, absorbida_id))
     except Exception as e:
