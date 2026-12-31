@@ -108,6 +108,10 @@ describe("Disponibilidad: horarios", () => {
     expect(screen.getByRole("dialog", { name: "Lunes" })).toBeInTheDocument();
     poner("Hasta", "12:00");
     await u.click(boton("Listo"));
+    // Una franja nueva no se titula con el día sino con el botón que la abrió.
+    await u.click(boton("+ Otro horario, jueves"));
+    expect(screen.getByRole("dialog", { name: "Otro horario" })).toBeInTheDocument();
+    await u.click(boton("Cerrar"));
     await u.click(boton("14:00 a 18:00, lunes"));
     await u.click(boton("Quitar"));
     expect(boton("+ Otro horario, lunes")).toHaveFocus();

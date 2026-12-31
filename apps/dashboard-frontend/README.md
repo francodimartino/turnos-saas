@@ -51,7 +51,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 ## Hojas y títulos
 
 - Las hojas se titulan con el texto del botón que las abrió (las preguntas, con la pregunta), se cierran con un solo
-  botón ("Cerrar", o "Volver" en las confirmaciones), no se cierran mientras guardan y miden como mucho el 88% del alto.
+  botón ("Cerrar", o solo "Volver" con una confirmación abierta), no se cierran mientras guardan y miden como mucho el 88% del alto.
 - Los títulos con datos cargados (nombres de personas, servicios o el negocio) achican la letra de a 2 px hasta 24 y
   recién después se cortan con guion (`compartido/ui/useTituloAjustado.ts`), al cargar y al cambiar el ancho.
 
