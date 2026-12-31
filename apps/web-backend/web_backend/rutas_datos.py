@@ -74,14 +74,20 @@ def _sin_verificacion_reciente() -> HTTPException:
     )
 
 
-async def _sesion_con_verificacion_reciente(conn: Any, request: Request, tenant_id: uuid.UUID) -> acceso.SesionVigente:
-    """La sesión de la cookie, siempre que haya verificado un código hace menos de 10 minutos."""
+async def _sesion_con_verificacion_reciente(
+    conn: Any, request: Request, tenant_id: uuid.UUID, *, sondeo: bool = False
+) -> acceso.SesionVigente:
+    """La sesión de la cookie, siempre que haya verificado un código hace menos de 10 minutos. Con `sondeo` (la web
+    pregunta si todavía puede leer los datos), que la verificación haya vencido es un 403 pero no un acceso denegado;
+    una sesión que no vale lo sigue siendo."""
     token = request.cookies.get(cookie_sesion.nombre(tenant_id))
     sesion = await acceso.sesion_vigente(conn, tenant_id, token)
     if sesion is None:
         raise sin_sesion(tenant_id)
     request.scope[eventos.CLAVE_ACTOR_EN_SCOPE] = sesion.end_customer_id
     if not acceso.verificacion_reciente(sesion):
+        if sondeo:
+            request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True
         raise _sin_verificacion_reciente()
     return sesion
 
@@ -97,7 +103,7 @@ async def ver_mis_datos(slug: Slug, request: Request, pool: Pool):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id)
+            sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id, sondeo=True)
             datos = await datos_propios.leer(conn, resuelto.tenant_id, sesion.end_customer_id)
     return _salida(datos)
 

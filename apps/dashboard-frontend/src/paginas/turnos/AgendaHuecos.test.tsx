@@ -268,7 +268,7 @@ describe("ofrecer un hueco", () => {
     const { usuario, dialogo } = await ofrecer();
 
     expect(dialogo).toHaveTextContent("Cargando");
-    await borradores.soltar({ cuerpo: { borradores: [BORRADOR], sin_telefono: [] } });
+    await borradores.soltar({ cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 0 } });
     expect(b.llamadas.find((l) => l.clave === "POST /mensajes/borradores/hueco")?.cuerpo).toEqual({
       professional_id: "p-1",
       start_at: `${DIA}T14:00:00+00:00`,
@@ -340,7 +340,7 @@ describe("ofrecer un hueco", () => {
   it("a quien no tiene teléfono lo marca 'Sin teléfono' y, sin nadie a quien escribir, lo dice", async () => {
     backend({
       "POST /mensajes/borradores/hueco": [
-        { cuerpo: { borradores: [], sin_telefono: [{ end_customer_id: "c-8", customer_name: "Nora Inventada" }] } },
+        { cuerpo: { borradores: [], sin_telefono: [{ end_customer_id: "c-8", customer_name: "Nora Inventada" }], restantes: 0 } },
       ],
     });
     const { dialogo } = await ofrecer();
@@ -352,7 +352,7 @@ describe("ofrecer un hueco", () => {
 
   it("al reintentar el borrador, decir que no y confirmar, el foco no se pierde", async () => {
     backend({
-      "POST /mensajes/borradores/hueco": [{ status: 503 }, { cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
+      "POST /mensajes/borradores/hueco": [{ status: 503 }, { cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 0 } }],
       "POST /mensajes/envios": [{ status: 201, cuerpo: { id: "e-1" } }],
     });
     vi.spyOn(window, "open").mockReturnValue(null);
@@ -371,7 +371,7 @@ describe("ofrecer un hueco", () => {
 
   it("ante un 500 al registrar no afirma que no se hizo", async () => {
     backend({
-      "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
+      "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 0 } }],
       "POST /mensajes/envios": [{ status: 500 }],
     });
     vi.spyOn(window, "open").mockReturnValue(null);

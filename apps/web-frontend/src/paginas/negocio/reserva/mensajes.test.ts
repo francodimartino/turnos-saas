@@ -42,6 +42,7 @@ describe("falloAlReservar", () => {
     ["politica_desactualizada", 409, "politica"],
     ["tope_de_turnos_activos", 409, "informar"],
     ["demasiadas_reservas", 429, "informar"],
+    ["demasiados_intentos", 429, "reintentar"],
     ["no_encontrado", 404, "informar"],
     ["no_disponible", 404, "informar"],
     ["origen_no_permitido", 403, "informar"],

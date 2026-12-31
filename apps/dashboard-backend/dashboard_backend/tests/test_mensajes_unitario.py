@@ -427,6 +427,60 @@ async def test_un_hueco_que_no_entra_en_el_cupo_no_emite_enlaces_ni_lo_consume()
     assert otro.status_code == 200, otro.text
 
 
+# --- hueco por tandas -----------------------------------------------------------------------------------------------
+
+
+async def test_un_hueco_con_mas_personas_que_el_tope_por_hora_se_avisa_por_tandas():
+    conn = ConnMensajes()
+    profesional = conn.atiende()
+    fichas = [str(conn.espera()) for _ in range(m.BORRADORES_POR_HORA + 5)]
+    sin_numero = str(conn.espera(conn.ficha(telefono=None)))
+    app, headers = armar(conn)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/hueco", _hueco(profesional, 9, 12))
+
+    assert r.status_code == 200, r.text
+    assert [b["end_customer_id"] for b in r.json()["borradores"]] == fichas[: m.TANDA_DE_AVISOS]
+    assert r.json()["restantes"] == len(fichas) - m.TANDA_DE_AVISOS
+    assert [s["end_customer_id"] for s in r.json()["sin_telefono"]] == [sin_numero]
+    assert len(conn.avisos) == m.TANDA_DE_AVISOS
+
+
+async def test_la_tanda_siguiente_empieza_por_quienes_todavia_no_recibieron_el_aviso(monkeypatch):
+    monkeypatch.setattr(m, "TANDA_DE_AVISOS", 2)
+    conn = ConnMensajes()
+    profesional = conn.atiende()
+    ana, bea, caro, dana = (conn.espera() for _ in range(4))
+    app, headers = armar(conn)
+
+    async def tanda():
+        r = await _pedir(app, headers, "/mensajes/borradores/hueco", _hueco(profesional, 9, 12))
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def mandar(borrador):
+        cuerpo = {"tipo": "aviso_hueco", "aviso_hueco_id": borrador["aviso_hueco_id"]}
+        r = await _pedir(app, headers, "/mensajes/envios", cuerpo, **_clave())
+        assert r.status_code == 201, r.text
+
+    primera = await tanda()
+    assert [b["end_customer_id"] for b in primera["borradores"]] == [str(ana), str(bea)]
+    # Sin mandar nada, volver a pedir prepara a las mismas personas.
+    assert [b["end_customer_id"] for b in (await tanda())["borradores"]] == [str(ana), str(bea)]
+
+    await mandar(primera["borradores"][0])
+    segunda = await tanda()
+    assert [b["end_customer_id"] for b in segunda["borradores"]] == [str(bea), str(caro)]
+    assert segunda["restantes"] == 1  # Dana
+
+    for borrador in segunda["borradores"]:
+        await mandar(borrador)
+    tercera = await tanda()
+    # Lo que sobra de la tanda lo completa quien lo recibió hace más tiempo.
+    assert [b["end_customer_id"] for b in tercera["borradores"]] == [str(dana), str(ana)]
+    assert tercera["restantes"] == 0
+
+
 # --- confirmación del envío -----------------------------------------------------------------------------------------
 
 

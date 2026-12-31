@@ -105,6 +105,12 @@ def _traducir(e: Exception) -> HTTPException:
         return error_http(409, "cliente_anonimizado", "El cliente fue anonimizado y no se puede editar")
     if isinstance(e, g.ErrorUnionMismaFicha):
         return error_http(422, "union_misma_ficha", "No se puede unir una ficha consigo misma")
+    if isinstance(e, g.ErrorUnionNotasLargas):
+        return error_http(
+            409,
+            "notas_demasiado_largas",
+            "Las notas de las dos fichas no entran juntas (1000 caracteres). Acortá las de una y volvé a unirlas.",
+        )
     if isinstance(e, g.ErrorCanalEnConflicto):
         return error_http(
             409,

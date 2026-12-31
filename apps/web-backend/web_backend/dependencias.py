@@ -8,8 +8,8 @@ El tenant de una transacción sale siempre de resolver el slug con la base, nunc
 """
 
 import uuid
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from typing import Any
 
@@ -21,8 +21,8 @@ from turnos_proteccion_login import ip_real
 
 # Donde la ruta deja el negocio ya resuelto para que el log de la petición lo lleve como `tenant_id`.
 CLAVE_TENANT_EN_SCOPE = "tenant_id_del_negocio"
-# Pedidos en curso a la vez desde una IP en las rutas que usan `lugar_por_ip`, todas juntas. Menor que el pool de la web
-# (5): un solo origen no deja sin conexiones a los demás.
+# Pedidos en curso a la vez desde una IP en lo que pasa por `ocupando_lugar_de_la_ip`, todo junto. Menor que el pool
+# de la web (5): un solo origen no deja sin conexiones a los demás.
 MAX_PEDIDOS_SIMULTANEOS_IP = 3
 
 
@@ -60,14 +60,21 @@ def correo_actual(request: Request) -> Any:
     return request.app.state.cliente_email
 
 
-async def lugar_por_ip(request: Request) -> AsyncIterator[None]:
-    """Dependencia de las rutas sin sesión con enlace y de las que canjean un código: ocupa un lugar de la IP mientras
-    dura el pedido, antes de tomar una conexión. Sin lugar, 429 `demasiados_intentos` con `Retry-After`."""
+@contextmanager
+def ocupando_lugar_de_la_ip(request: Request) -> Iterator[None]:
+    """Ocupa un lugar de la IP mientras dura el bloque, que se abre antes de tomar la conexión que va a hacer fila en un
+    candado. Sin lugar, 429 `demasiados_intentos` con `Retry-After`."""
     with request.app.state.pedidos_simultaneos.lugar(ip_real(request, request.app.state.config.ip)) as hay_lugar:
         if not hay_lugar:
             error = error_http(429, "demasiados_intentos", "Hay demasiados pedidos a la vez. Probá de nuevo.")
             error.headers = {"Retry-After": "1"}
             raise error
+        yield
+
+
+async def lugar_por_ip(request: Request) -> AsyncIterator[None]:
+    """Dependencia de las rutas sin sesión con enlace y de las que canjean un código: el lugar dura todo el pedido."""
+    with ocupando_lugar_de_la_ip(request):
         yield
 
 

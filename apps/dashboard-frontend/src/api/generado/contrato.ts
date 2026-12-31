@@ -1354,6 +1354,8 @@ export interface components {
         BorradoresDeHuecoOut: {
             /** Borradores */
             borradores: components["schemas"]["BorradorOut"][];
+            /** Restantes */
+            restantes: number;
             /** Sin Telefono */
             sin_telefono: components["schemas"]["SinTelefonoOut"][];
         };

@@ -57,6 +57,8 @@ export function falloAlReservar(e: unknown): FalloAlReservar {
         return { tipo: "informar", mensaje: "Ya tenés el máximo de turnos activos en este negocio. Cancelá uno para reservar otro." };
       case "demasiadas_reservas":
         return { tipo: "informar", mensaje: conEspera("Hiciste demasiadas reservas en poco tiempo.", e) };
+      case "demasiados_intentos":
+        return { tipo: "reintentar", mensaje: conEspera("Hay demasiados pedidos a la vez.", e) };
       case "reserva_ya_no_vigente":
         return { tipo: "nueva_clave", mensaje: "Ese turno ya no está vigente: se canceló, venció o ya pasó. Podés reservar de nuevo." };
       case "clave_reutilizada":

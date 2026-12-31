@@ -41,6 +41,7 @@ from web_backend.dependencias import (
     correo_actual,
     fijar_tenant_para_logs,
     lugar_por_ip,
+    ocupando_lugar_de_la_ip,
     pool_actual,
     turnstile_actual,
 )
@@ -161,16 +162,18 @@ async def pedir_y_enviar_codigo(
         config.limite_codigos_por_servicio,
     )
     try:
-        async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            pedido = await acceso.pedir_codigo(
-                conn,
-                tenant_id=resuelto.tenant_id,
-                email=email,
-                ip=ip,
-                clave=config.clave_hmac,
-                limites=limites,
-                ficha_de_cambio=ficha_de_cambio,
-            )
+        # El lugar dura solo la transacción: el captcha y el envío del email no tienen una conexión tomada.
+        with ocupando_lugar_de_la_ip(request):
+            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                pedido = await acceso.pedir_codigo(
+                    conn,
+                    tenant_id=resuelto.tenant_id,
+                    email=email,
+                    ip=ip,
+                    clave=config.clave_hmac,
+                    limites=limites,
+                    ficha_de_cambio=ficha_de_cambio,
+                )
     except acceso.TopeDelServicioExcedido as tope:
         # Sin email, IP ni hash: es una alerta de capacidad, no de una persona.
         _log.warning("tope_global_de_codigos_lleno")

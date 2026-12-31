@@ -8,8 +8,8 @@ por hecho:
   login_fallido              el canje fallido (actor: el email, seudonimizado: todavía no hay un identificador estable)
   login_ok / mfa_fallido     la reautenticación con un código nuevo, el paso previo a ver o borrar los datos (actor: la
                              ficha de la sesión)
-  acceso_denegado            el 401 `sesion_invalida`, el 403 `requiere_codigo_reciente` y el 404 de un turno ajeno
-                             (los emite el manejador de errores de `app.py`; actor: la ficha de la sesión, si la hay)
+  acceso_denegado            el 401 `sesion_invalida`, el 403 `requiere_codigo_reciente` (salvo al solo leer los
+                             datos propios) y el 404 de un turno ajeno (los emite el manejador de errores de `app.py`; actor: la ficha de la sesión, si la hay)
                              y el 403 de `MiddlewareOrigen` y de la cabecera secreta de Cloudflare (los emiten esos
                              middlewares, antes de llegar a una ruta: recurso `origen`, sin actor)
   borrado_datos              el borrado de los propios datos, hecho o fallido

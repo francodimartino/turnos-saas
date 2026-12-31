@@ -34,6 +34,7 @@ from web_backend.dependencias import (
     abrir_negocio,
     config_actual,
     fijar_tenant_para_logs,
+    ocupando_lugar_de_la_ip,
     pool_actual,
     reloj_actual,
 )
@@ -117,21 +118,22 @@ async def reservar(slug: Slug, request: Request, response: Response, pool: Pool,
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         ip = ip_real(request, config.ip)
         try:
-            async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-                sesion = await sesion_de_la_cookie(conn, request, resuelto)
-                pedido = _pedido(await leer_cuerpo(request, ReservaIn))
-                clave_idempotencia = _clave_de_la_cabecera(request)
-                creada = await reservas.reservar(
-                    conn,
-                    tenant_id=resuelto.tenant_id,
-                    ficha_id=sesion.end_customer_id,
-                    pedido=pedido,
-                    ip=None if ip == IP_DESCONOCIDA else ip,
-                    clave=config.clave_hmac,
-                    limite_por_ip=config.limite_reservas_por_ip,
-                    ahora=reloj(),
-                    clave_idempotencia=clave_idempotencia,
-                )
+            with ocupando_lugar_de_la_ip(request):
+                async with abrir_negocio(pool, resuelto.tenant_id) as conn:
+                    sesion = await sesion_de_la_cookie(conn, request, resuelto)
+                    pedido = _pedido(await leer_cuerpo(request, ReservaIn))
+                    clave_idempotencia = _clave_de_la_cabecera(request)
+                    creada = await reservas.reservar(
+                        conn,
+                        tenant_id=resuelto.tenant_id,
+                        ficha_id=sesion.end_customer_id,
+                        pedido=pedido,
+                        ip=None if ip == IP_DESCONOCIDA else ip,
+                        clave=config.clave_hmac,
+                        limite_por_ip=config.limite_reservas_por_ip,
+                        ahora=reloj(),
+                        clave_idempotencia=clave_idempotencia,
+                    )
         except reservas.FichaNoDisponible:
             raise sin_sesion(resuelto.tenant_id) from None
         except reservas.ErrorReserva as error:

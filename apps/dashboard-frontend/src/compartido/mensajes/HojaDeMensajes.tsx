@@ -75,6 +75,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
   const [destinatarios] = useState(() => destinatariosDe(tarea));
   const [borradores, setBorradores] = useState<Readonly<Record<string, Borrador>>>({});
   const [sinTelefono, setSinTelefono] = useState<Persona[] | null>(null);
+  const [restantes, setRestantes] = useState(0);
   const [fallos, setFallos] = useState<Readonly<Record<string, Fallo | null>>>({});
   const [textos, setTextos] = useState<Readonly<Record<string, string>>>({});
   const [preguntando, setPreguntando] = useState<Readonly<Record<string, boolean>>>({});
@@ -118,6 +119,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
         tarea.tipo === "hueco"
           ? borradoresDeHueco(hueco!).then((r) => {
               setBorradores(Object.fromEntries(r.borradores.map((b) => [b.end_customer_id, b])));
+              setRestantes(r.restantes);
               setSinTelefono(r.sin_telefono.map((s) => ({ clave: s.end_customer_id, nombre: s.customer_name ?? "Sin nombre" })));
             })
           : (tarea.tipo === "confirmar" ? borradorDeRecordatorio(clave) : borradorDeRecuperacion(clave)).then((b) => {
@@ -212,6 +214,12 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
           </li>
         ))}
       </ul>
+      {restantes > 0 && (
+        <p>
+          {restantes === 1 ? "Queda 1 persona más en espera." : `Quedan ${restantes} personas más en espera.`} Cuando mandes estos avisos, volvé a
+          abrirlos para preparar los siguientes.
+        </p>
+      )}
       {faltaPedir && !fallo && (
         <TrasUnMomento>
           <EstadoCargando />

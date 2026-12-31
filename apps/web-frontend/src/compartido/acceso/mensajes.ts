@@ -7,7 +7,7 @@ export interface FalloAlPedirCodigo {
   campoEmail: boolean;
 }
 
-/** `POST /codigos`: 400 turnstile_invalido, 422 email_invalido o parametros_invalidos, 429 demasiados_pedidos, 503 y red. */
+/** `POST /codigos`: 400 turnstile_invalido, 422 email_invalido o parametros_invalidos, 429 demasiados_pedidos y demasiados_intentos, 503 y red. */
 export function falloAlPedirCodigo(e: unknown): FalloAlPedirCodigo {
   const red = deRed(e);
   if (red !== null) return { mensaje: red, campoEmail: false };
@@ -19,6 +19,8 @@ export function falloAlPedirCodigo(e: unknown): FalloAlPedirCodigo {
         return { mensaje: conEspera("La verificación anti-bots no está disponible en este momento.", e), campoEmail: false };
       case "envio_no_disponible":
         return { mensaje: conEspera("No pudimos enviar el código por email en este momento.", e), campoEmail: false };
+      case "demasiados_intentos":
+        return { mensaje: conEspera("Hay demasiados pedidos a la vez.", e), campoEmail: false };
       case "demasiados_pedidos":
         return { mensaje: conEspera("Pediste demasiados códigos.", e), campoEmail: false };
       case "email_invalido":

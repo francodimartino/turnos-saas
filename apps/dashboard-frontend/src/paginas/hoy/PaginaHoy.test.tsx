@@ -495,6 +495,7 @@ describe("hoja de mensajes", () => {
       cuerpo: {
         borradores: [borrador("c-1", { tipo: "aviso_hueco" }), borrador("c-7", { tipo: "aviso_hueco", customer_name: "Nueva Inventada" })],
         sin_telefono: [{ end_customer_id: "c-2", customer_name: "Tomás Inventado" }],
+        restantes: 0,
       },
     });
     expect(llamadas.find((l) => l.clave === "POST /mensajes/borradores/hueco")!.cuerpo).toEqual({
@@ -514,10 +515,16 @@ describe("hoja de mensajes", () => {
 
   it("si nadie tiene teléfono lo dice", async () => {
     const { dialogo } = await hoja(
-      { "GET /hoy": conTareas(HUECO), "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [], sin_telefono: [] } }] },
+      { "GET /hoy": conTareas(HUECO), "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [], sin_telefono: [], restantes: 0 } }] },
       "Avisarles",
     );
     expect(await within(dialogo).findByText("No hay a quién escribirle por WhatsApp.")).toBeInTheDocument();
+  });
+
+  it("aviso del hueco por tandas: dice cuántas personas quedan para el pedido siguiente", async () => {
+    const cuerpo = { borradores: [borrador("c-1", { tipo: "aviso_hueco" })], sin_telefono: [], restantes: 205 };
+    const { dialogo } = await hoja({ "GET /hoy": conTareas(HUECO), "POST /mensajes/borradores/hueco": [{ cuerpo }] }, "Avisarles");
+    expect(await within(dialogo).findByText(/Quedan 205 personas más en espera\./)).toBeInTheDocument();
   });
 
   it("recuperar: el borrador es del cliente y se anota con su ficha", async () => {

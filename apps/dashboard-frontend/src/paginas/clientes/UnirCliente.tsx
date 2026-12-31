@@ -36,6 +36,8 @@ export function mensajeDeUnion(e: unknown): string {
       return "Una de las fichas ya fue anonimizada y no se puede unir.";
     case "canal_en_conflicto":
       return "Las dos fichas tienen una cuenta distinta del mismo canal (por ejemplo, dos cuentas de Telegram o dos emails verificados). No se pueden unir sin decidir antes cuál es de la persona.";
+    case "notas_demasiado_largas":
+      return "Las notas de las dos fichas no entran juntas (hasta 1000 caracteres). Acortá las de una y volvé a unirlas: todavía no se unió nada.";
     case "cliente_no_encontrado":
       return "No encontramos una de las fichas. Es posible que ya no exista: actualizá la lista.";
     default:
