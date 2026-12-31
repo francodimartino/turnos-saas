@@ -4,9 +4,10 @@
 --
 --   * tenant_users.identidad_congelada: la baja congela la identidad. Desde ahí el negocio ve solo lo conocido, aunque
 --     la reactive; se descongela únicamente con una aceptación nueva de la persona (aceptada_at cambia a otro valor).
---   * tenant_users.email_conocido y nombre_conocido (text, null): lo que este negocio conoce de la persona. Sin grants:
---     las apps no las leen ni las escriben. Las completa el disparador tenant_users_conocer_identidad (SECURITY
---     DEFINER, porque lee auth.users y el rol del panel no puede): al vincular la cuenta, el email (la cuenta se buscó
+--   * tenant_users.email_conocido y nombre_conocido (text, null): lo que este negocio conoce de la persona. Sin grants
+--     nuevos: el panel del negocio no las lee ni las escribe (platform_admin las alcanza por su permiso de tabla). Las
+--     completa el disparador tenant_users_conocer_identidad (SECURITY DEFINER, porque lee auth.users y el rol del panel
+--     no puede): al vincular la cuenta, el email (la cuenta se buscó
 --     o se creó con el que cargó el negocio); al dar de baja a quien había aceptado, el email y el nombre que el
 --     negocio estaba viendo. Congelada, no los pisa.
 --   * identidad_staff_de_tenant (la vista de un negocio) devuelve los datos de la cuenta solo con la pertenencia

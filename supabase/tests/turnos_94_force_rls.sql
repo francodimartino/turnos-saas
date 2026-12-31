@@ -362,6 +362,8 @@ begin
     select p.oid::regprocedure::text as f
       from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
+       -- Lee auth.users, que el rol de prueba no puede leer, y no cruza negocios: solo toca la fila que la dispara
+       and p.proname <> 'tenant_users_conocer_identidad'
        and not exists (select 1 from pg_depend d
                         where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')
   loop
@@ -421,7 +423,7 @@ select pg_temp.cambiar_dueno('zz_dueno');
 select is((select relowner::regrole::text from pg_class where oid = 'public.tenants'::regclass), 'zz_dueno',
   'las tablas de public pasaron al rol de prueba, que no tiene BYPASSRLS');  -- 12
 select is((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
-            and p.proowner <> 'zz_dueno'::regrole and not exists (
+            and p.proowner <> 'zz_dueno'::regrole and p.proname <> 'tenant_users_conocer_identidad' and not exists (
               select 1 from pg_depend d where d.objid = p.oid and d.classid = 'pg_proc'::regclass and d.deptype = 'e')),
   0, 'las funciones SECURITY DEFINER de public también');  -- 13
 
