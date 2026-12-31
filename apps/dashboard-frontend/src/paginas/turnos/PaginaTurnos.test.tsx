@@ -829,9 +829,16 @@ describe("alta de turnos y packs", () => {
   it.each([
     ["un 500", () => ({ status: 500, cuerpo: {} })],
     ["un corte de red", () => Promise.reject(new TypeError("Failed to fetch"))],
-  ])("ante %s al crear dice que no se pudo confirmar y conserva lo escrito", async (_caso, falla) => {
-    const f = await completarAlta(falla);
-    expect(await within(f).findByRole("alert")).toHaveTextContent("No pudimos confirmar si el turno quedó creado.");
+  ])("ante %s al crear no afirma nada, y al ver cómo quedó se cierra la hoja sin perder lo escrito", async (_caso, falla) => {
+    await completarAlta(falla);
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    await userEvent.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    const boton = screen.getAllByRole("button", { name: "Nuevo turno" })[0]!;
+    await userEvent.click(boton);
+    const f = screen.getByRole("dialog", { name: "Nuevo turno" });
     expect(within(f).getByLabelText("Cliente")).toHaveValue("c-1");
     expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveValue("2026-10-08T10:00");
     expect(within(f).getByRole("button", { name: "Crear turno" })).toBeEnabled();

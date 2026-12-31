@@ -237,7 +237,7 @@ def test_la_seccion_supabase_auth_refleja_config_toml():
     assert "custom_access_token_hook" in auth and "custom_access_token_hook" in config
     assert "{{ .TokenHash }}" in auth
     plantilla = (RAIZ / "supabase" / "templates" / "invite.html").read_text(encoding="utf-8")
-    assert "{{ .TokenHash }}" in plantilla and "/invitacion" in plantilla
+    assert "/invitacion#token_hash={{ .TokenHash }}" in plantilla
     assert "enable_signup = false" in config
     for tema in ("MFA", "signup", "SMTP", "filtradas", "refresh"):
         assert tema.lower() in auth.lower(), tema

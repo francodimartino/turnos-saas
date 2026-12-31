@@ -382,7 +382,9 @@ describe.each(EN_CURSO)("hoja con un pedido en curso: $nombre", (caso) => {
     expect(backend.cuantas(caso.ruta)).toBe(1);
 
     await act(async () => envio.soltar());
-    await within(hoja).findByRole("alert");
+    // Unir y anonimizar no dejan repetir: se mira cómo quedó.
+    if (caso.nombre === "Unir" || caso.nombre === "Anonimizar") await screen.findByRole("alertdialog");
+    else await within(hoja).findByRole("alert");
     expect(within(hoja).getByRole("button", { name: caso.cerrar })).toBeEnabled();
   });
 });
@@ -400,32 +402,28 @@ describe("foco al cerrar", () => {
 
 describe("unir y anonimizar sin confirmación", () => {
   const caida = () => Promise.reject(new TypeError("Failed to fetch"));
-  const UNION_DUDOSA =
-    "No pudimos confirmar si las fichas se unieron. Revisá la ficha y la lista antes de probar de nuevo.";
-  const ANONIMIZAR_DUDOSO =
-    "No pudimos confirmar si la ficha se anonimizó. Revisá la lista antes de probar de nuevo.";
+  const ver = async (u: Usuario) => u.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
 
   async function intentarAnonimizar(u: Usuario) {
     await u.click(await boton("Anonimizar ficha"));
     await tocar(u, ["Escribí ANONIMIZAR para confirmar", "ANONIMIZAR"]);
     await u.click(within(hojaAbierta()).getByRole("button", { name: "Anonimizar ficha" }));
-    return within(hojaAbierta()).findByRole("alert");
   }
   async function intentarUnir(u: Usuario) {
     await elegirBeto(u);
     await u.click(within(hojaAbierta()).getByRole("button", { name: "Unir fichas" }));
-    return within(hojaAbierta()).findByRole("alert");
   }
 
   it.each([
-    ["anonimizar", "POST /clientes/c-1/anonimizar", intentarAnonimizar, ANONIMIZAR_DUDOSO],
-    ["unir", "POST /clientes/c-1/unir", intentarUnir, UNION_DUDOSA],
-  ])("%s: al cerrar la hoja vuelve a pedir la ficha, los packs y la lista", async (_n, ruta, intentar, texto) => {
+    ["anonimizar", "POST /clientes/c-1/anonimizar", intentarAnonimizar],
+    ["unir", "POST /clientes/c-1/unir", intentarUnir],
+  ])("%s: al ver cómo quedó vuelve a pedir la ficha, los packs y la lista", async (_n, ruta, intentar) => {
     const { backend, u } = montar({ [ruta]: caida });
     await abrirFicha(u);
-    expect((await intentar(u)).textContent).toBe(texto);
+    await intentar(u);
+    await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
     const antes = ["GET /clientes/c-1", "GET /packs", "GET /clientes"].map((c) => backend.cuantas(c));
-    await u.click(within(hojaAbierta()).getByRole("button", { name: "Volver" }));
+    await ver(u);
     await waitFor(() => {
       ["GET /clientes/c-1", "GET /packs", "GET /clientes"].forEach((c, i) =>
         expect(backend.cuantas(c)).toBeGreaterThan(antes[i]!),
@@ -433,7 +431,7 @@ describe("unir y anonimizar sin confirmación", () => {
     });
   });
 
-  it("si la anonimización se había aplicado, al cerrar la ficha lo muestra y el foco no se pierde", async () => {
+  it("si la anonimización se había aplicado, al ver cómo quedó la ficha lo muestra y el foco no se pierde", async () => {
     const anonimizada = { ...FICHA_ANA, name: null, phone: null, email: null, sin_cliente_identificable: true };
     const { u } = montar({
       "GET /clientes/c-1": [{ cuerpo: FICHA_ANA }, { cuerpo: anonimizada }],
@@ -441,23 +439,9 @@ describe("unir y anonimizar sin confirmación", () => {
     });
     await abrirFicha(u);
     await intentarAnonimizar(u);
-    await u.keyboard("{Escape}");
+    await ver(u);
     expect(await screen.findByRole("heading", { name: "Cliente anonimizado" })).toBeInTheDocument();
     expect(document.activeElement).not.toBe(document.body);
-  });
-
-  it("reintentar la unión ya aplicada muestra el motivo del servidor, y cerrar igual vuelve a pedir", async () => {
-    let intentos = 0;
-    const { backend, u } = montar({
-      "POST /clientes/c-1/unir": () => (intentos++ === 0 ? falla(503, "x") : falla(409, "cliente_anonimizado")),
-    });
-    await abrirFicha(u);
-    expect((await intentarUnir(u)).textContent).toBe(UNION_DUDOSA);
-    await u.click(within(hojaAbierta()).getByRole("button", { name: "Unir fichas" }));
-    expect(await within(hojaAbierta()).findByText("Una de las fichas ya fue anonimizada y no se puede unir.")).toBeInTheDocument();
-    const antes = backend.cuantas("GET /clientes/c-1");
-    await u.keyboard("{Escape}");
-    await waitFor(() => expect(backend.cuantas("GET /clientes/c-1")).toBeGreaterThan(antes));
   });
 
   it.each([
@@ -466,7 +450,8 @@ describe("unir y anonimizar sin confirmación", () => {
   ])("%s: un rechazo conserva su motivo y al cerrar no vuelve a pedir nada", async (_n, ruta, intentar, rechazo, texto) => {
     const { backend, u } = montar({ [ruta]: [rechazo] });
     await abrirFicha(u);
-    expect(await intentar(u)).toHaveTextContent(texto);
+    await intentar(u);
+    expect(await within(hojaAbierta()).findByRole("alert")).toHaveTextContent(texto);
     const antes = backend.cuantas("GET /clientes/c-1");
     await u.keyboard("{Escape}");
     await act(async () => undefined);

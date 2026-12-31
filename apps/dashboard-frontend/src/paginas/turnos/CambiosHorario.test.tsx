@@ -121,8 +121,8 @@ describe("pedido de cambio de horario", () => {
     expect(within(hoja).getByText("El pedido vence el mié 7 a las 17:00.")).toBeInTheDocument();
     expect(within(hoja).getByRole("button", { name: "Aprobar cambio" })).toBeEnabled();
     expect(within(hoja).getByRole("button", { name: "Rechazar cambio" })).toBeEnabled();
-    // No se pierden las acciones del turno confirmado.
-    expect(within(hoja).getByRole("button", { name: "Mover" })).toBeEnabled();
+    // Con un cambio pedido no se mueve: primero se responde el pedido.
+    expect(within(hoja).queryByRole("button", { name: "Mover" })).toBeNull();
     expect(within(hoja).getByRole("button", { name: "Cancelar turno" })).toBeEnabled();
     expect(b.llamadas.find((l) => l.url.includes("cambio_pendiente=true"))?.url).not.toMatch(/desde|hasta/);
   });
@@ -198,7 +198,7 @@ describe("pedido de cambio de horario", () => {
     const aprobar = within(hoja).getByRole("button", { name: "Aprobar cambio" });
     await u.click(aprobar);
     await waitFor(() => expect(aprobar).toBeDisabled());
-    for (const nombre of ["Rechazar cambio", "Mover", "Cancelar turno"]) {
+    for (const nombre of ["Rechazar cambio", "Cancelar turno"]) {
       expect(within(hoja).getByRole("button", { name: nombre })).toBeDisabled();
     }
     await u.click(aprobar);
@@ -310,12 +310,19 @@ describe("pedido de cambio de horario", () => {
     it.each([
       ["un 500", () => error(500, "error_interno", "Falló la base.")],
       ["un corte de red", () => Promise.reject(new TypeError("Failed to fetch"))],
-    ])("ante %s dice que no se pudo confirmar, vuelve a pedir y deja reintentar", async (_caso, falla) => {
+      ])("ante %s no afirma nada y solo deja ver cómo quedó", async (_caso, falla) => {
       backend([VIGENTE], { "POST /turnos/t-9/cambio/aprobar": falla });
       const { u, hoja } = await abrir();
       await u.click(within(hoja).getByRole("button", { name: "Aprobar cambio" }));
-      expect(await within(hoja).findByRole("alert")).toHaveTextContent("No pudimos confirmar si se guardó el cambio en el turno de");
-      expect(within(hoja).getByRole("button", { name: "Aprobar cambio" })).toBeEnabled();
+      const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+      expect(within(aviso).getAllByRole("button")).toHaveLength(1);
+    });
+
+    it("cancelar avisa que también se cierra el pedido de cambio", async () => {
+      backend([VIGENTE]);
+      const { u, hoja } = await abrir();
+      await u.click(within(hoja).getByRole("button", { name: "Cancelar turno" }));
+      expect(within(hoja).getByText("Se le avisa al cliente. También se cierra el pedido de cambio.")).toBeInTheDocument();
     });
 
     it("mientras se aprueba el cambio el botón dice que espera", async () => {

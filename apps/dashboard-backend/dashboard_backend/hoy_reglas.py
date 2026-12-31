@@ -124,10 +124,13 @@ def _empieza_el_tramo(medias: Sequence[MediaHora], mitad: int, nivel: str) -> in
     return mitad - mitad % MEDIA_HORA
 
 
-def titular(jornadas: Sequence[Jornada], turnos: int) -> Titular:
-    """Los seis textos, evaluados en este orden: sin turnos, todo lleno, todo flojo, mitades distintas, parejo."""
+def titular(jornadas: Sequence[Jornada], turnos: int, *, cerrado: bool = False) -> Titular:
+    """Los siete textos, evaluados en este orden: sin turnos (con el local abierto o cerrado), todo lleno, todo flojo,
+    mitades distintas, parejo. Cerrado y con turnos se titula como cualquier día."""
     if not turnos:
-        return Titular("sin_turnos", "Agenda en blanco.", "Compartí tu link.")
+        if cerrado:
+            return Titular("cerrado", "Hoy no abrís.", "A descansar.")
+        return Titular("sin_turnos", "Agenda en blanco.", "Todavía no entró nadie.")
     parejo = Titular("parejo", f"Hoy tenés {turnos} {'turno' if turnos == 1 else 'turnos'}.", "Vas bien.")
     atencion: set[int] = set().union(*(j.atencion for j in jornadas))
     if not atencion:

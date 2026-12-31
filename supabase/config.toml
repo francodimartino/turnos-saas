@@ -53,7 +53,7 @@ otp_expiry = 3600
 subject = "Recuperá tu contraseña de Turnos"
 content_path = "./supabase/templates/recovery.html"
 
-# Mail de invitación: lleva a /invitacion?token_hash=... del dashboard (ruta relativa a la raíz del workdir de la CLI).
+# Mail de invitación: lleva a /invitacion#token_hash=... del dashboard, con el token en el fragmento (ruta relativa a la raíz del workdir de la CLI).
 [auth.email.template.invite]
 subject = "Te invitaron a Turnos"
 content_path = "./supabase/templates/invite.html"
