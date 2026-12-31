@@ -282,12 +282,17 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 |---|---|---|
 | `GET /clientes?busqueda=&limite=&offset=` | `view_bookings` | Lista del tenant; `busqueda` filtra por nombre o teléfono. Cada ficha entregada en la página cuenta para la alerta de lectura masiva (§6.3 de `ARCHITECTURE.md`), igual que abrir el detalle: paginar no esquiva el conteo; una página vacía no suma y una ficha repetida en la misma página cuenta una vez. |
 | `GET /clientes/{id}` | `view_bookings` | Detalle con `extra_data` y las `notas` internas. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva. |
-| `POST /clientes` | `manage_customers` | Alta manual: `phone` (obligatorio; se guarda en E.164), `name`, `extra_data`. 409 `cliente_duplicado` (con el `cliente_id` existente) si el teléfono ya está cargado en el tenant (§2.8). |
-| `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`email`/`extra_data`/`notas` (hasta 1000 caracteres; null o vacío las borra; 422 `notas_invalidas` si llevan un NUL). La auditoría nombra los campos, nunca sus valores. 409 `cliente_anonimizado` si ya fue anonimizado. |
-| `POST /clientes/{id}/telefono/confirmar` `{telefono}` | `manage_customers` | Da por comprobado el teléfono de la ficha (el que se escribió en la web): desde ahí el bot reconoce a la persona como con un número cargado por el negocio. `telefono` es el que se vio en pantalla: 409 `telefono_cambiado` si la ficha ya tiene otro. Si otra ficha vigente tiene ese número, 409 `cliente_duplicado` con `cliente_id` (y `cliente_nombre` solo con `view_bookings`), sin marcar ni unir. Repetirlo responde la ficha sin volver a auditar. La ficha informa `telefono_sin_comprobar`. |
+| `POST /clientes` | `manage_customers` | Alta manual: `phone` (obligatorio; se guarda en E.164), `name`, `extra_data`. 409 `cliente_duplicado` (con el `cliente_id` existente) si el teléfono ya está cargado en el tenant (§2.8). Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
+| `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`email`/`extra_data`/`notas` (hasta 1000 caracteres; null o vacío las borra; 422 `notas_invalidas` si llevan un NUL). La auditoría nombra los campos, nunca sus valores. 409 `cliente_anonimizado` si ya fue anonimizado. 422 `sin_cambios` si no manda ningún dato. Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
+| `POST /clientes/{id}/unir` | `manage_customers` | Une dos fichas de la misma persona: queda la de la ruta y la de `absorber_id` se anonimiza (§2.3 de `ARCHITECTURE.md`). Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
+| `POST /clientes/{id}/telefono/confirmar` `{telefono}` | `manage_customers` | Da por comprobado el teléfono de la ficha (el que se escribió en la web): desde ahí el bot reconoce a la persona como con un número cargado por el negocio. `telefono` es el que se vio en pantalla: 409 `telefono_cambiado` si la ficha ya tiene otro. Si otra ficha vigente tiene ese número, 409 `cliente_duplicado` con `cliente_id` (y `cliente_nombre` solo con `view_bookings`), sin marcar ni unir. Repetirlo responde la ficha sin volver a auditar. La ficha informa `telefono_sin_comprobar`. Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
 | `POST /clientes/{id}/anonimizar` | `delete_customers` | Llama a `anonymize_end_customer`, hace COMMIT y recién entonces limpia Google Calendar. |
 
 No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
+
+Escribir una ficha no la entrega a quien no puede verla: alta (también la repetida con su `Idempotency-Key`), edición,
+unión y confirmación del teléfono se hacen igual sin `view_bookings`, con esos datos en null. Con `view_bookings`, cada ficha entregada cuenta para
+la alerta de lectura masiva.
 
 - **Teléfono:** `apps/shared/turnos_telefonos.normalizar_e164`, la misma función que usa el bot (§2.8), para que el alta
   manual y el alta por bot deduplicen. Acepta números sin `+`: sin `+` ni `00` se asume Argentina y todo número
@@ -354,10 +359,10 @@ Todas exigen `approve_bookings` **y** `view_bookings`; sin alguno de los dos, 40
 | `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`). |
 | `POST /mensajes/borradores/cambio` | `{booking_id}` | Igual, para turnos `pending` o `confirmed` sin empezar. |
 | `POST /mensajes/borradores/recuperacion` | `{end_customer_id}` | Igual, con la página de reservas del negocio (sin token). |
-| `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}]}`: un aviso de hueco por persona compatible. 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`, y 422 `parametros_invalidos` con fechas fuera de los años 2000 a 2100. |
+| `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}], restantes}`: un aviso de hueco por persona compatible, de a 100 por pedido (primero quienes todavía no lo recibieron; `restantes` es cuántas de esas quedaron fuera). 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`, y 422 `parametros_invalidos` con fechas fuera de los años 2000 a 2100. |
 | `POST /mensajes/envios` | `{tipo, booking_id \| aviso_hueco_id \| end_customer_id}` e `Idempotency-Key` | 201 `{id, tipo, end_customer_id, booking_id, aviso_hueco_id, confirmado_at}`. Sin la cabecera, 422 `clave_idempotencia_requerida`; referencia que no es la del tipo, 422 `referencia_invalida`. |
 
-Una ficha anonimizada o sin teléfono válido es 409 (`ficha_anonimizada`, `sin_telefono`); lo de otro negocio, 404. Los enlaces se arman con `WEB_ORIGIN` (por defecto `https://agendemos.ar`). Tope por negocio y hora: 300 borradores y 300 envíos (429 `demasiados_mensajes`). Un hueco toma el cupo de todos sus enlaces antes de emitir el primero: si no alcanza, no emite ninguno ni gasta cupo.
+Una ficha anonimizada o sin teléfono válido es 409 (`ficha_anonimizada`, `sin_telefono`); lo de otro negocio, 404. Los enlaces se arman con `WEB_ORIGIN` (por defecto `https://agendemos.ar`). Tope por negocio y hora: 300 borradores y 300 envíos (429 `demasiados_mensajes`). Un hueco toma el cupo de todos los enlaces de la tanda antes de emitir el primero: si no alcanza, no emite ninguno ni gasta cupo.
 
 ## Altas idempotentes (`idempotencia.py`)
 

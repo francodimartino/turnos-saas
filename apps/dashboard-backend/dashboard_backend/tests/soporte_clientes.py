@@ -140,6 +140,9 @@ class ConnClientes(ConnFalsa):
 
     async def fetch(self, sql, *args):
         self.ejecutado.append((sql, args))
+        if sql == c.SQL_NOTAS_PARA_UNIR:
+            fichas = sorted(i for i in args[1] if i in self.clientes)
+            return [{"id": i, "notas": self.clientes[i].get("notas")} for i in fichas]
         if sql == c.SQL_TARGETS:
             return self.targets
         if sql == SQL_LISTAR_CLIENTES:
