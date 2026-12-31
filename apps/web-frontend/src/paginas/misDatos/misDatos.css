@@ -83,24 +83,47 @@
 
 .datos-propios {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Cada canal: su nombre y su dato a la izquierda, el estado a la derecha. */
 .datos-propios li {
   display: grid;
-  gap: 2px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
   padding: 12px 18px;
   border-radius: var(--r-talon);
   background: var(--blanco);
 }
 
 .datos-propios strong,
-.datos-canal-estado {
+.datos-canal-id {
+  grid-column: 1;
+}
+
+.datos-canal-id {
   color: var(--ui-tinta-2);
   font-size: 14px;
+}
+
+.datos-canal-estado {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.mis-datos .datos-politica {
+  margin: 0;
+  color: var(--ui-tinta-2);
+  font-size: 13px;
+}
+
+.datos-politica a {
+  color: inherit;
 }
 
 .borrar-datos {

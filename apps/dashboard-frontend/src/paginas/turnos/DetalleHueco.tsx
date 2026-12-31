@@ -28,7 +28,7 @@ export function DetalleHueco({ hueco, diaVisible, puedeGestionar, avisada, alOfr
     </Boton>
   );
   return (
-    <Talon pie={pie} className="turno-talon">
+    <Talon variante="detalle" pie={pie} className="turno-talon">
       <p className="turno-rango">
         {dia !== diaVisible && `${diaCorto(dia)} · `}
         {horaDe(hueco.start_at)} a {horaDe(hueco.end_at)} · con {hueco.professional_name}
