@@ -25,8 +25,11 @@ export function InvitacionANegocio() {
   const [noDisponible, setNoDisponible] = useState(!esIdDeInvitacion(invitacionId));
   const [enviando, setEnviando] = useState(false);
   const retomada = useRef(false);
-  /** Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. */
-  const aceptada = useRef<string | null>(null);
+  /**
+   * Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. Va con la sesión
+   * en la que se aceptó: en otra (otra persona, o vencida) no vale.
+   */
+  const aceptada = useRef<{ negocio: string; sesion: number } | null>(null);
   /** Una respuesta que llega con la pantalla ya cerrada no anota la invitación ni lleva a otro lado. */
   const abierta = useRef(true);
   useEffect(() => {
@@ -50,14 +53,14 @@ export function InvitacionANegocio() {
     setEnviando(true);
     const sesion = contarSesiones();
     const reemplazos = contarReemplazos();
+    if (aceptada.current?.sesion !== sesion) aceptada.current = null;
     try {
-      const tenant_id = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId)).tenant_id;
-      aceptada.current = tenant_id;
+      const tenant_id = aceptada.current?.negocio ?? (await aceptarInvitacionPendiente(invitacionId)).tenant_id;
+      aceptada.current = { negocio: tenant_id, sesion };
       olvidarInvitacion();
       await refrescarSesion();
       // Con una salida o un ingreso en el medio no se sigue: lo que falta era de quien la aceptó.
       if (contarSesiones() !== sesion || cambiandoseDeSesion()) {
-        aceptada.current = null;
         setEnviando(false);
         return;
       }
@@ -68,7 +71,6 @@ export function InvitacionANegocio() {
       // La sesión pasó a ser otra (no es lo mismo que vencida): ni el error ni la invitación son de quien está ahora.
       const reemplazada = contarReemplazos() !== reemplazos || cambiandoseDeSesion();
       if (reemplazada || (e instanceof ErrorApi && e.codigo === "sesion_cambiada")) {
-        aceptada.current = null;
         setEnviando(false);
         return;
       }
@@ -88,10 +90,11 @@ export function InvitacionANegocio() {
         const releer = async () => {
           if (aceptada.current) return;
           const nuevo = (await listarNegocios()).find((n) => antes && !antes.includes(n.id));
-          if (nuevo) aceptada.current = nuevo.id;
+          if (nuevo) aceptada.current = { negocio: nuevo.id, sesion };
         };
         const seguir = () => {
-          if (aceptada.current) void intentar();
+          // Si la sesión ya no es la del intento, no se retoma nada por cuenta propia.
+          if (aceptada.current?.sesion === contarSesiones()) void intentar();
         };
         if (!preguntar(e, releer, seguir)) setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
       }
