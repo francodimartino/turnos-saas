@@ -41,6 +41,7 @@ PROFESIONAL_1 = uuid.UUID("22222222-0000-4000-8000-000000000001")
 PROFESIONAL_2 = uuid.UUID("22222222-0000-4000-8000-000000000002")
 LOGO_A = f"{TENANT_A}/logo-{'a' * 32}.png"
 CAMPOS_DE_TURNO_PROPIO = {
+    "codigo",
     "id",
     "servicio",
     "profesional",

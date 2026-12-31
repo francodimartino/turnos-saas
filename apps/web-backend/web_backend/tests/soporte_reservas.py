@@ -25,6 +25,7 @@ from web_backend import consultas_datos as sql_datos
 from web_backend import consultas_reservas as sql
 from web_backend.acceso import email_alias
 from web_backend.tests.soporte_acceso import NO_MANEJADA, EstadoAcceso
+from web_backend.tests.soporte_enlace import EnlaceEnMemoria
 from web_backend.tests.soporte_espera import EsperaEnMemoria
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC no existe en Python 3.10
@@ -40,7 +41,7 @@ class ErrorDeBase(Exception):
         self.sqlstate = sqlstate
 
 
-class EstadoReservas(EsperaEnMemoria):
+class EstadoReservas(EnlaceEnMemoria, EsperaEnMemoria):
     def __init__(self, acceso: EstadoAcceso, ahora: datetime) -> None:
         self.acceso = acceso
         self.ahora = ahora
@@ -67,6 +68,7 @@ class EstadoReservas(EsperaEnMemoria):
         self.fallas_una_vez: dict[str, str] = {}
         self.plantillas_que_fallan: set[str] = set()  # encolar una de estas plantillas corta la conexión
         self.iniciar_espera()
+        self.iniciar_enlaces()
         self.inicio_tx: tuple = self._estado()
 
     # -- datos de prueba ------------------------------------------------------------------------------------------
@@ -102,6 +104,7 @@ class EstadoReservas(EsperaEnMemoria):
             "starts_at_propuesto": None,
             "ends_at_propuesto": None,
             "cambio_pendiente_expira_at": None,
+            "codigo": "K7M4",
         }
         self.bookings.append(fila)
         return fila
@@ -138,14 +141,23 @@ class EstadoReservas(EsperaEnMemoria):
     # -- deshacer -------------------------------------------------------------------------------------------------
 
     def _estado(self) -> tuple:
-        datos = (self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves, self.pedidos, self.avisos)
+        datos = (
+            self.fichas,
+            self.bookings,
+            self.reservas_ip,
+            self.outbox,
+            self.claves,
+            self.pedidos,
+            self.avisos,
+            self.enlaces,
+            self.confirmaciones,
+        )
         return copy.deepcopy(datos), len(self.acceso.auditoria)
 
     def _restaurar(self, instantanea: tuple) -> None:
         datos, auditoria = instantanea
-        self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves, self.pedidos, self.avisos = (
-            copy.deepcopy(datos)
-        )
+        *previos, self.enlaces, self.confirmaciones = copy.deepcopy(datos)
+        self.fichas, self.bookings, self.reservas_ip, self.outbox, self.claves, self.pedidos, self.avisos = previos
         del self.acceso.auditoria[auditoria:]
 
     def comenzar(self) -> None:
@@ -281,7 +293,7 @@ class EstadoReservas(EsperaEnMemoria):
             return self._turno_de_clave(*args)
         if consulta_sql == avisos.SQL_FICHA_PARA_AVISO:
             return self._ficha_para_aviso(args[0])
-        return self.fetchrow_espera(consulta_sql, args)
+        return self.fetchrow_enlace(consulta_sql, args)
 
     def fetch(self, consulta_sql: str, args: tuple):
         self._falla(consulta_sql)
@@ -330,6 +342,9 @@ class EstadoReservas(EsperaEnMemoria):
 
     def fetchval(self, consulta_sql: str, args: tuple):
         self._falla(consulta_sql)
+        manejada, valor = self.fetchval_enlace(consulta_sql, args)
+        if manejada:
+            return valor
         if consulta_sql == cambios.SQL_PLAZO:
             return self.settings.get(args[0], {}).get("cancelacion_plazo_horas")
         if consulta_sql == cambios.SQL_ANTICIPACION:
@@ -531,6 +546,7 @@ class EstadoReservas(EsperaEnMemoria):
             "starts_at_propuesto": None,
             "ends_at_propuesto": None,
             "cambio_pendiente_expira_at": None,
+            "codigo": "K7M4",
         }
         self.bookings.append(fila)
         return {"id": fila["id"], "status": estado, "pending_expires_at": vence}
@@ -632,6 +648,7 @@ class EstadoReservas(EsperaEnMemoria):
         if b is None or b["status"] not in ("pending", "confirmed"):
             return None
         b["status"] = "cancelled"
+        self.revocar_enlaces(booking_id)
         return {"id": booking_id}
 
     def _choca(self, propio: dict, inicio, fin) -> bool:
@@ -667,6 +684,7 @@ class EstadoReservas(EsperaEnMemoria):
             return None
         if self._choca(b, inicio, fin):
             raise ErrorDeBase("23P01")
+        self.al_mover(booking_id, b["inicio"], inicio)
         b["inicio"], b["fin"] = inicio, fin
         return {"id": booking_id}
 
@@ -770,6 +788,7 @@ class EstadoReservas(EsperaEnMemoria):
             resultado.append(
                 {
                     "id": b["id"],
+                    "codigo": b["codigo"],
                     "servicio": pareja["servicio"],
                     "profesional": pareja["profesional"],
                     "inicio": b["inicio"],

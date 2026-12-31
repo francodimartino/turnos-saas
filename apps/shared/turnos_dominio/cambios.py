@@ -1,8 +1,9 @@
 """Cancelar y mover un turno por parte del cliente, y resolver un cambio de horario: una regla para todos los canales.
 
-Quién la usa: el bot y la web de reservas (el cliente) y el panel del negocio (el que aprueba o rechaza). El dominio no
-sabe de HTTP ni de ningún canal: recibe `canal` ('bot', 'web' o 'staff') solo para dejarlo en el `audit_log`, y levanta
-errores propios que cada canal traduce a su respuesta.
+Quién la usa: el bot y la web de reservas (el cliente, con su sesión o con el enlace privado del turno) y el panel
+del negocio (el que aprueba o rechaza). El dominio no sabe de HTTP ni de ningún canal: recibe `canal` ('bot', 'web',
+'enlace' o 'staff') solo para dejarlo en el `audit_log` y elegir el origen de los avisos, y levanta errores propios que
+cada canal traduce a su respuesta.
 
 Reglas:
 
@@ -67,9 +68,9 @@ from turnos_dominio.settings_tenant import (
 UTC = timezone.utc  # noqa: UP017
 _T = TypeVar("_T")
 
-CanalDelCambio = Literal["bot", "web", "staff"]
+CanalDelCambio = Literal["bot", "web", "staff", "enlace"]
 # Origen del aviso (`notification_outbox.origen`) según el canal que hizo el cambio: el personal actúa desde el panel.
-_ORIGEN_DEL_CANAL: dict[str, str] = {"bot": "bot", "web": "web", "staff": "panel"}
+_ORIGEN_DEL_CANAL: dict[str, str] = {"bot": "bot", "web": "web", "staff": "panel", "enlace": "web"}
 ResultadoMovimiento = Literal["movido", "pendiente_de_aprobacion"]
 NombreSavepoint = Literal["cancelar_cliente", "mover_cliente", "resolver_cambio"]
 

@@ -14,12 +14,14 @@ from pydantic import BaseModel
 
 from web_backend import (
     esquemas_acceso,
+    esquemas_enlace,
     esquemas_espera,
     esquemas_reportes,
     esquemas_reservas,
     rutas_acceso,
     rutas_cambios,
     rutas_datos,
+    rutas_enlace,
     rutas_espera,
     rutas_negocio,
     rutas_reportes,
@@ -63,6 +65,11 @@ CUERPOS_DECLARADOS: dict[tuple[str, str], type[BaseModel]] = {
     ("post", "/negocios/{slug}/sesion/reautenticar"): esquemas_acceso.ReautenticarIn,
     ("post", "/negocios/{slug}/reportes"): esquemas_reportes.DenunciaIn,
     ("post", "/negocios/{slug}/aviso-hueco"): esquemas_espera.AvisoHuecoIn,
+    ("post", "/negocios/{slug}/enlace-turno"): esquemas_enlace.EnlaceTurnoIn,
+    ("post", "/negocios/{slug}/enlace-turno/confirmar"): esquemas_enlace.EnlaceTurnoIn,
+    ("post", "/negocios/{slug}/enlace-turno/cancelar"): esquemas_enlace.EnlaceTurnoIn,
+    ("post", "/negocios/{slug}/enlace-turno/horarios"): esquemas_enlace.HorariosDelEnlaceIn,
+    ("post", "/negocios/{slug}/enlace-turno/mover"): esquemas_enlace.MoverDelEnlaceIn,
 }
 # Rutas que responden igual exista o no el negocio: nunca dan 404 por el slug.
 RUTAS_SIN_404 = {"/negocios/{slug}/reportes"}
@@ -72,6 +79,7 @@ FORMAS_DE_ERROR = {
     "ErrorFueraDePlazoOut",
     "ErrorRedirigidoOut",
     "ErrorHorarioOcupadoOut",
+    "ErrorFueraDePlazoEnlaceOut",
 }
 
 
@@ -93,6 +101,7 @@ def _rutas(app) -> list[APIRoute]:
         rutas_acceso.router,
         rutas_cambios.router,
         rutas_datos.router,
+        rutas_enlace.router,
         rutas_espera.router,
         rutas_negocio.router,
         rutas_reportes.router,
@@ -135,7 +144,7 @@ def _modelos_de_respuesta(op: dict, esquemas: dict, *, errores: bool) -> set[str
 def test_las_rutas_recorridas_son_las_del_contrato(app, contrato):
     recorridas = {(m.lower(), r.path) for r in _rutas(app) for m in r.methods if m != "HEAD"}
     assert recorridas == {(m, ruta) for m, ruta, _ in _operaciones(contrato)}
-    assert len(recorridas) == 24
+    assert len(recorridas) == 29
 
 
 def test_toda_ruta_declara_su_modelo_de_respuesta(app):
@@ -234,6 +243,7 @@ def test_el_horario_ocupado_declara_sus_alternativas_solo_al_reservar_y_al_mover
         ("post", "/negocios/{slug}/reservas"),
         ("post", "/negocios/{slug}/reservas/{reserva_id}/mover"),
         ("post", "/negocios/{slug}/aviso-hueco/confirmar"),
+        ("post", "/negocios/{slug}/enlace-turno/mover"),
     }
 
 

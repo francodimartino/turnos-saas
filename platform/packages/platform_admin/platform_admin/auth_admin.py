@@ -15,6 +15,9 @@ class ClienteAuthAdmin(Protocol):
     async def invitar(self, email: str, nombre: str | None = None) -> uuid.UUID:
         """Invita a `email` y devuelve el id de su usuario de Auth. Lanza `ErrorInvitacion` si falla.
 
+        Una cuenta que nunca confirmó su email se reutiliza y recibe la invitación. Con una ya confirmada no se manda
+        nada: `ErrorInvitacion` con `cuenta_existente`.
+
         `nombre` viaja como user metadata `full_name` (lo lee `public.get_tenant_staff_identity`).
         """
         ...

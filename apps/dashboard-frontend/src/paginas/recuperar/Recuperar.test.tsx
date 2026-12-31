@@ -52,9 +52,9 @@ describe("Olvidé mi contraseña", () => {
     montar("/login");
     await usuario.click(await screen.findByRole("link", { name: "Olvidé mi contraseña" }));
     await usuario.type(screen.getByLabelText("Email"), "ana@negocio.com");
-    await usuario.click(screen.getByRole("button", { name: "Enviarme el enlace" }));
+    await usuario.click(screen.getByRole("button", { name: "Mandame el enlace" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Si hay una cuenta con ese email");
+    expect(await screen.findByRole("status")).toHaveTextContent("Si ese email tiene cuenta");
     expect(backend.llamadas.find((l) => l.clave === PEDIR)?.cuerpo).toEqual({ email: "ana@negocio.com" });
   });
 
@@ -66,14 +66,14 @@ describe("Olvidé mi contraseña", () => {
     });
     montar("/recuperar");
     await usuario.type(await screen.findByLabelText("Email"), "ana@negocio.com");
-    await usuario.click(screen.getByRole("button", { name: "Enviarme el enlace" }));
+    await usuario.click(screen.getByRole("button", { name: "Mandame el enlace" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("10 minutos");
-    expect(screen.getByRole("button", { name: "Enviarme el enlace" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Mandame el enlace" })).toBeEnabled();
   });
 
   it.each([
-    ["/recuperar", "recuperar_contrasena", "Enviarme el enlace"],
+    ["/recuperar", "recuperar_contrasena", "Mandame el enlace"],
     ["/recuperar/nueva", "nueva_contrasena", "Guardar contraseña"],
   ])("%s usa su propia action de Turnstile", async (ruta, accion, boton) => {
     vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
@@ -152,7 +152,7 @@ describe("Contraseña nueva desde el enlace", () => {
     await usuario.clear(screen.getByLabelText("Contraseña nueva"));
     await usuario.clear(screen.getByLabelText("Repetí la contraseña"));
     await escribirContrasena(usuario, FRASE, `${FRASE}!`);
-    expect(await screen.findByRole("alert")).toHaveTextContent("no coinciden");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No coinciden.");
     expect(backend.cuantas(FIJAR)).toBe(0);
   });
 

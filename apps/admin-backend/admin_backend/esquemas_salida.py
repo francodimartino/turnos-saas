@@ -26,7 +26,7 @@ class InvitacionOut(BaseModel):
 
     tenant_id: str
     estado_invitacion: str
-    # El email ya tenía cuenta: se le sumó el negocio y se le avisó por email, sin invitación nueva.
+    # La cuenta ya estaba confirmada: se le sumó el negocio y se le avisó por email, sin invitación nueva.
     cuenta_existente: bool = False
 
 

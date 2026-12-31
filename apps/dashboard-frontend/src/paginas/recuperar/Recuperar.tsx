@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { pedirRecuperacion } from "../../api/auth";
+import { Entrada } from "../../compartido/Entrada";
+import { Boton } from "../../compartido/ui/Boton";
+import { Campo } from "../../compartido/ui/Campo";
 import { mensajeDeError, useTurnstile } from "../../compartido/WidgetTurnstile";
 
 /** «Olvidé mi contraseña»: pide el enlace por email. El mensaje es el mismo exista o no la cuenta. */
@@ -27,29 +30,32 @@ export function Recuperar() {
   }
 
   return (
-    <main className="tarjeta">
-      <h1>Recuperar contraseña</h1>
+    <Entrada titulo="¿Te olvidaste?">
       {enviado ? (
-        <p role="status">
-          Si hay una cuenta con ese email, te mandamos un enlace para elegir una contraseña nueva. Vence en una hora y se
-          usa una sola vez.
-        </p>
+        <p role="status">Si ese email tiene cuenta, te llega un enlace. Vence en una hora y se usa una sola vez.</p>
       ) : (
-        <form onSubmit={(e) => void enviar(e)}>
-          <label>
-            Email
-            <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          {turnstile.widget}
-          {error && <p role="alert">{error}</p>}
-          <button type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
-            Enviarme el enlace
-          </button>
-        </form>
+        <>
+          <p>Te mandamos un enlace para crear una contraseña nueva.</p>
+          <form onSubmit={(e) => void enviar(e)}>
+            <Campo
+              etiqueta="Email"
+              type="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            {turnstile.widget}
+            {error && <p role="alert">{error}</p>}
+            <Boton type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
+              {enviando ? "Mandando…" : "Mandame el enlace"}
+            </Boton>
+          </form>
+        </>
       )}
-      <p>
-        <Link to="/login" className="ui-enlace-suelto">Volver a ingresar</Link>
+      <p className="entrada-pie">
+        <Link to="/login" className="ui-enlace-suelto">Volver</Link>
       </p>
-    </main>
+    </Entrada>
   );
 }

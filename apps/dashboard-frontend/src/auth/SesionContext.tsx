@@ -13,6 +13,10 @@ export type EstadoSesion =
   /** La cuenta tiene varios negocios y todavía no dijo con cuál quiere trabajar. */
   | { estado: "eligiendo" }
   | { estado: "sin_acceso" }
+  /** El servidor respondió 429 al cargar: no se sabe quién es, y no es lo mismo que no haber ingresado. */
+  | { estado: "limitada"; esperaSeg: number; hasta: number }
+  /** No se llegó al servidor al cargar: tampoco es lo mismo que no haber ingresado. */
+  | { estado: "sin_conexion" }
   | { estado: "activa"; sesion: Sesion };
 
 export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
@@ -52,13 +56,30 @@ function esError(e: unknown, codigo: string): boolean {
   return e instanceof ErrorApi && e.estado === 403 && e.codigo === codigo;
 }
 
-async function negociosOpcionales(): Promise<Negocio[] | null> {
+async function negociosOpcionales(alFallar?: (e: unknown) => void): Promise<Negocio[] | null> {
   try {
     const negocios = await listarNegocios();
     return Array.isArray(negocios) ? negocios : null;
-  } catch {
+  } catch (e) {
+    alFallar?.(e);
     return null;
   }
+}
+
+/**
+ * El resultado para un error que no dice nada de la sesión: un 429 (sin `Retry-After` se puede reintentar ya) o sin
+ * conexión. `null` si es otro.
+ */
+function sinRespuesta(e: unknown): Resultado | null {
+  if (e instanceof ErrorApi && e.codigo === "sin_conexion")
+    return { estado: { estado: "sin_conexion" }, negocios: null, factorMfaId: null };
+  if (!(e instanceof ErrorApi && e.estado === 429)) return null;
+  const esperaSeg = Math.ceil(e.reintentarEnSeg ?? 0);
+  return {
+    estado: { estado: "limitada", esperaSeg, hasta: Date.now() + esperaSeg * 1000 },
+    negocios: null,
+    factorMfaId: null,
+  };
 }
 
 /**
@@ -78,24 +99,27 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
       }
       return { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
-    // 401 (sin sesión o refresh vencido), 403 `mfa_requerida` (sesión aal1 de un owner) o red caída:
-    // en todos los casos no hay sesión de dashboard utilizable.
-    return { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
+    // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
+    return sinRespuesta(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
   }
 
-  const negocios = await negociosOpcionales();
+  let limite: Resultado | null = null;
+  const negocios = await negociosOpcionales((e) => (limite = sinRespuesta(e)));
   const resultado = (estado: EstadoSesion): Resultado => ({ estado, negocios, factorMfaId: sesion.factorMfaId });
   const unico = negocios?.length === 1 ? negocios[0] : undefined;
 
   if (negocios?.length === 0 || (unico !== undefined && unico.id === rechazado))
     return resultado({ estado: "sin_acceso" });
   if (sesion.tenantId === "") {
+    // Sin negocio elegido y sin la lista no hay nada que ofrecer.
+    if (limite !== null) return limite;
     if (unico === undefined) return resultado({ estado: "eligiendo" });
     fijarNegocio(unico.id);
     try {
       sesion = await obtenerSesion();
-    } catch {
-      return resultado({ estado: "anonima" });
+    } catch (e) {
+      return sinRespuesta(e) ?? resultado({ estado: "anonima" });
     }
     if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
   }
@@ -161,7 +185,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         await entrarANegocio(tenantId);
       } catch (e) {
         if (esError(e, "mfa_requerida")) {
-          const factor = factorRef.current ?? (await obtenerSesion().catch(() => null))?.factorMfaId ?? null;
+          // Con un 429 o sin red no se sabe si ya tiene factor: se avisa, en lugar de mandarlo a dar de alta otro.
+          const sinSesion = (error: unknown) => {
+            if (sinRespuesta(error) !== null) throw error;
+            return null;
+          };
+          const factor = factorRef.current ?? (await obtenerSesion().catch(sinSesion))?.factorMfaId ?? null;
           setNegocioTrasMfa(tenantId);
           definirPasoMfa(factor === null ? { paso: "enrolar" } : { paso: "verificar", factorId: factor });
           return factor === null ? "/mfa/enrolar" : "/mfa/verificar";
