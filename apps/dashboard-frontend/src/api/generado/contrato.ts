@@ -1658,6 +1658,8 @@ export interface components {
             is_owner: boolean;
             /** Nombre */
             nombre: string | null;
+            /** Puede Recibir */
+            puede_recibir: boolean;
             /** Recibe Avisos */
             recibe_avisos: boolean;
             /** Recibe Por Email */
@@ -1873,6 +1875,8 @@ export interface components {
         InvitacionAceptadaOut: {
             /** Tenant Id */
             tenant_id: string;
+            /** Ya Era Parte */
+            ya_era_parte: boolean;
         };
         /** InvitacionOut */
         InvitacionOut: {

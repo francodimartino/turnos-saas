@@ -1,9 +1,10 @@
 """Dominio de la configuración de avisos al negocio (ARCHITECTURE.md §2.12, §2.10): sin FastAPI.
 
-Quién del staff recibe los avisos (reserva, cancelación, movimiento y pedido de aprobación) y por qué canal. Una fila de
-`avisos_negocio_config` por miembro; quien no tiene fila recibe por defecto si es owner o tiene el permiso
-`approve_bookings`, por email. Volver al default de una persona es borrar su fila. WhatsApp se muestra pero no se puede
-activar: todavía no hay envío por ese canal y la base lo rechaza.
+Quién del staff recibe los avisos (reserva, cancelación, movimiento y pedido de aprobación) y por qué canal. Los avisos
+llevan datos del turno: solo pueden recibirlos el owner y quienes tienen los permisos `approve_bookings` y
+`view_bookings` (`puede_recibir`). Una fila de `avisos_negocio_config` por miembro; quien no tiene fila recibe, por
+email, si puede recibirlos. Una fila puede apagarlos, no sumar a quien no puede. Volver al default de una persona es
+borrar su fila. WhatsApp se muestra pero no se puede activar: todavía no hay envío por ese canal y la base lo rechaza.
 
 Cada función recibe la conexión de la transacción que abrió el endpoint (con el tenant y el actor ya fijados). La
 auditoría se escribe en la misma transacción que el cambio: si falla, el cambio se revierte. La metadata lleva solo
@@ -34,19 +35,23 @@ from platform_auth import SesionDashboard
 
 from dashboard_backend.staff import SQL_IDENTIDAD, ErrorInvitacionPendiente
 
-# Activos que aceptaron la invitación, con lo que rige para cada uno: su fila o, si no tiene, el default por rol.
+# Activos que aceptaron la invitación, con lo que rige para cada uno: su fila o, si no tiene, el default.
 SQL_LISTAR = """
-select u.id, u.is_owner, (u.auth_user_id = $2) as es_yo, (c.tenant_user_id is null) as es_default,
-  coalesce(c.recibe_avisos, d.por_defecto) as recibe_avisos,
-  coalesce(c.canal_email, d.por_defecto) as canal_email,
+select u.id, u.is_owner, (u.auth_user_id = $2) as es_yo, (c.tenant_user_id is null) as es_default, d.puede_recibir,
+  coalesce(c.recibe_avisos, d.puede_recibir) as recibe_avisos,
+  coalesce(c.canal_email, d.puede_recibir) as canal_email,
   coalesce(c.canal_whatsapp, false) as canal_whatsapp
 from public.tenant_users u
 left join public.avisos_negocio_config c on c.tenant_id = u.tenant_id and c.tenant_user_id = u.id
 cross join lateral (
-  select u.is_owner or exists (
-    select 1 from public.tenant_user_permissions p
-    where p.tenant_user_id = u.id and p.permission_key = 'approve_bookings'
-  ) as por_defecto
+  select u.is_owner or (
+    exists (
+      select 1 from public.tenant_user_permissions p
+      where p.tenant_user_id = u.id and p.permission_key = 'approve_bookings')
+    and exists (
+      select 1 from public.tenant_user_permissions p
+      where p.tenant_user_id = u.id and p.permission_key = 'view_bookings')
+  ) as puede_recibir
 ) d
 where u.tenant_id = $1 and u.is_active and u.aceptada_at is not null
 order by u.created_at, u.id
@@ -181,10 +186,11 @@ async def listar_avisos(conn: Any, sesion: SesionDashboard) -> dict[str, Any]:
                 "is_owner": f["is_owner"],
                 "es_yo": f["es_yo"],
                 "es_default": f["es_default"],
+                "puede_recibir": f["puede_recibir"],
                 "recibe_avisos": f["recibe_avisos"],
                 "canal_email": f["canal_email"],
                 "canal_whatsapp": f["canal_whatsapp"],
-                "recibe_por_email": bool(f["recibe_avisos"] and f["canal_email"]),
+                "recibe_por_email": bool(f["puede_recibir"] and f["recibe_avisos"] and f["canal_email"]),
             }
         )
     return {"staff": staff, "canales": [{"canal": c, "disponible": d} for c, d in CANALES]}

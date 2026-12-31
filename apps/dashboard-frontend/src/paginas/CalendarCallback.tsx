@@ -14,6 +14,14 @@ export function CalendarCallback() {
   const [consulta] = useSearchParams();
   const navegar = useNavigate();
   const enviado = useRef(false);
+  // Quien ya salió de esta pantalla no vuelve a ser llevado a otra cuando contesta el backend.
+  const abierta = useRef(true);
+  useEffect(() => {
+    abierta.current = true;
+    return () => {
+      abierta.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (enviado.current) return;
@@ -23,6 +31,7 @@ export function CalendarCallback() {
     const error = consulta.get("error") ?? "";
 
     function volver(resultado: string, profesional?: string) {
+      if (!abierta.current) return;
       const destino = new URLSearchParams({ google_calendar: resultado });
       if (profesional) destino.set("profesional", profesional);
       // `replace`: el `code` no queda en el historial del navegador.

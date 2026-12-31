@@ -10,7 +10,8 @@ se suman estos endpoints:
                                   en el audit de ESE negocio y devuelve su contexto.
   POST /auth/invitaciones/{tenant_user_id}/aceptar
                                   la cuenta de la sesión (con o sin negocios) acepta su invitación pendiente; deja
-                                  `staff_invitation_accepted` en ese negocio y devuelve su `tenant_id`. Ajena,
+                                  `staff_invitation_accepted` en ese negocio y devuelve su `tenant_id`. Si ya la
+                                  había aceptado, responde igual con `ya_era_parte` y no audita. Ajena,
                                   inexistente o no disponible: 404 `invitacion_no_encontrada`. Después hay que
                                   refrescar el token.
 
@@ -235,12 +236,13 @@ async def aceptar_invitacion_pendiente(
     identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)],
     pool: Annotated[Any, Depends(pool_actual)],
 ) -> Any:
-    negocio = await aceptar_pertenencia_propia(pool, identidad.user_id, tenant_user_id)
-    if negocio is None:
+    aceptada = await aceptar_pertenencia_propia(pool, identidad.user_id, tenant_user_id)
+    if aceptada is None:
         raise error_http(
             404, "invitacion_no_encontrada", "Esa invitación no está disponible. Pedí que te inviten de nuevo."
         )
-    return {"tenant_id": str(negocio)}
+    negocio, ya_era_parte = aceptada
+    return {"tenant_id": str(negocio), "ya_era_parte": ya_era_parte}
 
 
 def servicios_auth(

@@ -68,6 +68,8 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
   ficha y, si otra persona las cambió, no se pisan y se pregunta (entre esa lectura y el guardado queda una ventana
   mínima).
+- Las notas y los datos adicionales avisan que no se carguen datos de salud ni otros sensibles
+  (`compartido/datosSensibles.ts`), igual que la sección donde se definen esos datos en `/local`.
 - Cerrar la hoja o salir de la ficha guarda lo escrito. Si cambió la persona o el negocio, o venció la sesión, se
   descarta sin mandar nada (`api/personaActiva.ts`).
 - Rechazar un turno por aprobar admite un motivo opcional (hasta 200 caracteres), que ve el cliente.
@@ -139,7 +141,8 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 - Google Calendar, en la ficha de cada profesional (`/profesionales`). La vuelta de Google puede llegar a
   `/profesionales?google_calendar=<resultado>&profesional=<id>` (redirect del backend) o a `/calendar/callback`
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
-  a `/profesionales`; así las cookies pueden ser `SameSite=Strict`.
+  a `/profesionales`; así las cookies pueden ser `SameSite=Strict`. Si la persona se fue de la pantalla antes de la
+  respuesta, no se la mueve.
 
 ## Secciones con lista y formulario
 
@@ -205,7 +208,8 @@ Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pa
   (`GET` y `PUT /local/avisos`). Los cambios de varias personas viajan en un solo pedido (así se puede pasar el aviso de
   una persona a otra); "Volver al default" borra la configuración propia de esa persona. WhatsApp se muestra
   deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`). Cada opción es un interruptor de
-  64 px con "Sí" o "No" escrito.
+  64 px con "Sí" o "No" escrito. Quien no ve y aprueba turnos (`puede_recibir` en falso) se muestra apagado, sin poder
+  prenderlo, con la explicación.
 
 ## Datos del local y mi cuenta
 
@@ -297,7 +301,8 @@ a los servidores; la pantalla también acepta `?token_hash=...`, la forma de los
 
 Quien ya confirmó su cuenta recibe en cambio `/invitaciones/{tenant_user_id}`: la pantalla manda `tenant_user_id` en el login
 si todavía no hay sesión, llama a `POST /auth/invitaciones/{id}/aceptar`, renueva el token y entra al negocio. Con sesión
-abierta, "No soy yo" la cierra y vuelve a ingresar sin olvidar la invitación.
+abierta, "No soy yo" la cierra y vuelve a ingresar sin olvidar la invitación. Si ya la había aceptado, lo dice ("Ya sos parte
+de este equipo") y entra con "Ir al panel".
 
 ### Pantallas para entrar
 

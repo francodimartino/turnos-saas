@@ -71,3 +71,15 @@ describe("notas internas en la ficha", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Inventada: No pudimos confirmar si se guardaron.");
   });
 });
+
+describe("notas internas: datos de salud", () => {
+  it("el campo avisa que no se carguen datos de salud", async () => {
+    const { detalle } = await abrir({
+      "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal2" })],
+      "GET /clientes/c-1": [ficha(null)],
+    });
+    expect(await within(detalle).findByRole("textbox", { name: "Notas internas" })).toHaveAccessibleDescription(
+      "Solo las ve tu negocio. No deben cargarse datos de salud ni otros sensibles.",
+    );
+  });
+});

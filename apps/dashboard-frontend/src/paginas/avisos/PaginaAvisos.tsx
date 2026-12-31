@@ -65,9 +65,9 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
   return (
     <div ref={contenido}>
       <p>
-        Elegí quién del equipo recibe los avisos del negocio (por ejemplo, un turno nuevo para aprobar). Por defecto los
-        reciben, por email, el owner y quienes aprueban turnos. El negocio siempre tiene que tener al menos una persona
-        que los reciba por email.
+        Elegí quién del equipo recibe los avisos del negocio (por ejemplo, un turno nuevo para aprobar). Llevan datos del
+        turno: pueden recibirlos el owner y quienes ven y aprueban turnos, y por defecto les llegan por email. El negocio
+        siempre tiene que tener al menos una persona que los reciba por email.
       </p>
       <p>WhatsApp todavía no está disponible: por ahora los avisos llegan solo por email.</p>
       {datos.staff.length === 0 && <EstadoVacio titulo="Todavía no hay nadie en el equipo." />}
@@ -75,6 +75,7 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
         {datos.staff.map((p, i) => {
           const etiqueta = etiquetaDe(p, i);
           const b = borrador[p.id] ?? { recibe: p.recibe_avisos, email: p.canal_email };
+          const puede = p.puede_recibir;
           return (
             <li className="ajustes-tarjeta avisos-persona" key={p.id}>
               <h2>
@@ -88,16 +89,16 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
                   nombre="Recibe avisos"
                   explicacion="Los avisos del negocio, como un turno nuevo para aprobar."
                   etiqueta={`Recibe avisos: ${etiqueta}`}
-                  activo={b.recibe}
-                  deshabilitado={ocupado}
+                  activo={puede && b.recibe}
+                  deshabilitado={ocupado || !puede}
                   alCambiar={(v) => cambiar(p, () => conRecibe(v))}
                 />
                 <Interruptor
                   nombre="Email"
                   explicacion="Le llegan por email."
                   etiqueta={`Email: ${etiqueta}`}
-                  activo={b.email}
-                  deshabilitado={ocupado || !emailDisponible || !b.recibe}
+                  activo={puede && b.email}
+                  deshabilitado={ocupado || !emailDisponible || !puede || !b.recibe}
                   alCambiar={(v) => cambiar(p, (a) => conEmail(a, v))}
                 />
                 <Interruptor
@@ -108,6 +109,7 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
                   deshabilitado
                 />
               </div>
+              {!puede && <p>Para recibir estos avisos necesita permiso para ver y para aprobar turnos.</p>}
               {p.es_default ? (
                 <p>Según el rol (por defecto)</p>
               ) : (

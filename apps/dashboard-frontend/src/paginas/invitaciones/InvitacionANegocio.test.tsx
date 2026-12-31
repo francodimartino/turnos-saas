@@ -265,3 +265,40 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     await waitFor(() => expect(backend.cuantas(ACEPTAR)).toBe(antes + 1));
   });
 });
+
+describe("aceptar la invitación de un equipo del que ya se es parte", () => {
+  const YA_ERA = { [ACEPTAR]: () => ({ cuerpo: { tenant_id: NEGOCIO.id, ya_era_parte: true } }) };
+
+  function miembro(extra: Record<string, ManejadorFalso> = {}) {
+    return instalarBackend({
+      "GET /auth/sesion": () => ({
+        cuerpo: { user_id: "u-1", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+      }),
+      "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+      "POST /auth/refrescar": () => ({ cuerpo: { expira_en: 3600 } }),
+      [`POST /auth/negocios/${NEGOCIO.id}/entrar`]: () => ({
+        cuerpo: { tenant_id: NEGOCIO.id, is_owner: false, permisos: [] },
+      }),
+      ...YA_ERA,
+      ...extra,
+    });
+  }
+
+  it("lo dice, con el foco en el paso que sigue, y entra recién al pedirlo", async () => {
+    const backend = miembro();
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Ya sos parte de este equipo.");
+    const ir = screen.getByRole("button", { name: "Ir al panel" });
+    expect(ir).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(0);
+
+    await usuario.click(ir);
+    await waitFor(() => expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(1));
+    await waitFor(() => expect(screen.queryByText("Ya sos parte de este equipo.")).not.toBeInTheDocument());
+  });
+});

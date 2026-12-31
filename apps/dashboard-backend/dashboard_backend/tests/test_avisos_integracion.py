@@ -181,7 +181,8 @@ async def test_el_gestor_cambia_y_vuelve_al_default_con_auditoria_del_actor(dash
     r = await _put(app, escenario, "gestor", [_cambio(lectura, recibe_avisos=True, canal_email=True)])
     assert r.status_code == 200, r.text
     assert await _config(db_superuser, escenario["a"]) == {lectura: (True, True, False)}
-    assert {f["id"]: f for f in r.json()["staff"]}[str(lectura)]["recibe_por_email"] is True
+    f = {f["id"]: f for f in r.json()["staff"]}[str(lectura)]
+    assert (f["puede_recibir"], f["recibe_por_email"]) == (False, False)
     # quien solo aprueba turnos no puede cambiar la configuración
     r = await _put(app, escenario, "aprobador", [_cambio(lectura, por_defecto=True)])
     assert r.status_code == 403
@@ -211,7 +212,7 @@ async def test_insertar_y_actualizar_guardan_cada_columna_en_su_lugar(
     assert r.status_code == 200, r.text
     assert await _config(db_superuser, escenario["a"]) == {lectura: (despues[0], despues[1], False)}
     f = {x["id"]: x for x in r.json()["staff"]}[str(lectura)]
-    assert (f["recibe_avisos"], f["canal_email"], f["recibe_por_email"]) == (despues[0], despues[1], all(despues))
+    assert (f["recibe_avisos"], f["canal_email"], f["recibe_por_email"]) == (despues[0], despues[1], False)
     audit = await _auditoria(db_superuser, escenario["a"])
     assert audit[-1][3]["cambios"] == [
         {"staff_id": str(lectura), "por_defecto": False, "recibe_avisos": despues[0], "canal_email": despues[1]}

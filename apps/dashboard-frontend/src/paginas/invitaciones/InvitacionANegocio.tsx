@@ -22,9 +22,15 @@ export function InvitacionANegocio() {
   const [error, setError] = useState<string | null>(null);
   const [noDisponible, setNoDisponible] = useState(!esIdDeInvitacion(invitacionId));
   const [enviando, setEnviando] = useState(false);
+  /** Negocio del que la cuenta ya era parte: se dice y se entra recién cuando lo pide. */
+  const [yaEraParte, setYaEraParte] = useState<string | null>(null);
+  const irAlPanel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (yaEraParte !== null) irAlPanel.current?.focus();
+  }, [yaEraParte]);
   const retomada = useRef(false);
   /** Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. */
-  const aceptada = useRef<string | null>(null);
+  const aceptada = useRef<Awaited<ReturnType<typeof aceptarInvitacionPendiente>> | null>(null);
   /** Una respuesta que llega con la pantalla ya cerrada no anota la invitación ni lleva a otro lado. */
   const abierta = useRef(true);
   useEffect(() => {
@@ -42,14 +48,22 @@ export function InvitacionANegocio() {
     [navegar],
   );
 
+  const entrarAlNegocio = useCallback(
+    async (tenantId: string) => {
+      const resultado = await entrar(tenantId, () => navegar("/", { replace: true }));
+      if (resultado !== "ok") navegar(resultado);
+    },
+    [entrar, navegar],
+  );
+
   const aceptar = useCallback(async () => {
     if (!esIdDeInvitacion(invitacionId)) return;
     setError(null);
     setEnviando(true);
     const sesion = contarSesiones();
     try {
-      const tenant_id = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId)).tenant_id;
-      aceptada.current = tenant_id;
+      const invitacion = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId));
+      aceptada.current = invitacion;
       olvidarInvitacion();
       await refrescarSesion();
       // Con una salida o un ingreso en el medio no se sigue: lo que falta era de quien la aceptó.
@@ -58,8 +72,12 @@ export function InvitacionANegocio() {
         setEnviando(false);
         return;
       }
-      const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));
-      if (resultado !== "ok") navegar(resultado);
+      if (invitacion.ya_era_parte) {
+        setYaEraParte(invitacion.tenant_id);
+        setEnviando(false);
+        return;
+      }
+      await entrarAlNegocio(invitacion.tenant_id);
     } catch (e) {
       if (!abierta.current) return;
       if (e instanceof ErrorApi && e.codigo === "sesion_cambiada") {
@@ -78,7 +96,19 @@ export function InvitacionANegocio() {
       } else setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
       setEnviando(false);
     }
-  }, [entrar, invitacionId, irAIngresar, navegar]);
+  }, [entrarAlNegocio, invitacionId, irAIngresar]);
+
+  async function verElPanel(tenantId: string) {
+    setError(null);
+    setEnviando(true);
+    try {
+      await entrarAlNegocio(tenantId);
+    } catch (e) {
+      if (!abierta.current) return;
+      setError(mensajeDeError(e, "No pudimos entrar al panel. Probá de nuevo."));
+      setEnviando(false);
+    }
+  }
 
   // Quien ingresó para aceptarla no tiene que volver a tocar el botón.
   useEffect(() => {
@@ -105,6 +135,21 @@ export function InvitacionANegocio() {
               Ir al panel
             </Link>
           </p>
+        </>
+      ) : yaEraParte !== null ? (
+        <>
+          <p role="status">Ya sos parte de este equipo.</p>
+          {error && <p role="alert">{error}</p>}
+          {/* `aria-disabled`, no `disabled`: mientras entra conserva el foco. */}
+          <Boton
+            ref={irAlPanel}
+            aria-disabled={enviando}
+            onClick={() => {
+              if (!enviando) void verElPanel(yaEraParte);
+            }}
+          >
+            Ir al panel
+          </Boton>
         </>
       ) : (
         <>

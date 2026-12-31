@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useSearchParams } from "react-router-dom";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Link, MemoryRouter, Route, Routes, useSearchParams } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend } from "../test/falsoBackend";
 import { CalendarCallback } from "./CalendarCallback";
@@ -69,5 +70,38 @@ describe("CalendarCallback", () => {
     expect(espera).toHaveTextContent("Conectando con Google Calendar…");
     expect(espera).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("CalendarCallback: la persona ya salió de la pantalla", () => {
+  it.each([
+    ["sale bien", { cuerpo: { resultado: "ok", profesional_id: "p-1" } }],
+    ["falla", { status: 500, cuerpo: {} }],
+  ])("si el canje %s tarde, no la lleva a profesionales", async (_caso, respuesta) => {
+    let soltar: (() => void) | undefined;
+    const compuerta = new Promise<void>((ok) => (soltar = ok));
+    const backend = instalarBackend({
+      "POST /calendar/callback": async () => {
+        await compuerta;
+        return respuesta;
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={["/calendar/callback?code=abc&state=xyz"]}>
+        <Link to="/turnos">Ir a turnos</Link>
+        <Routes>
+          <Route path="/calendar/callback" element={<CalendarCallback />} />
+          <Route path="/profesionales" element={<Destino />} />
+          <Route path="/turnos" element={<p>Los turnos</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(backend.cuantas("POST /calendar/callback")).toBe(1));
+    await userEvent.setup().click(screen.getByRole("link", { name: "Ir a turnos" }));
+    await act(async () => soltar?.());
+    await act(async () => new Promise((ok) => setTimeout(ok, 0)));
+
+    expect(screen.getByText("Los turnos")).toBeInTheDocument();
+    expect(screen.queryByText(/^Profesionales:/)).not.toBeInTheDocument();
   });
 });

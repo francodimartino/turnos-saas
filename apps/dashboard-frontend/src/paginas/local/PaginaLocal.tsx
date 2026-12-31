@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { guardarSettings, leerSettings, type SettingsLocal } from "../../api/catalogo";
+import { AVISO_DATOS_SENSIBLES } from "../../compartido/datosSensibles";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { camposExtraDe, type CampoExtra } from "../../compartido/camposExtra";
@@ -156,7 +157,7 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
       <fieldset className="ajustes-tarjeta" disabled={!puedeEditar || enviando}>
         <div className="ajustes-pila local-extras" role="group" aria-label="Datos adicionales de clientes">
           <h2>Datos adicionales de clientes</h2>
-          <p>Campos extra que se piden o cargan al registrar a un cliente (por ejemplo, obra social).</p>
+          <p>Campos extra que se piden o cargan al registrar a un cliente (por ejemplo, obra social). {AVISO_DATOS_SENSIBLES}</p>
           {extras.map((x, i) => (
             <div className="local-extra" key={i}>
               <input

@@ -98,10 +98,38 @@ async def test_sin_filas_rige_el_default_owner_y_quienes_aprueban_turnos_por_ema
     assert conn.escrituras_de_config() == []
 
 
+@pytest.mark.parametrize("permisos", [("approve_bookings",), ("view_bookings",), ()])
+@pytest.mark.parametrize("con_fila", [False, True])
+async def test_sin_aprobar_y_ver_turnos_no_recibe_ni_con_fila_propia(permisos, con_fila):
+    app, conn, ids = _escenario()
+    persona = conn.agregar(TENANT, permisos=permisos)
+    if con_fila:
+        conn.poner_config(persona, recibe=True, email=True)
+    f = _por_id(await http(app).get("/local/avisos", headers=_h(escribe=False)))[str(persona)]
+    assert (f["puede_recibir"], f["recibe_por_email"]) == (False, False)
+
+
+async def test_el_owner_y_quien_aprueba_y_ve_turnos_pueden_recibir():
+    app, conn, ids = _escenario()
+    por_id = _por_id(await http(app).get("/local/avisos", headers=_h(escribe=False)))
+    for quien in ("owner", "aprobador"):
+        assert (por_id[str(ids[quien])]["puede_recibir"], por_id[str(ids[quien])]["recibe_por_email"]) == (True, True)
+
+
+async def test_no_se_apaga_al_ultimo_que_puede_recibir_aunque_otro_apruebe_sin_ver():
+    app, conn, ids = _escenario()
+    solo_aprueba = conn.agregar(TENANT, permisos=("approve_bookings",))
+    conn.poner_config(solo_aprueba, recibe=True, email=True)
+    conn.poner_config(ids["aprobador"], recibe=False, email=True)
+    r = await _put(app, [_cambio(ids["owner"], recibe_avisos=False, canal_email=True)], owner=True)
+    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "sin_destinatario_de_avisos"
+    assert ids["owner"] not in conn.config
+
+
 async def test_una_fila_reemplaza_al_default_de_esa_persona():
     app, conn, ids = _escenario()
     conn.poner_config(ids["aprobador"], recibe=True, email=False)
-    conn.poner_config(ids["empleado"], recibe=True, email=True)
+    conn.poner_config(ids["owner"], recibe=True, email=True)
     por_id = _por_id(await http(app).get("/local/avisos", headers=_h(owner=True, escribe=False)))
     apr = por_id[str(ids["aprobador"])]
     assert (apr["es_default"], apr["recibe_avisos"], apr["canal_email"], apr["recibe_por_email"]) == (
@@ -110,8 +138,8 @@ async def test_una_fila_reemplaza_al_default_de_esa_persona():
         False,
         False,
     )
-    emp = por_id[str(ids["empleado"])]
-    assert (emp["es_default"], emp["recibe_por_email"]) == (False, True)
+    dueno = por_id[str(ids["owner"])]
+    assert (dueno["es_default"], dueno["recibe_por_email"]) == (False, True)
 
 
 async def test_es_yo_marca_solo_a_la_persona_de_la_sesion():
@@ -227,6 +255,7 @@ async def test_sin_sesion_es_401_y_sin_origen_es_403():
 
 async def test_put_guarda_audita_con_el_actor_del_contexto_y_devuelve_el_resultado():
     app, conn, ids = _escenario()
+    conn.staff[ids["empleado"]]["permisos"] = {"approve_bookings", "view_bookings"}
     r = await _put(
         app,
         [
@@ -285,7 +314,9 @@ async def test_lo_que_no_cambia_nada_ni_escribe_ni_audita():
 
 async def test_se_puede_intercambiar_al_destinatario_en_un_solo_pedido_sin_importar_el_orden():
     app, conn, ids = _escenario()
-    # el owner es el único que recibe por defecto (el aprobador queda fuera); se cambia de uno al otro
+    # el owner es el único que recibe (los otros dos apagaron sus avisos); se cambia de uno al otro
+    conn.staff[ids["empleado"]]["permisos"] = {"approve_bookings", "view_bookings"}
+    conn.poner_config(ids["empleado"], recibe=False, email=False)
     conn.poner_config(ids["aprobador"], recibe=False, email=False)
     r = await _put(
         app,
@@ -317,16 +348,14 @@ async def test_dejar_al_negocio_sin_destinatario_de_email_es_409_y_no_cambia_nad
     assert conn.config == antes and conn.auditoria == []
 
 
-async def test_volver_al_default_de_quien_dejaria_sin_nadie_tambien_es_409():
+async def test_volver_al_default_nunca_quita_un_destinatario():
+    # quien no puede recibir no contaba con su fila, así que borrarla no deja a nadie menos
     app, conn, ids = _escenario()
-    # el empleado recibe por una fila propia; el owner y el aprobador la desactivan; volver el empleado al default
-    # (donde no recibe) dejaría a todos sin avisos
-    conn.poner_config(ids["owner"], recibe=False, email=False)
     conn.poner_config(ids["aprobador"], recibe=False, email=False)
     conn.poner_config(ids["empleado"], recibe=True, email=True)
     r = await _put(app, [_cambio(ids["empleado"], por_defecto=True)])
-    assert r.status_code == 409 and r.json()["detail"]["codigo"] == "sin_destinatario_de_avisos"
-    assert ids["empleado"] in conn.config and conn.auditoria == []
+    assert r.status_code == 200, r.text
+    assert [i for i, f in _por_id(r).items() if f["recibe_por_email"]] == [str(ids["owner"])]
 
 
 # --- entradas inválidas: nunca 500 -------------------------------------------------------------------------------

@@ -274,6 +274,23 @@ async def test_una_cuenta_sin_ningun_negocio_acepta_su_invitacion_y_queda_audita
     assert any(str(negocio) in map(str, args) for args in antes)
 
 
+async def test_aceptar_siendo_ya_parte_lo_dice_y_no_vuelve_a_auditar():
+    app, _, pool = app_de_prueba()
+    invitacion = uuid.uuid4()
+    pool.conn.invitaciones_aceptadas = {invitacion}
+    r = await _aceptar(app, invitacion, _cookie())
+    assert r.status_code == 200, r.text
+    assert r.json()["ya_era_parte"] is True
+    assert pool.conn.auditoria == []
+
+
+async def test_aceptar_por_primera_vez_no_dice_que_ya_era_parte():
+    app, _, pool = app_de_prueba()
+    invitacion = uuid.uuid4()
+    pool.conn.invitaciones_pendientes = {invitacion}
+    assert (await _aceptar(app, invitacion, _cookie())).json()["ya_era_parte"] is False
+
+
 async def test_la_aceptacion_usa_la_cuenta_de_la_sesion():
     app, _, pool = app_de_prueba()
     invitacion = uuid.uuid4()

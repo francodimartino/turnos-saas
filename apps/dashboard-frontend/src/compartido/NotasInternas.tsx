@@ -4,6 +4,7 @@ import { detalleCliente, modificarCliente } from "../api/clientes";
 import { contarCambiosDeNegocio } from "../api/negocioActivo";
 import { personaActiva } from "../api/personaActiva";
 import { AvisoDeCambios } from "./AvisoDeCambios";
+import { AVISO_DATOS_SENSIBLES } from "./datosSensibles";
 import { erroresDeApi } from "./errores";
 import { Boton } from "./ui/Boton";
 import "./notas.css";
@@ -154,7 +155,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
         }}
       />
       <p id={`${id}-ayuda`} className="notas-ayuda">
-        Solo las ve tu negocio.
+        Solo las ve tu negocio. {AVISO_DATOS_SENSIBLES}
       </p>
       <p className="notas-ayuda notas-estado" aria-live="polite">
         {estado.tipo === "guardando" ? "Guardando…" : estado.tipo === "guardado" ? "Guardado" : ""}
