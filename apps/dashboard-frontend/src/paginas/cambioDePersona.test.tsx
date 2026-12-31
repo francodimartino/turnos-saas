@@ -109,7 +109,8 @@ describe("otra persona en la misma pantalla", () => {
       "GET /lista-espera": () => ({
         cuerpo: {
           pedidos:
-            lecturas++ === 0
+            // La primera es la del número del botón y la segunda, la de la hoja.
+            lecturas++ < 2
               ? [{ id: "w-1", customer_name: "Clienta Anterior", service_name: "Corte", dia: "2099-10-08", franja: "tarde" }]
               : [],
         },
@@ -126,7 +127,7 @@ describe("otra persona en la misma pantalla", () => {
         </ProveedorSesion>
       </MemoryRouter>,
     );
-    await usuario.click(await screen.findByRole("button", { name: "Lista de espera" }));
+    await usuario.click(await screen.findByRole("button", { name: /^Lista de espera/ }));
     expect(await screen.findByText("Clienta Anterior")).toBeInTheDocument();
     // La hoja tapa la pantalla: se recarga la sesión como lo haría un pedido en segundo plano.
     screen.getByText("Recargar la sesión").click();

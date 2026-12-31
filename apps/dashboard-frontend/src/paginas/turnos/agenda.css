@@ -307,9 +307,17 @@
   border: 3px solid var(--tinta);
 }
 
+/* Con gente en lista de espera. */
+.bloque-hueco.bloque-espera {
+  border: 3px solid var(--tinta);
+  background-color: var(--amarillo);
+}
+
 /* Lista de espera */
-.agenda-espera {
-  justify-self: start;
+@media (min-width: 768px) {
+  .agenda-barra .agenda-espera {
+    margin-left: auto;
+  }
 }
 
 .espera {
@@ -340,6 +348,12 @@
   border-bottom: 1px solid var(--ui-linea);
 }
 
+/* "Dar de baja" alineado con el texto de la fila. */
+.espera-lista li .ui-boton-enlace {
+  padding-right: 0;
+  padding-left: 0;
+}
+
 .espera-nombre {
   font-weight: 700;
 }
@@ -353,6 +367,17 @@
 /* Con una confirmación abierta en el talón, el recordatorio no compite con el "Sí". */
 .turno-talon .ui-talon-pie:has(.turno-confirmar) .turno-recordatorio {
   display: none;
+}
+
+.turno-viene {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e1);
+  margin-top: var(--ui-e2);
+}
+
+.turno-viene p {
+  margin: 0;
 }
 
 /* Semana */

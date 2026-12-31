@@ -7,6 +7,7 @@ import { PaginaClientes } from "./paginas/clientes/PaginaClientes";
 import { PaginaStaff } from "./paginas/staff/PaginaStaff";
 import { PaginaServicios } from "./paginas/catalogo/PaginaServicios";
 import { PaginaDisponibilidad } from "./paginas/disponibilidad/PaginaDisponibilidad";
+import { PaginaPacks } from "./paginas/packs/PaginaPacks";
 import { CancelacionEnBloque } from "./paginas/turnos/CancelacionEnBloque";
 import { PaginaTurnos } from "./paginas/turnos/PaginaTurnos";
 import { PaginaApariencia } from "./paginas/apariencia/PaginaApariencia";
@@ -47,6 +48,7 @@ export function App() {
           <Route path="equipo" element={<PaginaStaff />} />
           <Route path="calendar/callback" element={<CalendarCallback />} />
           <Route path="servicios" element={<PaginaServicios />} />
+          <Route path="packs" element={<PaginaPacks />} />
           <Route path="profesionales" element={<PaginaProfesionales />} />
           <Route path="disponibilidad" element={<PaginaDisponibilidad />} />
           <Route path="local" element={<PaginaLocal />} />

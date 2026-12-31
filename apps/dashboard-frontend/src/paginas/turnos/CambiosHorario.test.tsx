@@ -380,8 +380,9 @@ describe("pedido de cambio de horario", () => {
     it("sin approve_bookings ve las marcas del pedido pero no la franja ni botones", async () => {
       conAncho(1366);
       backend([VIGENTE], {}, SOLO_VER);
-      const { a } = await montar();
+      const { u, a } = await montar();
       const panel = await within(a).findByRole("complementary");
+      await u.click((await within(a).findAllByRole("button", { name: /Pide cambio/ }))[0]!);
       expect(await within(panel).findByText("Pide")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Revisar" })).toBeNull();
       expect(screen.queryByRole("button", { name: /Aprobar|Rechazar|Mover|Cancelar turno/ })).toBeNull();

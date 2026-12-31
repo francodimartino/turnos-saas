@@ -12,6 +12,7 @@ export const SECCIONES: readonly Seccion[] = [
   // La lectura del catálogo, la disponibilidad y los datos del local es de cualquier staff: lo que se oculta por
   // permiso son las acciones de cada pantalla (el backend decide igual).
   { ruta: "/servicios", etiqueta: "Servicios" },
+  { ruta: "/packs", etiqueta: "Packs", permiso: "view_bookings" },
   { ruta: "/profesionales", etiqueta: "Profesionales" },
   { ruta: "/disponibilidad", etiqueta: "Disponibilidad" },
   { ruta: "/equipo", etiqueta: "Equipo", permiso: "manage_staff" },
