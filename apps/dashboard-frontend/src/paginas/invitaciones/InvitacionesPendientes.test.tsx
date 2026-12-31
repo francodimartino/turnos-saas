@@ -159,9 +159,10 @@ const SEGUNDA = { id: "cccccccc-0000-4000-8000-000000000004", nombre: SUR.nombre
 /** El camino entero de quien no tiene el enlace del email: ingresa, elige, acepta y entra al panel. */
 describe("Aceptar una invitación desde el ingreso, sin ningún enlace", () => {
   it.each([
-    ["una invitación", [PRIMERA]],
-    ["dos, y la segunda sigue pendiente", [PRIMERA, SEGUNDA]],
-  ])("con %s", async (_, invitaciones) => {
+    ["una invitación", [PRIMERA], false],
+    ["dos, y la segunda sigue pendiente", [PRIMERA, SEGUNDA], false],
+    ["la respuesta de aceptar perdida: mira cómo quedó y no acepta de nuevo", [PRIMERA, SEGUNDA], true],
+  ])("con %s", async (_, invitaciones, seCorta) => {
     const usuario = userEvent.setup();
     let ingresada = false;
     let aceptada = false;
@@ -170,13 +171,13 @@ describe("Aceptar una invitación desde el ingreso, sin ningún enlace", () => {
     const quedan = () => (aceptada ? invitaciones.slice(1) : invitaciones);
     const backend = instalarBackend({
       "GET /auth/sesion": () => (renovada ? sesion(NORTE.id)() : SIN_SESION),
-      "GET /auth/negocios": () => ({ cuerpo: { negocios: renovada ? [NORTE] : [] } }),
+      "GET /auth/negocios": () => ({ cuerpo: { negocios: aceptada ? [NORTE] : [] } }),
       "GET /auth/invitaciones": () => (ingresada ? { cuerpo: { invitaciones: quedan() } } : SIN_SESION),
       "POST /auth/login": () => ((ingresada = true), { cuerpo: { siguiente_paso: "listo", expira_en: 3600 } }),
       [`POST /auth/invitaciones/${ID}/aceptar`]: () => {
         aceptada = true;
         orden.push("aceptar");
-        return { cuerpo: { tenant_id: NORTE.id } };
+        return seCorta ? { status: 502 } : { cuerpo: { tenant_id: NORTE.id } };
       },
       "POST /auth/refrescar": () => {
         if (!ingresada) return SIN_SESION;
@@ -208,6 +209,7 @@ describe("Aceptar una invitación desde el ingreso, sin ningún enlace", () => {
     const aceptar = await screen.findByRole("button", { name: "Aceptar invitación" });
     await waitFor(() => expect(aceptar).toBeEnabled());
     await usuario.click(aceptar);
+    if (seCorta) await usuario.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
 
     expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(orden).toEqual(["aceptar", "refrescar", "entrar"]);
