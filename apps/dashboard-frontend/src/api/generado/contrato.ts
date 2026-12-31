@@ -1142,7 +1142,7 @@ export interface components {
             /** Canales */
             canales: components["schemas"]["CanalOut"][];
             /** Staff */
-            staff: components["schemas"]["dashboard_backend__respuestas_avisos__DestinatarioOut"][];
+            staff: components["schemas"]["DestinatarioOut"][];
         };
         /** BloqueoIn */
         BloqueoIn: {
@@ -1470,6 +1470,43 @@ export interface components {
             habia_conexion: boolean;
             /** Profesional Id */
             profesional_id: string;
+        };
+        /** DestinatarioDeTareaOut */
+        DestinatarioDeTareaOut: {
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /** Enviado */
+            enviado: boolean;
+            /** Enviado At */
+            enviado_at: string | null;
+        };
+        /** DestinatarioOut */
+        DestinatarioOut: {
+            /** Canal Email */
+            canal_email: boolean;
+            /** Canal Whatsapp */
+            canal_whatsapp: boolean;
+            /** Email */
+            email: string | null;
+            /** Es Default */
+            es_default: boolean;
+            /** Es Yo */
+            es_yo: boolean | null;
+            /** Id */
+            id: string;
+            /** Is Owner */
+            is_owner: boolean;
+            /** Nombre */
+            nombre: string | null;
+            /** Recibe Avisos */
+            recibe_avisos: boolean;
+            /** Recibe Por Email */
+            recibe_por_email: boolean;
         };
         /** DetalleErrorOut */
         DetalleErrorOut: {
@@ -2219,7 +2256,7 @@ export interface components {
             /** Cantidad */
             cantidad: number;
             /** Destinatarios */
-            destinatarios: components["schemas"]["dashboard_backend__respuestas_hoy__DestinatarioOut"][];
+            destinatarios: components["schemas"]["DestinatarioDeTareaOut"][];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2531,43 +2568,6 @@ export interface components {
              * Format: uuid
              */
             factor_id: string;
-        };
-        /** DestinatarioOut */
-        dashboard_backend__respuestas_avisos__DestinatarioOut: {
-            /** Canal Email */
-            canal_email: boolean;
-            /** Canal Whatsapp */
-            canal_whatsapp: boolean;
-            /** Email */
-            email: string | null;
-            /** Es Default */
-            es_default: boolean;
-            /** Es Yo */
-            es_yo: boolean | null;
-            /** Id */
-            id: string;
-            /** Is Owner */
-            is_owner: boolean;
-            /** Nombre */
-            nombre: string | null;
-            /** Recibe Avisos */
-            recibe_avisos: boolean;
-            /** Recibe Por Email */
-            recibe_por_email: boolean;
-        };
-        /** DestinatarioOut */
-        dashboard_backend__respuestas_hoy__DestinatarioOut: {
-            /** Customer Name */
-            customer_name: string;
-            /**
-             * End Customer Id
-             * Format: uuid
-             */
-            end_customer_id: string;
-            /** Enviado */
-            enviado: boolean;
-            /** Enviado At */
-            enviado_at: string | null;
         };
     };
     responses: never;

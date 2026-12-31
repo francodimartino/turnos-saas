@@ -303,7 +303,7 @@
           },
           "staff": {
             "items": {
-              "$ref": "#/components/schemas/dashboard_backend__respuestas_avisos__DestinatarioOut"
+              "$ref": "#/components/schemas/DestinatarioOut"
             },
             "title": "Staff",
             "type": "array"
@@ -1348,6 +1348,122 @@
           "habia_conexion"
         ],
         "title": "DesconexionOut",
+        "type": "object"
+      },
+      "DestinatarioDeTareaOut": {
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "end_customer_id": {
+            "format": "uuid",
+            "title": "End Customer Id",
+            "type": "string"
+          },
+          "enviado": {
+            "title": "Enviado",
+            "type": "boolean"
+          },
+          "enviado_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enviado At"
+          }
+        },
+        "required": [
+          "end_customer_id",
+          "customer_name",
+          "enviado",
+          "enviado_at"
+        ],
+        "title": "DestinatarioDeTareaOut",
+        "type": "object"
+      },
+      "DestinatarioOut": {
+        "properties": {
+          "canal_email": {
+            "title": "Canal Email",
+            "type": "boolean"
+          },
+          "canal_whatsapp": {
+            "title": "Canal Whatsapp",
+            "type": "boolean"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "es_default": {
+            "title": "Es Default",
+            "type": "boolean"
+          },
+          "es_yo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Es Yo"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "nombre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nombre"
+          },
+          "recibe_avisos": {
+            "title": "Recibe Avisos",
+            "type": "boolean"
+          },
+          "recibe_por_email": {
+            "title": "Recibe Por Email",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "email",
+          "is_owner",
+          "es_yo",
+          "es_default",
+          "recibe_avisos",
+          "canal_email",
+          "canal_whatsapp",
+          "recibe_por_email"
+        ],
+        "title": "DestinatarioOut",
         "type": "object"
       },
       "DetalleErrorOut": {
@@ -3468,7 +3584,7 @@
           },
           "destinatarios": {
             "items": {
-              "$ref": "#/components/schemas/dashboard_backend__respuestas_hoy__DestinatarioOut"
+              "$ref": "#/components/schemas/DestinatarioDeTareaOut"
             },
             "title": "Destinatarios",
             "type": "array"
@@ -4281,122 +4397,6 @@
           "codigo"
         ],
         "title": "VerificarMFAIn",
-        "type": "object"
-      },
-      "dashboard_backend__respuestas_avisos__DestinatarioOut": {
-        "properties": {
-          "canal_email": {
-            "title": "Canal Email",
-            "type": "boolean"
-          },
-          "canal_whatsapp": {
-            "title": "Canal Whatsapp",
-            "type": "boolean"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "es_default": {
-            "title": "Es Default",
-            "type": "boolean"
-          },
-          "es_yo": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Es Yo"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "is_owner": {
-            "title": "Is Owner",
-            "type": "boolean"
-          },
-          "nombre": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nombre"
-          },
-          "recibe_avisos": {
-            "title": "Recibe Avisos",
-            "type": "boolean"
-          },
-          "recibe_por_email": {
-            "title": "Recibe Por Email",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "nombre",
-          "email",
-          "is_owner",
-          "es_yo",
-          "es_default",
-          "recibe_avisos",
-          "canal_email",
-          "canal_whatsapp",
-          "recibe_por_email"
-        ],
-        "title": "DestinatarioOut",
-        "type": "object"
-      },
-      "dashboard_backend__respuestas_hoy__DestinatarioOut": {
-        "properties": {
-          "customer_name": {
-            "title": "Customer Name",
-            "type": "string"
-          },
-          "end_customer_id": {
-            "format": "uuid",
-            "title": "End Customer Id",
-            "type": "string"
-          },
-          "enviado": {
-            "title": "Enviado",
-            "type": "boolean"
-          },
-          "enviado_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enviado At"
-          }
-        },
-        "required": [
-          "end_customer_id",
-          "customer_name",
-          "enviado",
-          "enviado_at"
-        ],
-        "title": "DestinatarioOut",
         "type": "object"
       }
     }

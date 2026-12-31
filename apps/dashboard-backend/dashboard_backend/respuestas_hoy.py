@@ -37,21 +37,21 @@ class HuecoDeHoyOut(BaseModel):
     personas_en_espera: int
 
 
-class DestinatarioOut(BaseModel):
+class DestinatarioDeTareaOut(BaseModel):
     end_customer_id: uuid.UUID
     customer_name: str
     enviado: bool
     enviado_at: FechaHora | None
 
 
-class TurnoSinConfirmarOut(DestinatarioOut):
+class TurnoSinConfirmarOut(DestinatarioDeTareaOut):
     booking_id: uuid.UUID
     service_name: str
     professional_name: str
     start_at: FechaHora
 
 
-class ClienteParaRecuperarOut(DestinatarioOut):
+class ClienteParaRecuperarOut(DestinatarioDeTareaOut):
     ultima_visita: date
     dias_desde_ultima: int
     intervalo_dias: int
@@ -69,7 +69,7 @@ class TareaAprobarOut(BaseModel):
 class TareaHuecoOut(BaseModel):
     tipo: Literal["hueco"]
     cantidad: int
-    destinatarios: list[DestinatarioOut]
+    destinatarios: list[DestinatarioDeTareaOut]
 
 
 class TareaConfirmarOut(BaseModel):
