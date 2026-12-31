@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { ErrorApi } from "../../../api/cliente";
 import { verMisDatos, type MisDatos } from "../../../api/datos";
@@ -10,15 +10,16 @@ import { verMisTurnos } from "../../../api/turnos";
 import { AccesoConCodigo } from "../../../compartido/acceso/AccesoConCodigo";
 import { fechaEnZona, fechaLarga, horaEnZona, instanteDe, zonaValida } from "../../../compartido/horarios/fechas";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
-import { EncabezadoNegocio } from "../../../compartido/negocio/EncabezadoNegocio";
 import { NoSabemos, useVerEnMisTurnos } from "../../../compartido/NoSabemos";
 import { normalizarTelefono } from "../../../compartido/telefono";
 import { resultadoIncierto } from "../../../compartido/turnos";
+import { useTituloAjustado } from "../../../compartido/ui/useTituloAjustado";
 import { VERSION_POLITICA } from "../../../politica";
 import { CodigoDeReserva } from "../reserva/CodigoDeReserva";
 import { DATOS_VACIOS, normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "../reserva/datos";
 import { FormularioDeDatos } from "../reserva/FormularioDeDatos";
 import { avisoDeEmail, falloAlReservar } from "../reserva/mensajes";
+import { EncabezadoDelEnlace } from "./EncabezadoDelEnlace";
 import { CargandoEnlace, NoSePudoCargar, SinSalidaPorElEnlace } from "./Estados";
 import { esHuecoNoDisponible, mensajeAlVerElTurno } from "./mensajes";
 import { TalonDelEnlace } from "./TalonDelEnlace";
@@ -318,7 +319,7 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
 
   return (
     <div className="pagina-negocio">
-      <EncabezadoNegocio negocio={negocio} />
+      <EncabezadoDelEnlace negocio={negocio} />
 
       {(vista.tipo === "cargando" || (ofrecido !== null && sesion === null)) && <CargandoEnlace texto="Cargando el horario…" />}
 
@@ -347,10 +348,8 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
       )}
 
       {vista.tipo === "ocupado" && (
-        <SinSalidaPorElEnlace titulo="Uy, ese horario se acaba de ocupar." refTitulo={titulo}>
-          <p role="alert" className="mensaje-error">
-            Ese horario ya no está libre. Si ya lo habías confirmado, está en Mis turnos.
-          </p>
+        <SinSalidaPorElEnlace titulo="Ese horario ya no está libre." refTitulo={titulo}>
+          <p className="reserva-texto">Si ya lo habías confirmado, lo ves en Mis turnos.</p>
           {otroHorario}
           {misTurnos("reserva-enlace")}
         </SinSalidaPorElEnlace>
@@ -383,7 +382,7 @@ function HuecoParaUnaPersona({ negocio, token, entrada, onCambioDePersona }: Pro
             etiqueta="El horario que se liberó"
           />
           <h2 ref={titulo} tabIndex={-1} className="reserva-titulo">
-            ¿Lo confirmamos?
+            ¿Lo querés?
           </h2>
           <p className="reserva-texto">Es para el primero que lo pida.</p>
 
@@ -502,8 +501,9 @@ function Tomado({
   negocio: Negocio;
   zona: string;
   vista: Extract<Vista, { tipo: "tomado" }>;
-  refTitulo: Ref<HTMLHeadingElement>;
+  refTitulo: RefObject<HTMLHeadingElement | null>;
 }) {
+  useTituloAjustado(refTitulo);
   const { reserva } = vista;
   const pendiente = reserva.estado === "pending";
   const vence = reserva.vence_en === null ? null : instanteDe(reserva.vence_en);

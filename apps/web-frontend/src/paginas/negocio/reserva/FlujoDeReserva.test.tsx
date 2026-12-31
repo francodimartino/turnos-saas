@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../App";
+import { simularTitulos } from "../../../compartido/ui/medidasSimuladas";
 import type { Esquemas } from "../../../api/tipos";
 import {
   acortarTiempoMaximo,
@@ -684,7 +685,7 @@ describe("reservar: errores del pedido de reserva", () => {
   it("'Ver todos los horarios' desde la hoja abre la lista completa en la frase", async () => {
     await hastaLaReserva({ [RESERVAS]: [errorDePrueba(409, "horario_ocupado")] });
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Ver todos los horarios" }));
-    const hoja = await screen.findByRole("dialog", { name: "Todos los horarios" });
+    const hoja = await screen.findByRole("dialog", { name: "Ver todos los horarios" });
     expect(await within(hoja).findByRole("radio", { name: "11:00" })).toBeInTheDocument();
   });
 
@@ -1606,7 +1607,7 @@ describe("el foco y las hojas de la reserva", () => {
     await abrir();
     await screen.findByRole("dialog");
     await enLaHoja("Ver todos los horarios");
-    await screen.findByRole("dialog", { name: "Todos los horarios" });
+    await screen.findByRole("dialog", { name: "Ver todos los horarios" });
   };
 
   const HOJAS: [string, () => Promise<void>][] = [
@@ -1806,5 +1807,24 @@ describe("vence la sesión: lo escrito es de quien la tenía", () => {
     expect(within(hoja).getByLabelText("WhatsApp")).toHaveValue("");
     expect(within(hoja).getByLabelText("Email")).toHaveValue("");
     expect(within(hoja).getByRole("checkbox")).not.toBeChecked();
+  });
+});
+
+describe("títulos con nombres largos: la letra se achica en la pantalla", () => {
+  it("el nombre del negocio y las palabras de la frase", async () => {
+    simularTitulos();
+    backend({});
+    abrirPagina();
+    const palabra = await screen.findByRole("button", { name: /^Servicio:/ });
+    expect(palabra.style.fontSize).toBe("30px");
+    expect(screen.getByRole("heading", { level: 1 }).style.fontSize).toBe("30px");
+  });
+
+  it("el 'Listo, {nombre}.' de la reserva", async () => {
+    simularTitulos();
+    backend({ [SESION]: [CON_SESION], [MIS_DATOS]: [{ cuerpo: { nombre: "Lucía Pérez", telefono: "+5491155500101", email: "lucia@mail.com", canales: [], politica: null } }], [RESERVAS]: [reservaOut()] });
+    await llegarAlFormulario();
+    await confirmarTurno();
+    expect((await screen.findByRole("heading", { name: "Listo, Lucía." })).style.fontSize).toBe("30px");
   });
 });
