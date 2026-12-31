@@ -289,3 +289,38 @@ async def test_hoy_sale_de_la_base_con_el_rol_del_panel_y_cada_negocio_ve_lo_suy
         assert aprobar["turnos_nuevos"] == turnos_nuevos
         assert respuesta.json()["titular"]["situacion"] == "sin_turnos"
     assert str(s.id("frecuente")) not in ajeno.text
+
+
+async def test_sin_confirmar_no_incluye_a_los_que_ya_empezaron(db_superuser, escenario, base):  # noqa: F811
+    s, ahora = base
+    # "de_hoy" empieza a las 15 y ya tiene recordatorio; a "pendiente" no se le recuerda. Se le manda también a uno que
+    # ya pasó (a las 9, sin su confirmación) y a uno en curso.
+    async with db_superuser.transaction():
+        await db_superuser.execute("set local session_replication_role = replica")
+        await db_superuser.execute("delete from public.confirmaciones_turno where booking_id = $1", s.id("temprano"))
+        await db_superuser.execute("update public.bookings set status = 'confirmed' where id = $1", s.id("temprano"))
+        for nombre in ("temprano", "viejo_0"):
+            await db_superuser.execute(
+                "insert into public.envios_manuales (tenant_id, end_customer_id, tipo, booking_id, confirmado_por, "
+                "confirmado_at) values ($1, $2, 'recordatorio', $3, $4, $5)",
+                escenario["a"],
+                s.id("f1"),
+                s.id(nombre),
+                uuid.uuid4(),
+                ahora - timedelta(days=1),
+            )
+        # "viejo_0" pasa a ser un turno de hoy en curso: de 11:45 a 12:15.
+        await db_superuser.execute(
+            "update public.bookings set status = 'confirmed', end_customer_id = $2, "
+            "time_range = tstzrange($3, $4) where id = $1",
+            s.id("viejo_0"),
+            s.id("f1"),
+            ahora - timedelta(minutes=15),
+            ahora + timedelta(minutes=15),
+        )
+
+    cuerpo = await hoy.ver_hoy(db_superuser, escenario["a"], ahora)
+
+    tarea = next(t for t in cuerpo["tareas"] if t["tipo"] == "confirmar")
+    assert [d["booking_id"] for d in tarea["destinatarios"]] == [s.id("de_hoy")]
+    assert tarea["cantidad"] == 1

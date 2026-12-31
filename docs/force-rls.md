@@ -62,6 +62,7 @@ Capacidades:
 | `aceptar_pertenencia` | resolucion | Resuelve el negocio de una pertenencia pendiente de la cuenta del actor; la escritura va con el contexto de ese negocio. |
 | `aceptar_pertenencias_al_confirmar_email` | resolucion | Disparador al confirmar el email: busca las invitaciones pendientes de la cuenta; cada una se escribe con el contexto de su negocio. |
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
+| `podar_pedidos_codigo_web_global` | resolucion | Poda por antigüedad el tope general de pedidos de código: tabla sin negocio. |
 | `cuenta_tiene_calendar_conectado` | resolucion | Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano. |
 | `descartar_solicitudes_cambio_email` | resolucion | Borra las solicitudes de cambio de email pendientes de la cuenta del actor; cada borrado va con el contexto de su negocio. |
 | `store_tenant_integration` | plataforma | Plataforma carga la integración de un negocio puntual sin contexto. |
