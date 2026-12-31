@@ -36,11 +36,11 @@ from turnos_proteccion_login import ip_real, ip_visitante
 
 from web_backend import acceso, cookie_sesion, datos_propios, eventos, externos
 from web_backend.dependencias import (
+    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     correo_actual,
     fijar_tenant_para_logs,
-    lugar_por_ip,
     ocupando_lugar_de_la_ip,
     pool_actual,
     turnstile_actual,
@@ -61,7 +61,6 @@ _log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["acceso"])
 
-CON_LUGAR_POR_IP = [Depends(lugar_por_ip)]  # máximo de pedidos en curso por IP
 Pool = Annotated[Any, Depends(pool_actual)]
 Configuracion = Annotated[Any, Depends(config_actual)]
 Turnstile = Annotated[Any, Depends(turnstile_actual)]

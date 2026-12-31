@@ -137,7 +137,7 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
             "reserva_no_completada",
         },
         422: {"parametros_invalidos", "clave_idempotencia_invalida"},
-        429: {"demasiadas_reservas"},
+        429: {"demasiadas_reservas", "reintentar_reserva"},
     },
     MIS_TURNOS: {**COMUNES, **SESION_INVALIDA},
     CANCELAR: {
@@ -219,7 +219,7 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         403: {"origen_no_permitido", "hueco_de_otro_email"},
         404: {"no_disponible", "hueco_no_disponible"},
         409: {"horario_ocupado"},
-        429: {"demasiados_intentos"},
+        429: {"demasiados_intentos", "reintentar_reserva"},
     },
     VER_ENLACE: ENLACE,
     CONFIRMAR_ENLACE: {**ENLACE, 409: {"turno_no_modificable"}},
@@ -402,6 +402,11 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     cookie = await _entrar(app)
     await _reservar(app, cookie, inicio=LUNES_10)
     r.append((RESERVAR, await _reservar(app, cookie, inicio=LUNES_11)))
+    # Con otra reserva de la misma red en curso: 429 para reintentar, al reservar y al tomar un hueco.
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    pool.conn.acceso.candados_ocupados = True
+    r.append((RESERVAR, await _reservar(app, cookie)))
     # Reservar con clave: el reintento (201 con `Idempotent-Replayed`), la clave con otro pedido, el turno que ya no
     # está vigente, la clave inválida y las dos formas en que la base no deja decidir la reserva.
     app, pool = _escenario()
@@ -511,6 +516,9 @@ async def _de_la_lista_de_espera() -> list[tuple[tuple[str, str], httpx.Response
     r.append((VER_AVISO, await _leer(app, token)))
     otra = await _entrar(app, email="otra.persona@ejemplo.test")
     r.append((TOMAR_HUECO, await _confirmar(app, otra, token)))
+    pool.conn.acceso.candados_ocupados = True  # otra reserva de la misma red en curso
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
+    pool.conn.acceso.candados_ocupados = False
     r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
     r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
     for _ in range(11):

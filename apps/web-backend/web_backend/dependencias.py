@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from typing import Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from platform_tenancy import tenant_tx
 from turnos_http import error_http
 from turnos_observabilidad import contexto_log
@@ -76,6 +76,9 @@ async def lugar_por_ip(request: Request) -> AsyncIterator[None]:
     """Dependencia de las rutas sin sesión con enlace y de las que canjean un código: el lugar dura todo el pedido."""
     with ocupando_lugar_de_la_ip(request):
         yield
+
+
+CON_LUGAR_POR_IP = [Depends(lugar_por_ip)]  # para `dependencies=` de las rutas
 
 
 @asynccontextmanager

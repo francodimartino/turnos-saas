@@ -2,6 +2,9 @@
 
 Permisos (§2.4), chequeados en vivo dentro de la misma transacción del endpoint (el owner vivo los tiene todos):
 
+Todo cambio de un turno exige además `view_bookings` (la respuesta trae los datos del cliente): vale para cada ruta de
+abajo que escribe en `/turnos`, también para el profesional vinculado. `POST /packs` no cambia turnos y no lo pide.
+
   GET  /turnos, GET /turnos/{id}, GET /packs      `view_bookings`  (`GET /turnos?cambio_pendiente=true` lista, sin
                                                   rango de fechas, los turnos con un cambio de horario por resolver)
   POST /turnos/{id}/cambio/aprobar | /rechazar    `approve_bookings`  (resuelve el cambio de horario que pidió el
@@ -43,12 +46,12 @@ avisos (`app.state.opciones_avisos`) se resuelven con `Depends` en cada request.
 
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from platform_auth import ErrorAuth, IdentidadDashboard
 from turnos_http import error_http, http_desde_error_auth
+from turnos_http.fechas import Instante
 from turnos_observabilidad import contexto_log
 
 from dashboard_backend import eventos, idempotencia
@@ -159,8 +162,8 @@ async def _cambiar(
 @router.get("/turnos", response_model=ListaTurnosOut)
 async def listar(
     tx: Ver,
-    desde: Annotated[datetime | None, Query()] = None,
-    hasta: Annotated[datetime | None, Query()] = None,
+    desde: Annotated[Instante | None, Query()] = None,
+    hasta: Annotated[Instante | None, Query()] = None,
     estado: Annotated[list[str] | None, Query()] = None,
     professional_id: uuid.UUID | None = None,
     cambio_pendiente: bool = False,
@@ -211,7 +214,7 @@ async def crear(
         return cambio
 
     sesion, resultado = await _transaccional(
-        lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR), alta, repetir=True
+        lambda: deps.abrir_con_permiso(identidad, PERMISO_VER, PERMISO_GESTIONAR), alta, repetir=True
     )
     if isinstance(resultado, idempotencia.RespuestaGuardada):
         return respuesta_repetida(resultado)
@@ -270,7 +273,7 @@ async def _resolver_cambio(
 ):
     deps = dependencias_de(request)
     sesion, cambio = await _transaccional(
-        lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR),
+        lambda: deps.abrir_con_permiso(identidad, PERMISO_VER, PERMISO_GESTIONAR),
         lambda tx: g.resolver_cambio(tx.conn, tx.sesion, turno_id, aprobar=aprobar),
         repetir=False,
     )
@@ -333,7 +336,7 @@ async def cancelar_por_email(
 ):
     deps = dependencias_de(request)
     sesion, hecha = await _transaccional(
-        lambda: deps.abrir_con_permiso(identidad, PERMISO_GESTIONAR),
+        lambda: deps.abrir_con_permiso(identidad, PERMISO_VER, PERMISO_GESTIONAR),
         lambda tx: g.cancelar_en_bloque(tx.conn, tx.sesion, datos),
         repetir=True,
     )

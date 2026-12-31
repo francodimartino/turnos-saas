@@ -6,13 +6,16 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
+from platform_tenancy.pool import TAMANOS_POOL
 from turnos_dominio import enlace_turno as dominio
 
-from web_backend import consultas_acceso, enlace_turno, rutas_enlace, tope_enlaces
-from web_backend.tests.soporte import TENANT_A, app_de_prueba
+from web_backend import consultas_acceso, enlace_turno, reservas, rutas_enlace, rutas_espera, tope_enlaces
+from web_backend.tests import test_aviso_hueco_unitario as hueco
+from web_backend.tests.soporte import CLAVE_HMAC, TENANT_A, app_de_prueba
 from web_backend.tests.test_enlace_turno_unitario import _pedir
+from web_backend.tests.test_reservas_unitario import IP
 
-CONEXIONES = 5
+CONEXIONES = TAMANOS_POOL["web"][1]
 TOKEN = "A" * 43
 
 
@@ -105,3 +108,69 @@ async def test_los_intentos_fallidos_simultaneos_no_pasan_el_tope(de):
     for _ in range(2 * tope_enlaces.MAX_FALLOS_ENLACE_IP_HORA):
         await intentar()
     assert base.fallos == tope_enlaces.MAX_FALLOS_ENLACE_IP_HORA
+
+
+class ConnConCandados:
+    """El doble en memoria, con un candado simulado por clave que dura lo que la transacción."""
+
+    def __init__(self, real, candados):
+        self.real, self.candados, self.tomados = real, candados, []
+
+    def __getattr__(self, nombre):
+        return getattr(self.real, nombre)
+
+    async def fetchval(self, sql, *args):
+        intento = getattr(consultas_acceso, "SQL_INTENTAR_BLOQUEO", None)
+        if sql not in (consultas_acceso.SQL_BLOQUEAR_PEDIDOS, intento):
+            return await self.real.fetchval(sql, *args)
+        candado = self.candados.setdefault(args[0], asyncio.Lock())
+        if sql == intento and candado.locked():
+            return False
+        await candado.acquire()
+        self.tomados.append(candado)
+        return True
+
+
+@pytest.mark.parametrize(("accion", "esperado"), [("leer", 200), ("confirmar", 429)])
+async def test_con_los_candados_de_la_red_ocupados_las_rutas_de_hueco_no_retienen_conexiones(
+    monkeypatch, accion, esperado
+):
+    app, pool, cookie, _, _, token = await hueco._con_aviso()
+    conexiones, candados = asyncio.Semaphore(CONEXIONES), {}
+    ip_del_enlace = tope_enlaces._hmac(CLAVE_HMAC, "ip_enlace_hueco", str(TENANT_A), IP)
+    ajenos = [
+        f"enlace:{TENANT_A}:{ip_del_enlace}",
+        f"reserva_ip:{TENANT_A}:{reservas.hash_ip_reserva(CLAVE_HMAC, TENANT_A, IP)}",
+    ]
+    for clave in ajenos:  # otra transacción de la misma red los tiene
+        candados[clave] = asyncio.Lock()
+        await candados[clave].acquire()
+
+    @asynccontextmanager
+    async def abrir_negocio(_pool, tenant_id):
+        async with conexiones:
+            pool.conn.acceso.tenant_del_contexto = str(tenant_id)
+            conn = ConnConCandados(pool.conn, candados)
+            try:
+                yield conn
+            finally:
+                for candado in conn.tomados:
+                    candado.release()
+
+    monkeypatch.setattr(rutas_espera, "abrir_negocio", abrir_negocio)
+
+    def pedir():
+        return hueco._leer(app, token, ip=IP) if accion == "leer" else hueco._confirmar(app, cookie, token)
+
+    muchos = [asyncio.create_task(pedir()) for _ in range(4 * CONEXIONES)]
+    try:
+        _, sin_terminar = await asyncio.wait(muchos, timeout=2)
+        assert sin_terminar == set()
+        estados = {t.result().status_code for t in muchos}
+        assert esperado in estados and estados <= {esperado, 429}  # 429: además, el máximo de pedidos en curso
+        otro = await asyncio.wait_for(hueco._leer(app, "A" * 43, slug="luna", ip="203.0.113.99"), timeout=2)
+        assert otro.status_code == 404
+    finally:
+        for tarea in muchos:
+            tarea.cancel()
+        await asyncio.gather(*muchos, return_exceptions=True)

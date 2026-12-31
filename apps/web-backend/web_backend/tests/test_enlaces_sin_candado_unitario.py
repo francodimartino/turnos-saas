@@ -1,10 +1,13 @@
-"""Los enlaces privados no toman candados ni gastan cupo cuando sirven, las rutas que no hacen fila tienen un máximo de
-pedidos en curso por IP y los cambios de los propios datos tienen un tope por hora. Base: el doble en memoria; el
-candado real está en la integración, contra Postgres."""
+"""Los enlaces privados no hacen fila en ningún candado cuando sirven, las rutas con enlace o código tienen un máximo de
+pedidos en curso por IP, reservar no espera el candado de la IP y los cambios de los propios datos tienen un tope por
+hora. Base: el doble en memoria, con candados simulados; contra Postgres, la integración ejercita los intentos fallidos
+con enlaces en secuencia, no a la vez.
+"""
 
 import asyncio
 
 import pytest
+from platform_tenancy.pool import TAMANOS_POOL
 
 from web_backend import rutas_enlace
 from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
@@ -13,6 +16,8 @@ from web_backend.tests import test_aviso_hueco_unitario as hueco
 from web_backend.tests import test_enlace_turno_unitario as turno
 from web_backend.tests.soporte import ORIGEN, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import EMAIL_NORMALIZADO, _con_cookie, _sesion_abierta
+from web_backend.tests.test_reservas_idempotencia_unitario import _reservar as _reservar_con_clave
+from web_backend.tests.test_reservas_unitario import _entrar, _escenario, _reservar
 from web_backend.tope_enlaces import MAX_FALLOS_ENLACE_IP_HORA
 
 IP = "203.0.113.10"
@@ -34,17 +39,18 @@ RUTAS_CON_TOPE_SIMULTANEO = (
 
 
 @pytest.mark.parametrize("accion", turno.ACCIONES)
-async def test_un_enlace_de_turno_que_sirve_no_toma_el_candado_de_la_ip(accion):
+async def test_un_enlace_de_turno_que_sirve_no_espera_ningun_candado_por_ip(accion):
     app, pool, _, token = turno._con_enlace()
     assert (await turno._pedir(app, token, accion)).status_code == 200
-    assert [c for c in pool.conn.acceso.bloqueos if c.startswith("enlace:")] == []
+    assert pool.conn.acceso.esperados == []
 
 
-async def test_leer_y_tomar_un_hueco_con_un_enlace_que_sirve_no_toma_el_candado_de_la_ip():
+async def test_leer_y_tomar_un_hueco_con_un_enlace_que_sirve_no_espera_ningun_candado_por_ip():
     app, pool, cookie, _, _, token = await hueco._con_aviso()
+    pool.conn.acceso.esperados.clear()  # los del ingreso con código, que no son de estas rutas
     assert (await hueco._leer(app, token)).status_code == 200
     assert (await hueco._confirmar(app, cookie, token)).status_code == 201
-    assert [c for c in pool.conn.acceso.bloqueos if c.startswith("enlace:")] == []
+    assert pool.conn.acceso.esperados == []
 
 
 async def test_los_fallos_de_una_red_no_bloquean_el_aviso_de_hueco_que_sirve():
@@ -62,6 +68,32 @@ async def test_con_el_candado_ocupado_no_se_espera_ni_se_anota_y_el_enlace_que_s
     assert turno._detalle(r) == (429, "demasiados_intentos") and r.headers["retry-after"] == "1"
     assert pool.conn.acceso.fallos == []
     assert (await turno._pedir(app, token)).status_code == 200
+
+
+# --- Reservar no espera el candado de la IP ------------------------------------------------------------------------
+
+
+async def test_con_otra_reserva_de_la_red_en_curso_no_se_espera_y_reintentar_reserva():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    pool.conn.acceso.candados_ocupados = True
+    antes = pool.conn.reservas._estado()
+    r = await _reservar(app, cookie)
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (429, "reintentar_reserva"), r.text
+    assert r.headers["retry-after"] == "1"
+    assert pool.conn.reservas._estado() == antes
+    pool.conn.acceso.candados_ocupados = False
+    assert (await _reservar(app, cookie)).status_code == 201
+
+
+async def test_reintentar_con_la_misma_clave_una_reserva_hecha_la_devuelve_aunque_el_candado_este_ocupado():
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    hecha = await _reservar_con_clave(app, cookie)
+    assert hecha.status_code == 201, hecha.text
+    pool.conn.acceso.candados_ocupados = True
+    repetida = await _reservar_con_clave(app, cookie)
+    assert repetida.status_code == 201 and repetida.json()["id"] == hecha.json()["id"]
 
 
 # --- Máximo de pedidos en curso por IP ----------------------------------------------------------------------------
@@ -82,7 +114,7 @@ async def test_con_el_cupo_de_la_ip_lleno_se_rechaza_antes_de_tomar_una_conexion
 
 
 async def test_una_ip_no_tiene_mas_pedidos_en_curso_que_el_maximo_y_al_terminar_se_liberan(monkeypatch):
-    assert MAX_PEDIDOS_SIMULTANEOS_IP < 5  # el pool de la web
+    assert TAMANOS_POOL["web"][1] > MAX_PEDIDOS_SIMULTANEOS_IP
     app, pool, _, token = turno._con_enlace()
     soltar, llenos, adentro = asyncio.Event(), asyncio.Event(), []
     original = rutas_enlace.resolver_negocio

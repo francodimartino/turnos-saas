@@ -233,7 +233,9 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   encola, porque un pendiente nunca va al calendario.
 - **Tope por IP.** Hasta `RESERVAS_LIMITE_IP_HORA` reservas por hora desde una misma IP en un negocio; la siguiente es
   429 `demasiadas_reservas` con `Retry-After`. Se cuenta en la base (`reservas_web_ip`, solo el HMAC de la IP con
-  `WEB_CLAVE_HMAC`, una hora de retención) bajo un lock por (negocio, IP), así vale con varias instancias. Cuentan las
+  `WEB_CLAVE_HMAC`, una hora de retención) bajo un lock por (negocio, IP), así vale con varias instancias. El lock se
+  intenta sin esperar: con otra reserva de esa IP en curso es 429 `reintentar_reserva` con `Retry-After: 1`, sin escribir
+  nada (un reintento con la misma `Idempotency-Key` de una reserva ya hecha la devuelve igual). Cuentan las
   reservas creadas, no los intentos rechazados; una IP desconocida no cuenta.
 - **Denunciar un negocio.** `POST /negocios/{slug}/reportes` (`rutas_reportes.py`, reglas en `reportes.py`) recibe un
   `motivo` de una lista cerrada (`suplantacion`, `contenido_inapropiado`, `fraude`, `spam`, `otro`), un `texto` de hasta
@@ -305,6 +307,7 @@ Todo error es `{"detail": {"codigo", "mensaje"}}`, sin repetir lo recibido.
 | 409 | `clave_reutilizada` | La misma `Idempotency-Key` ya se usó con otro pedido. |
 | 409 | `reserva_ya_no_vigente` | El turno de esa `Idempotency-Key` ya no está vigente (cancelado, vencido o pasado): reservar de nuevo con una clave nueva. |
 | 409 | `reintentar_reserva`, `reserva_no_completada` | La base no pudo decidir la reserva (deadlock persistente) o la transacción se cerró sin el turno: reintentar con la misma clave. |
+| 429 | `reintentar_reserva` | Otra reserva de la misma IP se está tomando en este negocio (con `Retry-After: 1`): reintentar. |
 | 404 | `no_encontrado` | Al cancelar, mover o pedir horarios de un turno: no existe, es de otra persona o de otro negocio, o el id no tiene forma de id (todos dan la misma respuesta). |
 | 409 | `fuera_de_plazo` | Faltan menos horas que el plazo del negocio para el turno (o ya pasó); trae `horas_plazo` y, desde el enlace del turno, `contacto` (el del local, si lo cargó). |
 | 404 | `enlace_no_disponible` | El enlace del turno no sirve: inexistente, revocado, vencido, de otro negocio, de un turno cancelado (también el rechazado y el vencido) o que ya empezó, o de una ficha anonimizada (todos dan la misma respuesta). |
