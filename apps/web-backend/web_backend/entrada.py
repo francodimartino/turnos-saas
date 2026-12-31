@@ -17,7 +17,7 @@ import asyncio
 import json
 
 MAX_BYTES_URL = 2048
-PLAZO_CUERPO_SEG = 10
+PLAZO_CUERPO_SEG = 10.0
 METODOS_CON_CUERPO = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 _CUERPO_408 = json.dumps(
