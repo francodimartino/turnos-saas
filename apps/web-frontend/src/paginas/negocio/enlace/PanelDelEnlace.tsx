@@ -7,12 +7,12 @@ import { ahoraDelServidor } from "../../../api/relojDelServidor";
 import type { Cancelacion } from "../../../api/turnos";
 import { instanteDe, zonaValida } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
-import { EncabezadoNegocio } from "../../../compartido/negocio/EncabezadoNegocio";
 import { motivoDeNoVer, NoSabemos, useVerEnMisTurnos } from "../../../compartido/NoSabemos";
 import { Boton } from "../../../compartido/ui/Boton";
 import { Hoja } from "../../../compartido/ui/Hoja";
 import { cuandoEs, descripcion, resultadoIncierto, textoDemasiadosCambios } from "../../../compartido/turnos";
 import { CambioDeHorario } from "./CambioDeHorario";
+import { EncabezadoDelEnlace } from "./EncabezadoDelEnlace";
 import { CargandoEnlace, NoSePudoCargar, SinSalidaPorElEnlace } from "./Estados";
 import { esEnlaceInvalido, hastaCuando, mensajeAlVerElTurno, sinConfirmar, type AccionDelEnlace } from "./mensajes";
 import { TalonDelEnlace } from "./TalonDelEnlace";
@@ -271,16 +271,6 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
     if (turnoActual.current !== null) alRechazar.current(e, turnoActual.current);
   }, []);
 
-  const encabezado = (
-    <EncabezadoNegocio
-      negocio={negocio}
-      derecha={
-        <Link to={`/${slug}/mis-turnos`} className="ui-enlace-suelto">
-          Mis turnos
-        </Link>
-      }
-    />
-  );
   const otroTurno = (
     <Link to={`/${slug}`} className="reserva-principal ui-enlace-suelto">
       Sacar otro turno
@@ -297,7 +287,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
 
   return (
     <div className="pagina-negocio">
-      {encabezado}
+      <EncabezadoDelEnlace negocio={negocio} />
 
       {vista.tipo === "cargando" && <CargandoEnlace texto="Cargando tu turno…" />}
 
@@ -384,8 +374,6 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
                 {ocupado === "confirmar" ? "Confirmando…" : "Confirmo"}
               </button>
             )}
-            {/* El contacto es texto libre del negocio: se muestra, no se arma un enlace con él. */}
-            {!listo.en_plazo && listo.contacto !== null && <p className="reserva-texto enlace-contacto">{listo.contacto}</p>}
             {editable && listo.en_plazo && (
               <p className="reserva-enlaces">
                 {puedeCambiar && (
@@ -416,6 +404,13 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
                 </button>
               </p>
             )}
+            {/* El contacto es texto libre del negocio: se muestra, no se arma un enlace con él. */}
+            {listo.contacto !== null && listo.contacto.trim() !== "" && (
+              <div className="enlace-contacto">
+                <p className="enlace-contacto-rotulo">Contacto del local</p>
+                <p className="reserva-texto">{listo.contacto}</p>
+              </div>
+            )}
             {bloqueo === "todo" && otroTurno}
 
             {hoja === "cancelar" && (
@@ -435,7 +430,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
               </Hoja>
             )}
             {hoja === "cambiar" && (
-              <Hoja titulo="Elegí el nuevo día y hora" textoCerrar="Volver" bloqueada={ocupado !== null} alCerrar={() => {
+              <Hoja titulo="Cambiar" bloqueada={ocupado !== null} alCerrar={() => {
                 setError(null);
                 cerrarHoja();
               }}>

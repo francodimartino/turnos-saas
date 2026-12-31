@@ -62,6 +62,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   const { enviando, ejecutar } = useUnoALaVez();
   const [franja, setFranja] = useState<Franja>("manana");
   const [dia, setDia] = useState(diaInicial);
+  const [diaDeApertura] = useState(diaInicial);
   const [errorDia, setErrorDia] = useState<string | null>(null);
   const [ficha, setFicha] = useState<"datos" | "consentimiento" | null>(null);
   const [errores, setErrores] = useState<ErroresDelFormulario>({});
@@ -520,7 +521,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   };
 
   return (
-    <Hoja titulo={sinLugar(dia) ? "No queda nada ese día." : "Lista de espera"} alCerrar={onCerrar} bloqueada={trabajando} className="hoja-espera">
+    <Hoja titulo={dia === diaDeApertura && sinLugar(dia) ? "No queda nada ese día." : "Lista de espera"} alCerrar={onCerrar} bloqueada={trabajando} className="hoja-espera">
       {bajaSinSaber ? (
         <NoSabemos que="baja" estilo="panel" onVer={verComoQuedo} />
       ) : (

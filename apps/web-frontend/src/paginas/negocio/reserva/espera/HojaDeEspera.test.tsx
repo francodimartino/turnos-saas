@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -168,14 +170,23 @@ describe("abrir la lista de espera", () => {
     expect(hoja()).toContainElement(document.activeElement as HTMLElement);
   });
 
-  it("un día sin ningún horario libre lo dice en el título", async () => {
-    backend();
-    await abrirHoja();
-    elegirDia("2026-12-23");
+  it("el título dice que no queda nada solo mientras el día sea el que se quedó sin lugar", async () => {
+    // Sin ningún horario consultado, la hoja se abre en hoy, que no tiene lugar.
+    backend({ [HUECOS]: () => ({ cuerpo: huecosNegocioDePrueba([]) }) });
+    render(
+      <MemoryRouter initialEntries={[`/${SLUG}`]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /^Servicio:/ }));
+    await userEvent.click(within(hoja()).getByRole("button", { name: /^Color/ }));
+    await tocar(ENTRADA);
+    expect(campoDia()).toHaveValue(HOY);
     expect(hoja()).toHaveAccessibleName("No queda nada ese día.");
-    // Más allá de lo consultado no se sabe.
-    elegirDia("2027-03-01");
+    elegirDia("2026-12-23");
     expect(hoja()).toHaveAccessibleName("Lista de espera");
+    elegirDia(HOY);
+    expect(hoja()).toHaveAccessibleName("No queda nada ese día.");
   });
 
   it("no promete un aviso que la app no manda", async () => {
@@ -356,6 +367,19 @@ describe("sin sesión: código por email", () => {
     await screen.findByText("Listo. Quedaste en la lista de espera.");
     const [primero, segundo] = cuerpos(b, ANOTAR);
     expect(segundo).toEqual(primero);
+  });
+
+  it("al volver del código, la hoja conserva el día y la franja elegidos", async () => {
+    backend({ [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], [ANOTAR]: [errorDePrueba(503, "no_disponible_temporal")] });
+    await abrirHoja();
+    elegirDia("2026-12-23");
+    await userEvent.click(screen.getByRole("radio", { name: "Tarde" }));
+    await escribirDatos();
+    await tocar(BOTON);
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
+    await screen.findByRole("alert");
+    expect(campoDia()).toHaveValue("2026-12-23");
+    expect(screen.getByRole("radio", { name: "Tarde" })).toBeChecked();
   });
 
   it("al reabrirla sin poder leer sus datos, el pedido sale con lo que había escrito", async () => {
@@ -545,7 +569,7 @@ describe("pedidos activos y su baja", () => {
     await screen.findByText("Cargando tus pedidos…");
     expectCargando("Cargando tus pedidos…", 2);
     await primera.soltar(lista());
-    expect(await screen.findByText("No tenés pedidos en la lista de espera.")).toBeInTheDocument();
+    expect(await screen.findByText("No te quedan pedidos.")).toBeInTheDocument();
   });
 
   it("si no carga lo dice y deja reintentar, sin perder el foco", async () => {
@@ -583,7 +607,14 @@ describe("pedidos activos y su baja", () => {
     borrado = true;
     await borrar.soltar({ status: 204 });
     expect(await screen.findByText("Listo, lo diste de baja.")).toHaveAttribute("role", "status");
-    expect(screen.getByText("No tenés pedidos en la lista de espera.")).toBeInTheDocument();
+    // El título recibió el foco por código: las reglas que lo alcanzan lo dejan sin recuadro.
+    const enfocado = screen.getByRole("heading", { name: "Tus pedidos en la lista" });
+    expect(enfocado).toHaveFocus();
+    const contornos = [...readFileSync(join(import.meta.dirname, "espera.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
+      .filter(([, selector]) => enfocado.matches(selector!.trim()))
+      .flatMap(([, , cuerpo]) => [...cuerpo!.matchAll(/(?<![-\w])outline:\s*([^;}]+)/g)].map((m) => m[1]!.trim()));
+    expect(contornos).toEqual(["none"]);
+    expect(screen.getByText("No te quedan pedidos.")).toBeInTheDocument();
     expect(within(region()).getByRole("heading", { name: "Tus pedidos en la lista" })).toHaveFocus();
   });
 
@@ -611,7 +642,7 @@ describe("pedidos activos y su baja", () => {
     await abrirHoja();
     await tocar(NOMBRE_BAJA);
     expect(await screen.findByText("Ese pedido ya no estaba activo.")).toBeInTheDocument();
-    expect(screen.getByText("No tenés pedidos en la lista de espera.")).toBeInTheDocument();
+    expect(screen.getByText("No te quedan pedidos.")).toBeInTheDocument();
   });
 
   it.each([
@@ -676,7 +707,7 @@ describe("pedidos activos y su baja", () => {
     await vieja.soltar(lista());
     await asentar();
     expect(screen.getByText("miércoles 23 de diciembre · Tarde")).toBeInTheDocument();
-    expect(screen.queryByText("No tenés pedidos en la lista de espera.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No te quedan pedidos.")).not.toBeInTheDocument();
   });
 
   it("sin sesión se ingresa desde la misma hoja para verlos, sin cerrarse con el pedido en vuelo", async () => {

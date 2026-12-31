@@ -158,6 +158,23 @@
   }
 }
 
+/* El contacto del local: debajo de las acciones, separado por una línea. Es texto, se puede seleccionar. */
+.enlace-contacto {
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.enlace-contacto p {
+  margin: 0;
+}
+
+.enlace-contacto-rotulo {
+  font-size: 14px;
+  font-weight: 700;
+}
+
 /* Las hojas se dibujan fuera de la página: no llevan los colores del negocio. */
 .enlace-nota {
   margin: 0;

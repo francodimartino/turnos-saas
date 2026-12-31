@@ -118,7 +118,8 @@ Lo escrito es de quien había ingresado (`reserva/useLoEscrito.ts`). Al vencer l
 Con los horarios ya consultados, debajo de la frase está "¿No te sirve ninguno? Anotate en la lista de espera", que abre una
 hoja (`src/paginas/negocio/reserva/espera/`) con el servicio y el profesional de la frase ("cualquiera" va sin profesional),
 la franja (mañana, tarde o cualquiera) y el día (de hoy en adelante y, cuando ya se conoce, hasta el último día reservable).
-El título dice "No queda nada ese día." si se sabe que ese día no tiene ningún horario libre.
+El título dice "No queda nada ese día." mientras el día sea el que tenía al abrirse la hoja y se sepa que no tiene ningún
+horario libre; con cualquier otro día dice "Lista de espera".
 
 - **Acceso.** El mismo de la reserva: sesión (`useSesionDelNegocio`), datos y aceptación de la política con Turnstile
   (`DatosConVerificacion`) y código por email (`CodigoDeReserva`). Con sesión se anota sin código y "No soy {nombre}" la cierra.

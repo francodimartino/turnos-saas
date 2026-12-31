@@ -152,6 +152,7 @@ describe("agenda por día", () => {
     await u.click(within(a).getByRole("button", { name: /Lucía P\./ }));
     expect(await within(panel).findByRole("heading", { name: "Lucía Pérez" })).toBeInTheDocument();
     expect(within(panel).getByText("10:00 a 10:30 · con Ana")).toBeInTheDocument();
+    expect(within(panel).getByRole("article")).toHaveClass("ui-talon-detalle");
     await u.click(within(a).getByRole("button", { name: /Diego R\./ }));
     expect(within(panel).getByRole("heading", { name: "Diego Ruiz" })).toBeInTheDocument();
     expect(panel).toHaveFocus();
