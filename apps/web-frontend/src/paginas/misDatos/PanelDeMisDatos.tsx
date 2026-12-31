@@ -4,6 +4,7 @@ import { borrarMisDatos, verMisDatos, type MisDatos } from "../../api/datos";
 import { ErrorApi } from "../../api/cliente";
 import type { Negocio } from "../../api/negocios";
 import { reautenticar } from "../../api/sesion";
+import { motivoDeNoVer } from "../../compartido/NoSabemos";
 import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
 import { zonaValida } from "../../compartido/horarios/fechas";
 import { Boton } from "../../compartido/ui/Boton";
@@ -125,11 +126,24 @@ function DatosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: N
     onCambioDePersona({ ingreso: null, borrador: esLaMisma ? borrador : null });
   };
 
-  const verificarElBorrado = () => {
+  /** "Ver cómo quedó" de un borrado sin respuesta: si ya se borraron, la sesión terminó y se pide ingresar. */
+  const verificarElBorrado = async (senal: AbortSignal): Promise<string | null> => {
+    let siguiente: Vista | null;
+    try {
+      siguiente = { tipo: "listo", datos: await verMisDatos(slug, senal) };
+    } catch (e) {
+      if (esSesionInvalida(e)) siguiente = null;
+      else if (pideCodigoReciente(e)) siguiente = { tipo: "verificar", aviso: null };
+      else return motivoDeNoVer(e, mensajeAlVer(e));
+    }
+    if (senal.aborted) return null;
     setConfirmando(false);
     setErrorDeBorrado(null);
     setBorradoDudoso(false);
-    recargar();
+    // La sesión terminó: es un cambio de persona, con la pantalla en cero y el foco en el título.
+    if (siguiente === null) sinSesion(SESION_VENCIDA);
+    else setVista(siguiente);
+    return null;
   };
 
   /** Volver a verificar el código en la sesión que ya hay; si la sesión ya no existe, queda el ingreso completo. */
@@ -225,13 +239,15 @@ function DatosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: N
           </Boton>
           {confirmando && (
             <BorrarDatos
-              slug={slug}
               borrando={borrando}
               error={errorDeBorrado}
               incierto={borradoDudoso}
               onVerificar={verificarElBorrado}
               onConfirmar={() => void borrar()}
-              onVolver={() => setConfirmando(false)}
+              onVolver={() => {
+                setConfirmando(false);
+                setBorradoDudoso(false);
+              }}
             />
           )}
           <Link to={`/${slug}`} className="ui-enlace-suelto">

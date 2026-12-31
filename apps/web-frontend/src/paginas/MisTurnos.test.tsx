@@ -185,7 +185,7 @@ describe("/<slug>/mis-turnos: con sesión", () => {
     }
   });
 
-  it("Anteriores: cancelados, rechazados y vencidos con su motivo, sin acciones", async () => {
+  it("No se hicieron: cancelados, rechazados y vencidos con su motivo, sin acciones", async () => {
     const base = { profesional: "Ana", inicio: "2026-12-15T11:00:00-03:00", fin: "2026-12-15T12:00:00-03:00", motivo: null };
     backend({
       [MIS_TURNOS]: [
@@ -200,7 +200,7 @@ describe("/<slug>/mis-turnos: con sesión", () => {
       ],
     });
     abrir();
-    const anteriores = await screen.findByRole("list", { name: "Anteriores" });
+    const anteriores = await screen.findByRole("list", { name: "No se hicieron" });
     const [cancelado, rechazado, vencido] = within(anteriores).getAllByRole("listitem");
     expect(cancelado).toHaveTextContent("15 dic · Barba");
     expect(cancelado).toHaveTextContent("Cancelado.");
@@ -216,7 +216,7 @@ describe("/<slug>/mis-turnos: con sesión", () => {
     backend({ [MIS_TURNOS]: [lista()] });
     abrir();
     expect(await screen.findByText("No tenés turnos por venir.")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Anteriores" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No se hicieron" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sacar otro turno" })).toHaveAttribute("href", `/${SLUG}`);
   });
 
@@ -597,6 +597,17 @@ describe("cancelar un turno", () => {
   });
 
   const DUDA = "No pudimos confirmar si se canceló.";
+  /** La pantalla de "no se sabe": un solo botón y nada para repetir el pedido. */
+  async function verComoQuedo(titulo: string) {
+    expect(await screen.findByRole("heading", { name: titulo })).toHaveFocus();
+    expect(screen.getByText("Se cortó la conexión justo cuando tocaste. Antes de repetirlo, fijate cómo quedó.")).toBeInTheDocument();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cancelar|Cambiar|Guardar|Reintentar|Salir/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+  }
+  const BAJA = "No sabemos si tu baja quedó guardada.";
   const FALLAS = [
     ["sin conexión", CAIDA],
     ["500", () => errorDePrueba(500, "error_interno")],
@@ -617,6 +628,7 @@ describe("cancelar un turno", () => {
 
   it.each(FALLAS)("%s: relee y, si el turno sigue, no afirma que no se canceló", async (_n, falla) => {
     const b = await cancelarCon(falla, lista(T_COLOR));
+    await verComoQuedo(BAJA);
     expect(await screen.findByRole("status")).toHaveTextContent(`${DUDA} Tu turno de Color por ahora sigue agendado: esperá unos instantes antes de volver a intentar.`);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Mis turnos" })).toHaveFocus();
@@ -631,14 +643,28 @@ describe("cancelar un turno", () => {
 
   it("sin respuesta, si el turno no está en ninguna lista lo dice", async () => {
     await cancelarCon(CAIDA, lista());
+    await verComoQuedo(BAJA);
     expect(await screen.findByRole("status")).toHaveTextContent(`${DUDA} Ese turno ya no está entre los próximos.`);
   });
 
-  it("sin respuesta y sin poder releer, lo dice y no deja volver a cancelar a ciegas", async () => {
-    await cancelarCon(CAIDA, CAIDA);
-    expect(await screen.findByRole("alert")).toHaveTextContent(`${DUDA} Revisá tu conexión y fijate cómo quedó antes de volver a intentar.`);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  it("sin respuesta y sin conexión para releer: queda el botón hasta que se pueda ver", async () => {
+    let lecturas = 0;
+    const b = backend({
+      [MIS_TURNOS]: () => (++lecturas === 1 || lecturas === 5 ? lista(T_COLOR) : CAIDA()),
+      [CANCELAR(ID_COLOR)]: CAIDA,
+    });
+    abrir();
+    await abrirEnTalon("Color", "Cancelar");
+    await tocarEnHoja("Sí, cancelar");
+    await verComoQuedo(BAJA);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    expect(screen.getByRole("heading", { name: BAJA })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión.");
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByRole("article", { name: "Color" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Mis turnos" })).toHaveFocus());
+    expect(b.cuantas(CANCELAR(ID_COLOR))).toBe(1);
   });
 
   it("sin respuesta y con la sesión vencida al releer, pide el código diciendo que no se sabe", async () => {
@@ -974,7 +1000,7 @@ describe("mover un turno", () => {
     ["figura como cambio pedido", lista(turno({ inicio_propuesto: HORARIOS[1]! })), "status", "Pedimos mover tu turno de Color al martes 22 de diciembre, 15:30 hs."],
     ["sigue en el de antes", lista(T_COLOR), "status", `${DUDA} Tu turno de Color por ahora sigue el lunes 21 de diciembre, 11:00 hs.`],
     ["ya no está", lista(), "status", `${DUDA} Ese turno ya no está entre los próximos.`],
-    ["no se puede releer", errorDePrueba(500, "error_interno"), "alert", `${DUDA} Revisá tu conexión y fijate cómo quedó antes de volver a intentar.`],
+    ["no se puede releer", errorDePrueba(500, "error_interno"), "alert", "Seguimos sin conexión. Probá de nuevo en un rato."],
     ["encuentra la sesión vencida", SIN_SESION, "alert", `${DUDA} Tu sesión venció: pedí un código nuevo para ver cómo quedó.`],
   ] satisfies [string, RespuestaFalsa, string, string][])("sin respuesta al mover, si al releer %s lo dice así", async (_n, relectura, rol, mensaje) => {
     const b = backend({
@@ -986,6 +1012,12 @@ describe("mover un turno", () => {
     await abrirEnTalon("Color", "Cambiar");
     await userEvent.click(await screen.findByRole("radio", { name: "15:30" }));
     await tocarEnHoja("Guardar cambio");
+    // Si la relectura no prueba que se hizo, primero se dice que no se sabe.
+    if (!/^(Listo|Pedimos)|sesión venció/.test(mensaje)) {
+      expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+      expect(screen.queryByRole("article")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    }
     expect(await screen.findByRole(rol)).toHaveTextContent(mensaje);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(b.cuantas(MOVER(ID_COLOR))).toBe(1);

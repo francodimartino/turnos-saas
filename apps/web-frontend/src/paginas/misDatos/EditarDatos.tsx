@@ -4,6 +4,7 @@ import { cambiarEmail, editarMisDatos, pedirCodigoDeEmail, verMisDatos, type Cam
 import { ID_CAMPO_CODIGO, normalizarEmail } from "../../compartido/acceso/codigo";
 import { PasoCodigo } from "../../compartido/acceso/PasoCodigo";
 import { siteKeyTurnstile, useTurnstile } from "../../compartido/acceso/WidgetTurnstile";
+import { motivoDeNoVer, NoSabemos } from "../../compartido/NoSabemos";
 import { normalizarTelefono } from "../../compartido/telefono";
 import { resultadoIncierto } from "../../compartido/turnos";
 import { Boton } from "../../compartido/ui/Boton";
@@ -47,6 +48,8 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
   const [mensajeDeCodigo, setMensajeDeCodigo] = useState<string | null>(null);
   const [guardando, setGuardando] = useState<"guardar" | "confirmar" | null>(null);
   const [foco, setFoco] = useState(0);
+  /** No se sabe si un cambio se guardó: cómo ver cómo quedó (devuelve por qué no se pudo). */
+  const [duda, setDuda] = useState<{ ver: (senal: AbortSignal) => Promise<string | null> } | null>(null);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
   const caja = useRef<HTMLDivElement>(null);
@@ -65,8 +68,9 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
   // Terminado un pedido, el foco queda en el campo con el error, en el código si hay que escribirlo, o en el formulario.
   useEffect(() => {
     if (foco === 0) return;
+    const sinSaber = caja.current?.querySelector<HTMLElement>(".no-sabemos [tabindex]");
     const invalido = campos.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    (invalido ?? caja.current?.querySelector<HTMLElement>(`#${ID_CAMPO_CODIGO}`) ?? caja.current)?.focus();
+    (sinSaber ?? invalido ?? caja.current?.querySelector<HTMLElement>(`#${ID_CAMPO_CODIGO}`) ?? caja.current)?.focus();
   }, [foco]);
 
   const emailEscrito = valores.email.trim().toLowerCase();
@@ -126,6 +130,20 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
     return null;
   };
 
+  /** Relee los datos a pedido y `mostrar` dice cómo quedó; la sesión o el código vencidos cambian de pantalla. */
+  const verDatos = async (senal: AbortSignal, mostrar: (leidos: MisDatos) => void, alPerder: (e: unknown) => boolean): Promise<string | null> => {
+    try {
+      const leidos = await verMisDatos(slug, senal);
+      if (senal.aborted) return null;
+      setDuda(null);
+      mostrar(leidos);
+      setFoco((n) => n + 1);
+    } catch (e) {
+      if (!senal.aborted && !alPerder(e)) return motivoDeNoVer(e);
+    }
+    return null;
+  };
+
   /** Guarda nombre y WhatsApp. `false` si no quedó confirmado (y ya se dijo por qué). */
   const guardarDatos = async (cambio: CambioDeDatos, senal: AbortSignal): Promise<MisDatos | null> => {
     try {
@@ -136,15 +154,23 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
         if (!sesionPerdida(e)) setError(falloAlGuardar(e));
         return null;
       }
+      const quedo = (leidos: MisDatos) =>
+        (cambio.nombre === undefined || cambio.nombre === null || leidos.nombre === cambio.nombre) && (cambio.telefono === undefined || cambio.telefono === null || leidos.telefono === cambio.telefono);
+      const mostrar = (leidos: MisDatos) => {
+        onDatos(leidos);
+        if (quedo(leidos)) {
+          onBorrador(null);
+          setAviso("Guardado");
+        } else setError(`${SIN_SABER} Fijate cómo quedaron tus datos y probá de nuevo.`);
+      };
+      const sinSaber = () => setDuda({ ver: (s) => verDatos(s, mostrar, sesionPerdida) });
       try {
         const leidos = await verMisDatos(slug, senal);
         if (senal.aborted) return null;
-        const quedo = (cambio.nombre === undefined || cambio.nombre === null || leidos.nombre === cambio.nombre) && (cambio.telefono === undefined || cambio.telefono === null || leidos.telefono === cambio.telefono);
-        if (quedo) return leidos;
-        onDatos(leidos);
-        setError(`${SIN_SABER} Fijate cómo quedaron tus datos y probá de nuevo.`);
+        if (quedo(leidos)) return leidos;
+        sinSaber();
       } catch (otro) {
-        if (!senal.aborted && !sesionPerdida(otro)) setError(`${SIN_SABER} Revisá tu conexión y probá de nuevo.`);
+        if (!senal.aborted && !sesionPerdida(otro)) sinSaber();
       }
       return null;
     }
@@ -208,21 +234,30 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
       } catch (e) {
         if (senal.aborted) return;
         if (resultadoIncierto(e)) {
-          try {
-            const leidos = await verMisDatos(slug, senal);
-            if (senal.aborted) return;
-            if (leidos.email?.toLowerCase() === codigo.email) listo(leidos);
+          const { email } = codigo;
+          const mostrar = (leidos: MisDatos) => {
+            if (leidos.email?.toLowerCase() === email) listo(leidos);
             else {
               onDatos(leidos);
               setCodigo(null);
               setError(`${SIN_SABER_EMAIL} Por ahora sigue el anterior.`);
             }
-          } catch (otro) {
-            if (senal.aborted) return;
-            // Con el cambio hecho, la sesión anterior deja de valer: hay que ingresar para ver cómo quedó.
+          };
+          // Con el cambio hecho, la sesión anterior deja de valer: hay que ingresar para ver cómo quedó.
+          const alPerder = (otro: unknown) => {
             if (esSesionInvalida(otro)) onSinSesion(`${SIN_SABER_EMAIL} Ingresá de nuevo para ver cómo quedó.`);
             else if (pideCodigoReciente(otro)) onVerificar(`${SIN_SABER_EMAIL} Confirmá tu código para ver cómo quedó.`);
-            else setMensajeDeCodigo(`${SIN_SABER_EMAIL} Revisá tu conexión y fijate cómo quedó.`);
+            else return false;
+            return true;
+          };
+          const sinSaber = () => setDuda({ ver: (s) => verDatos(s, mostrar, alPerder) });
+          try {
+            const leidos = await verMisDatos(slug, senal);
+            if (senal.aborted) return;
+            if (leidos.email?.toLowerCase() === email) listo(leidos);
+            else sinSaber();
+          } catch (otro) {
+            if (!senal.aborted && !alPerder(otro)) sinSaber();
           }
           return;
         }
@@ -253,7 +288,9 @@ export function EditarDatos({ slug, datos, borrador, onBorrador, onDatos, onSinS
           {error}
         </p>
       )}
-      {codigo !== null ? (
+      {duda !== null ? (
+        <NoSabemos que="cambio" estilo="panel" onVer={duda.ver} />
+      ) : codigo !== null ? (
         <PasoCodigo
           email={codigo.email}
           vigenciaMin={codigo.vigenciaMin}
