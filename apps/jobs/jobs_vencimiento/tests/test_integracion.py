@@ -990,6 +990,33 @@ async def test_sin_datos_web_vencidos_la_poda_no_borra_nada_ni_falla(conectar_co
     assert await _contar_web(db_superuser, a) == dict.fromkeys(TABLAS_WEB, 1)
 
 
+async def test_una_corrida_poda_el_tope_general_de_pedidos_sin_que_entre_ningun_pedido(
+    conectar_como, db_superuser, caplog
+):
+    # la tabla no es de ningún negocio: las filas propias se reconocen por su hash
+    vencido, vigente = uuid.uuid4().hex * 2, uuid.uuid4().hex * 2
+    insertar = "insert into public.pedidos_codigo_web_global (email_hash, created_at) values ($1, now() - $2::interval)"
+    contar = "select count(*) from public.pedidos_codigo_web_global where email_hash = $1"
+    try:
+        for huella, edad in ((vencido, timedelta(minutes=61)), (vigente, timedelta(minutes=50))):
+            await db_superuser.execute(insertar, huella, edad)
+
+        with caplog.at_level(logging.INFO, logger="jobs_vencimiento"):
+            r = await _correr(conectar_como)
+
+        assert r.web_pedidos_globales_borrados >= 1
+        assert await db_superuser.fetchval(contar, vencido) == 0
+        assert await db_superuser.fetchval(contar, vigente) == 1
+        (resumen,) = [x for x in caplog.records if x.getMessage() == "vencimiento_terminado"]
+        assert resumen.web_pedidos_globales_borrados == r.web_pedidos_globales_borrados
+        assert vencido not in caplog.text
+        assert (await _correr(conectar_como)).web_pedidos_globales_borrados == 0
+    finally:
+        await db_superuser.execute(
+            "delete from public.pedidos_codigo_web_global where email_hash = any($1::text[])", [vencido, vigente]
+        )
+
+
 async def test_el_job_con_el_rol_real_no_puede_leer_ni_borrar_las_tablas_web_por_su_cuenta(conectar_como):
     conn = await conectar_como("scheduler_job")
     for tabla in TABLAS_WEB:

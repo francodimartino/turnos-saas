@@ -25,6 +25,7 @@ SQL_PODA_WEB = "select codigos, reservas_ip, fallos, claves, cambios_email from 
 SQL_PODA_ESPERA = "select pedidos, avisos from public.podar_lista_espera_vencida()"
 SQL_PODA_ENLACES = "select enlaces, confirmaciones from public.podar_enlaces_turno_vencidos()"
 SQL_PODA_ENVIOS = "select public.podar_envios_manuales_vencidos()"
+SQL_PODA_GLOBAL = "select public.podar_pedidos_codigo_web_global()"
 MOTIVO_PII = "5491155550001"  # un dato del cliente que jamás tiene que aparecer en un reporte ni en un log
 
 
@@ -66,6 +67,8 @@ class ConexionFalsa:
             return self.base.podadas
         if sql == SQL_PODA_ENVIOS:
             return self.base.envios
+        if sql == SQL_PODA_GLOBAL:
+            return self.base.pedidos_globales
         raise AssertionError(f"el job no puede ejecutar: {sql}")
 
     async def execute(self, sql, *args):
@@ -85,8 +88,10 @@ class BaseFalsa:
         espera=None,
         enlaces=None,
         envios=14,
+        pedidos_globales=15,
     ):
         self.envios = envios
+        self.pedidos_globales = pedidos_globales
         self.enlaces = {"enlaces": 12, "confirmaciones": 13} if enlaces is None else enlaces
         self.espera = {"pedidos": 10, "avisos": 11} if espera is None else espera
         self.web = (
@@ -140,9 +145,9 @@ async def test_el_job_solo_ejecuta_las_funciones_de_vencimiento_por_negocio_y_la
     t = uuid.uuid4()
     base = BaseFalsa(vencidos=[fila(t)], cambios=[fila(t)])
     await ejecutar(base, retencion_outbox_dias=45)
-    podas = [SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES, SQL_PODA_ENVIOS]
+    podas = [SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES, SQL_PODA_ENVIOS, SQL_PODA_GLOBAL]
     assert base.sqls == [SQL_NEGOCIOS, SQL_VENCER, SQL_CAMBIOS, *podas]
-    assert base.sentencias[-5][1] == (45,)
+    assert base.sentencias[-6][1] == (45,)
 
 
 async def test_el_job_no_reclama_ni_resuelve_ni_envia_el_outbox():
@@ -214,6 +219,7 @@ async def test_si_falla_el_listado_de_negocios_se_reporta_y_la_poda_sigue():
         (SQL_PODA_ESPERA, "no se pudo podar la lista de espera"),
         (SQL_PODA_ENLACES, "no se pudo podar los enlaces de turno"),
         (SQL_PODA_ENVIOS, "no se pudo podar los envíos manuales"),
+        (SQL_PODA_GLOBAL, "no se pudo podar el tope general de pedidos"),
     ],
 )
 async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla, esperado):
@@ -225,6 +231,7 @@ async def test_un_paso_que_falla_se_reporta_sin_datos_y_no_corta_los_demas(falla
     (descripcion, etiquetas) = reportes.items[0]
     assert descripcion == esperado and etiquetas["motivo"] == "RuntimeError" and len(reportes.items) == 1
     podas = {SQL_PODA_SESIONES, SQL_PODA_OUTBOX, SQL_PODA_WEB, SQL_PODA_ESPERA, SQL_PODA_ENLACES, SQL_PODA_ENVIOS}
+    podas.add(SQL_PODA_GLOBAL)
     assert podas <= set(base.sqls)  # la poda corrió igual
     assert MOTIVO_PII not in json.dumps(reportes.items)
 
@@ -268,6 +275,7 @@ async def test_el_resumen_de_la_corrida_se_loguea_con_todos_los_contadores_y_sin
         "enlaces_turno_borrados": 12,
         "confirmaciones_borradas": 13,
         "envios_manuales_borrados": 14,
+        "web_pedidos_globales_borrados": 15,
     }.items():
         assert campos[clave] == valor, clave
     assert str(a) not in json.dumps({k: str(v) for k, v in campos.items()})
@@ -357,6 +365,13 @@ async def test_la_poda_de_los_envios_manuales_cuenta_lo_borrado_y_sin_resultado_
     assert (r.envios_manuales_borrados, r.fallos) == (14, 0)
     r = await ejecutar(BaseFalsa(envios=None), reportar=Reportes())
     assert (r.envios_manuales_borrados, r.fallos) == (0, 0)
+
+
+async def test_la_poda_del_tope_general_cuenta_lo_borrado_y_sin_resultado_es_cero():
+    r = await ejecutar(BaseFalsa(), reportar=Reportes())
+    assert (r.web_pedidos_globales_borrados, r.fallos) == (15, 0)
+    r = await ejecutar(BaseFalsa(pedidos_globales=None), reportar=Reportes())
+    assert (r.web_pedidos_globales_borrados, r.fallos) == (0, 0)
 
 
 def _eventos_por_negocio(caplog):

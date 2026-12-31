@@ -768,21 +768,21 @@ def test_web_reservas_se_describe_con_los_privilegios_que_tiene_el_inventario():
     assert "`id`, `name` y `settings`" in fila
 
 
-def test_el_tope_global_de_pedidos_de_codigo_es_un_seudonimo_sin_plazo_garantizado():
+def test_el_tope_global_de_pedidos_de_codigo_es_un_seudonimo_que_poda_el_job_con_su_plazo():
     migracion = (RAIZ / "supabase/migrations/20260103004570_pedidos_codigo_web_global.sql").read_text(encoding="utf-8")
     assert (
         "email_hash text not null" in migracion and "tenant_id" not in migracion.split("create table")[1].split(");")[0]
     )
-    # la única poda está dentro de la función; el job de vencimiento no la incluye
-    assert "delete from public.pedidos_codigo_web_global" in migracion
-    poda = (RAIZ / "supabase/migrations/20260103004630_poda_global_web.sql").read_text(encoding="utf-8")
-    assert "pedidos_codigo_web_global" not in poda
+    proceso = (RAIZ / "apps/jobs/jobs_vencimiento/proceso.py").read_text(encoding="utf-8")
+    assert "select public.podar_pedidos_codigo_web_global()" in proceso
     mapa = _leer("mapa-datos.md")
     fila = next(x for x in mapa.splitlines() if x.startswith("| Hash de email e IP en topes anti-abuso"))
-    for dato in ("`email_hash`", "seudónimo", "no la poda ese job", "sin pedidos nuevos quedan sin plazo"):
+    for dato in ("`email_hash`", "seudónimo", "`pedidos_codigo_web_global`", "60 minutos", "15 minutos"):
         assert dato in fila, dato
     cobertura = next(x for x in mapa.splitlines() if x.startswith("| `pedidos_codigo_web_global`"))
-    assert "seudónimo" in cobertura and "sin plazo" in cobertura and "solo conteos" not in mapa
+    for dato in ("seudónimo", "job de vencimiento", "60 minutos", "15 minutos"):
+        assert dato in cobertura, dato
+    assert "sin plazo" not in fila + cobertura and "solo conteos" not in mapa
 
 
 def test_deploy_no_repite_la_verificacion_de_la_regla_de_borde_y_architecture_no_promete_proteger_main():

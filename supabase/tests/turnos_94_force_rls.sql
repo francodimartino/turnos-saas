@@ -51,6 +51,7 @@ insert into excepciones values
   ('podar_lista_espera_vencida', 'purga', 'Poda por antigüedad los pedidos de lista de espera y los avisos de hueco de todos los negocios.'),
   ('podar_enlaces_turno_vencidos', 'purga', 'Poda por antigüedad los enlaces de turno y las confirmaciones de asistencia de todos los negocios.'),
   ('podar_envios_manuales_vencidos', 'purga', 'Poda por antigüedad el registro de envíos manuales de todos los negocios.'),
+  ('podar_pedidos_codigo_web_global', 'resolucion', 'Poda por antigüedad el tope general de pedidos de código: tabla sin negocio.'),
   ('list_calendar_scrubs_pending', 'purga', 'Lista las limpiezas de Calendar pendientes de todos los negocios.'),
   ('record_calendar_scrub_result', 'purga', 'Registra el resultado de una limpieza de Calendar de un negocio sin contexto.'),
   ('calendar_scrub_targets', 'purga', 'Eventos de Calendar a limpiar de un negocio en purga, sin contexto.'),
