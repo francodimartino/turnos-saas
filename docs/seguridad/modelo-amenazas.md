@@ -134,9 +134,24 @@ Se protege: la casilla `seguridad@agendemos.ar`, el cupo de email y los datos de
 | D | Spam o inundación de denuncias para saturar la casilla o gastar el cupo de Resend | Turnstile, topes por IP y por IP y negocio, `Origin` propio obligatorio; un negocio inexistente responde igual que uno existente |
 | E | Usar la ruta para enumerar negocios | La respuesta es idéntica exista o no el negocio, y el tope se cuenta antes de buscarlo |
 
+## 9. Mensajes de WhatsApp a mano, lista de espera y enlaces que manda el panel
+
+Se protege: los teléfonos y nombres de los clientes, sus turnos, los horarios que se ofrecen y las notas internas.
+
+| STRIDE | Amenaza | Control |
+|---|---|---|
+| I | **Un enlace de turno reenviado** (la persona lo pasa, o el negocio lo manda al número equivocado) | Muestra solo ese turno, sin nombre, teléfono ni email, y vence como tarde al empezar. **Riesgo residual aceptado:** quien lo tiene puede confirmar, cancelar o mover ese turno dentro del plazo. Cada mensaje preparado emite un enlace nuevo sin revocar los anteriores y ninguna ruta revoca uno a mano: para cortarlo hay que cancelar el turno |
+| I | **Un aviso de hueco reenviado** | El enlace solo muestra negocio, servicio, profesional y horario; tomarlo exige el código por email de la persona que se anotó (403 `hueco_de_otro_email`). Deja de servir al empezar el horario o al cerrarse el pedido; los avisos anteriores no se revocan |
+| I | El enlace privado sale hacia WhatsApp dentro de la dirección `wa.me` y queda en el historial de quien la abre | Se acepta: es el precio de mandar a mano. La base guarda solo el hash y el enlace vence con el turno o el horario |
+| I | Un negocio prepara un mensaje o registra un envío con fichas, turnos o avisos de otro | El teléfono y el texto salen de la base filtrados por el negocio de la sesión; FK compuestas y disparadores exigen que el turno o el aviso sean de esa ficha; lo ajeno responde 404 |
+| I | Sacar la agenda de teléfonos con borradores en serie | Permiso `approve_bookings`, 300 borradores por negocio y hora (en memoria del proceso) y cada ficha entregada cuenta para la alerta de lectura masiva |
+| I | Las notas internas llegan al cliente | La web de reservas, el bot, el enviador y los jobs no tienen permiso de lectura sobre la columna; los textos de los mensajes no las reciben |
+| R | Alguien del negocio niega haber confirmado un envío | `confirmado_por` y la fecha los pone la base y el panel no puede corregir ni borrar el registro. No prueba que el mensaje se haya mandado |
+
 ## Riesgos aceptados
 
 - **Sin branch protection en `main`.** El repositorio es privado en una cuenta GitHub Free, donde la protección de ramas no está disponible; la regla de entrar por PR con el CI en verde se cumple por proceso. Se reconsidera al contratar GitHub Pro.
+- **Un enlace privado reenviado sirve a quien lo tenga** hasta que el turno empiece o se cancele. Ver la sección 9.
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
   revocable por separado (ver [`claves.md`](claves.md)).
