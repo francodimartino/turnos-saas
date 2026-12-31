@@ -64,11 +64,73 @@ Se aplica cuando un servicio no responde, `/health` falla, un Cron Job no corre 
 | 4 | **Base:** revisar el panel de Supabase. Si la base está dañada, restaurar (paso 7). Si es un proveedor caído, esperar su restauración y avisar si pasa de una hora | Franco |
 | 5 | **Cron Job que no corrió:** lanzarlo a mano desde Render. El de purga retoma lo pendiente; el de vencimiento no pierde nada por atrasarse | Franco |
 | 6 | **Enviador caído:** los avisos quedan `pending` y se retoman solos al volver; confirmar después que la cola se vacía | Franco |
-| 7 | **Restaurar un backup** (último recurso). **Hoy no hay ninguno que restaurar:** el workflow del backup externo está deshabilitado y el de Supabase es previsto. Mientras tanto, ante una base dañada o borrada: cortar lo que escribe (apagar los servicios afectados en Render), no ejecutar nada más sobre la base, reconstruir lo posible a mano con SQL a partir de `audit_log`, los logs y las migraciones, y consultar al soporte de Supabase sin garantía de recuperación en el plan Free. Completar el alta del backup antes de abrir a clientes (`docs/deploy.md`). Cuando exista un backup, seguir [`docs/deploy.md`](../deploy.md) ("Restaurar desde el backup externo") y, **antes de restaurar, exportar la lista de borrados** que describe [`docs/restaurar-backup.md`](../restaurar-backup.md); **después, reaplicarla**. Sin ese paso se devuelve a personas que ya pidieron su borrado | Franco |
+| 7 | **Restaurar un backup** (último recurso). **Hoy no hay ninguno que restaurar:** el workflow del backup externo está deshabilitado y el de Supabase es previsto. Mientras tanto, ante una base dañada o borrada: cortar lo que escribe (apagar los servicios afectados en Render) y seguir ["Sin ningún respaldo utilizable"](#sin-ningún-respaldo-utilizable). Completar el alta del backup antes de abrir a clientes (`docs/deploy.md`). Cuando exista un backup, seguir [`docs/deploy.md`](../deploy.md) ("Restaurar desde el backup externo") y, **antes de restaurar, exportar la lista de borrados** que describe [`docs/restaurar-backup.md`](../restaurar-backup.md); **después, reaplicarla**. Sin ese paso se devuelve a personas que ya pidieron su borrado | Franco |
 | 8 | **Si la caída fue un ataque** (denegación de servicio, abuso): bajar el umbral de la regla combinada de rate limiting de Cloudflare (prevista en el deploy: reservas-api, `/auth/*` de los paneles y webhook del bot; la API autenticada del panel no está cubierta, así que ahí hay que apagar la ruta afectada) y revisar si hubo acceso indebido (sección 3) | Franco |
 | 9 | **Cerrar:** comprobar `/health` y una reserva de punta a punta; registrar la duración, la causa y el cambio que evita que se repita | Franco |
 
 Una caída de más de una hora de la base o de la web de reservas se avisa a los negocios afectados por email.
+
+### Sin ningún respaldo utilizable
+
+Se aplica si la base se perdió o se dañó y no hay copia que sirva: todavía no se hizo el alta de los respaldos (es el
+estado actual: el backup externo está deshabilitado y el de Supabase es previsto, ver [`docs/deploy.md`](../deploy.md)),
+las copias vencieron o no abren, o se perdió la
+clave privada con la que se cifran. **Lo que estaba solo en la base no se recupera.** No hay ninguna herramienta que
+reconstruya los datos: se vuelve a armar el servicio vacío y se recarga a mano lo que se pueda saber por otros lados.
+
+**Desde dónde se puede reconstruir**
+
+| Fuente | Qué tiene | Límite |
+|---|---|---|
+| La base dañada, si todavía responde | Lo que se pueda leer con el editor SQL de Supabase, incluido `audit_log` | Puede no haber nada. No se copia a una máquina local |
+| El repositorio: `supabase/migrations`, `scripts/setup_proyecto.py`, `render.yaml`, `vercel.json` y `docs/deploy.md` | La estructura de la base (tablas, RLS, roles, permisos) y la configuración de los servicios | Ningún dato de ningún negocio |
+| Google Calendar de cada profesional que lo tenía conectado | Turnos confirmados: fecha, hora, servicio y nombre del cliente | Sin teléfono ni email. No están los pendientes ni los de profesionales sin Calendar |
+| Emails de aviso que recibió cada negocio | Servicio, profesional, fecha y hora de reservas y cambios | Sin datos del cliente; solo lo que la persona haya conservado |
+| Panel de Resend | Direcciones de destino y contenido de los emails enviados | Retención sin verificar; no incluye lo que salió por Telegram |
+| Logs de Render | Ids y tipo de evento | Sin nombres ni contactos, y caducan solos |
+| Cada negocio | Sus profesionales, servicios, precios, horarios y su propia agenda | De memoria o de sus registros |
+
+**En qué orden**
+
+1. **Cortar lo que escribe:** suspender en Render el bot, los backends, el enviador y los dos Cron Jobs.
+2. **Confirmar que de verdad no hay copia:** la sección de backups del proyecto en Supabase, el bucket del respaldo
+   externo (cuando exista) y la clave privada. Consultar al soporte de Supabase; en el plan Free no hay garantía de
+   recuperación. No borrar ni recrear el proyecto dañado hasta tener su respuesta.
+3. **Guardar lo que caduca:** copiar los logs de Render y la lista de envíos de Resend. No borrar eventos de Calendar
+   todavía: pueden ser el único rastro de un turno.
+4. **Avisar** (ver abajo), sin esperar a haber reconstruido.
+5. **Armar la base vacía:** los pasos de [`docs/deploy.md`](../deploy.md) ("Migrar el proyecto Supabase de São Paulo a
+   `us-east-1`", sin su último paso: el proyecto dañado no se borra), que crean un proyecto sin datos: migraciones, `scripts/setup_proyecto.py` (contraseñas, primer
+   administrador y clave HMAC nuevas), Auth, bucket de logos, variables de Render y CSP de los frontends.
+6. **Volver a crear los negocios** desde el panel de administración, con la misma dirección (slug) para que los enlaces
+   publicados sigan sirviendo, e invitar a sus dueños. Cada negocio recarga profesionales, servicios, horarios, staff,
+   permisos, logo y avisos, y cada profesional vuelve a conectar su Calendar. El token del bot de Telegram de cada
+   negocio lo vuelve a cargar Franco desde el panel de administración.
+7. **Recargar los turnos futuros** desde el panel, a partir de Calendar y de lo que aporte cada negocio. El alta manual no
+   avisa al cliente. El evento viejo de Calendar no se actualiza ni se borra solo: una vez cargado el turno, se borra a
+   mano para que no quede duplicado.
+8. **Probar y abrir:** `/health` de cada servicio y una reserva de prueba de punta a punta.
+
+**Qué se pierde**
+
+- Las fichas de clientes (teléfonos, emails, historial), la lista de espera, los packs y los turnos que no figuren en
+  ninguna fuente.
+- La configuración de cada negocio, las cuentas y sus segundos factores (si se perdió el proyecto de Supabase), y los
+  tokens de bots y de Google guardados en Vault.
+- Las sesiones de los clientes y los enlaces privados de sus turnos.
+- `audit_log`, y con él **la lista de quiénes pidieron borrar sus datos**. No se recarga a nadie que figure como
+  «cliente anonimizado»; como un evento viejo puede conservar un nombre si su limpieza había fallado, cada negocio
+  revisa los pedidos de borrado que recuerde antes de recargar.
+
+**A quién se avisa**
+
+- **A todos los negocios afectados**, de inmediato: qué pasó, que tienen que seguir su agenda por fuera y revisar los
+  turnos próximos. El sistema no manda este aviso solo ni guarda una lista de contactos fuera de la base: se arma con los
+  correos propios y el panel de Resend.
+- **A los clientes con turnos próximos** les avisa cada negocio, con sus propios contactos.
+- **A Supabase**, por el soporte.
+- **A la AAIP y a las personas afectadas**, si corresponde por la pérdida de datos personales: **a revisar por un
+  abogado** ([`plantillas-aviso.md`](plantillas-aviso.md)).
 
 ## 3. Fuga de datos
 
