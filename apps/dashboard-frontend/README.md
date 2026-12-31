@@ -120,6 +120,11 @@ guardado. Servicios, profesionales, clientes, packs de la ficha e invitaciones c
 que hay en el servidor. En "Mi cuenta", el email relee la sesión y la contraseña, que no tiene nada que releer, vuelve con los campos
 vacíos. Aceptar la invitación a un negocio mira si ya aparece en la lista de negocios y, si está, entra.
 
+Las pantallas sin sesión siguen la misma regla en lo que guarda algo: crear la cuenta desde la invitación, fijar la
+contraseña nueva y activar la verificación en dos pasos. "Ver cómo quedó" lleva a comprobarlo (al ingreso, o adentro si
+ya hay sesión). No la usan, porque no guardan datos y repetirlos no cambia nada de lo cargado: ingresar, verificar el
+código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Calendar y preparar un mensaje.
+
 ## Clientes, equipo y Google Calendar
 
 - `/clientes` (`view_bookings`): lista y ficha. Desde 900 px la ficha va al costado de la lista; más angosto es una

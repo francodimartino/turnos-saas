@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -632,6 +632,11 @@ describe("Respuesta ilegible: cada pantalla avisa con su texto", () => {
     return userEvent.setup();
   }
   const aviso = async (texto: string) => expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+  /** Lo que guarda algo no afirma que falló. */
+  const sinSaber = async () => {
+    expect(await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  };
 
   async function contrasenas(usuario: ReturnType<typeof userEvent.setup>, boton: string) {
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
@@ -648,7 +653,7 @@ describe("Respuesta ilegible: cada pantalla avisa con su texto", () => {
 
   it.each([
     ["verificar_mfa", "/auth/mfa/verificar", "Verificar", "No se pudo verificar el código"],
-    ["enrolar_mfa", "/auth/mfa/verificar", "Activar", "No se pudo verificar el código"],
+    ["enrolar_mfa", "/auth/mfa/verificar", "Activar", null],
     ["enrolar_mfa", "/auth/mfa/enrolar", null, "No se pudo iniciar la configuración de MFA"],
   ])("segundo factor (%s, %s)", async (paso, ruta, boton, texto) => {
     const usuario = ilegible(ruta, {
@@ -662,7 +667,8 @@ describe("Respuesta ilegible: cada pantalla avisa con su texto", () => {
       await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
       await usuario.click(screen.getByRole("button", { name: boton }));
     }
-    await aviso(texto);
+    if (texto === null) await sinSaber();
+    else await aviso(texto);
   });
 
   it("recuperar", async () => {
@@ -678,14 +684,14 @@ describe("Respuesta ilegible: cada pantalla avisa con su texto", () => {
     window.history.replaceState(null, "", "/recuperar/nueva#token_hash=abc");
     montar("/recuperar/nueva");
     await contrasenas(usuario, "Guardar contraseña");
-    await aviso("No pudimos cambiar la contraseña. Probá de nuevo en un rato.");
+    await sinSaber();
   });
 
   it("invitación sin cuenta", async () => {
     const usuario = ilegible("/auth/invitacion/aceptar");
     montar("/invitacion?token_hash=abc");
     await contrasenas(usuario, "Crear mi cuenta");
-    await aviso("No se pudo aceptar la invitación");
+    await sinSaber();
   });
 
   it("invitación a una cuenta que ya existe", async () => {
@@ -727,5 +733,63 @@ describe("estilos de la entrada", () => {
 
   it("los bloques de carga recién aparecen a los 300 ms", () => {
     expect(leer("compartido/entrada.css")).toMatch(/animation: entrada-aparecer 0s linear 300ms both/);
+  });
+});
+
+describe("sin saber si el envío sin sesión se guardó", () => {
+  const RED = () => Promise.reject(new TypeError("red"));
+  const CAIDO = () => ({ status: 500 });
+  const pantallas = [
+    { nombre: "crear la cuenta", ruta: "/invitacion?token_hash=abc", envio: "POST /auth/invitacion/aceptar", boton: "Crear mi cuenta" },
+    { nombre: "contraseña nueva", ruta: "/recuperar/nueva", envio: "POST /auth/recuperar/confirmar", boton: "Guardar contraseña" },
+  ];
+  const casos = pantallas.flatMap((p) => [
+    { ...p, falla: "corte de red", respuesta: RED },
+    { ...p, falla: "un 500", respuesta: CAIDO },
+  ]);
+
+  it.each(casos)("$nombre con $falla: solo deja ver cómo quedó, sin reenviar, y lleva al ingreso", async (caso) => {
+    const usuario = userEvent.setup();
+    const backend = instalarBackend({ "GET /auth/sesion": [SIN_SESION], [caso.envio]: caso.respuesta });
+    if (caso.ruta === "/recuperar/nueva") window.history.replaceState(null, "", "/recuperar/nueva#token_hash=abc");
+    montar(caso.ruta);
+    await usuario.type(await screen.findByLabelText("Contraseña nueva"), FRASE);
+    await usuario.type(screen.getByLabelText("Repetí la contraseña"), FRASE);
+    await usuario.click(screen.getByRole("button", { name: caso.boton }));
+
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    const botones = within(aviso).getAllByRole("button");
+    expect(botones.map((b) => b.textContent)).toEqual(["Ver cómo quedó"]);
+    expect(botones[0]).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: caso.boton, hidden: true })).toBeDisabled();
+
+    await usuario.click(botones[0]!);
+    expect(await screen.findByRole("button", { name: "Ingresar" })).toBeInTheDocument();
+    expect(backend.cuantas(caso.envio)).toBe(1);
+  });
+
+  it.each([
+    ["corte de red", RED],
+    ["un 500", CAIDO],
+  ])("activar el segundo factor con %s: no dice que falló", async (_, respuesta) => {
+    const usuario = userEvent.setup();
+    const backend = instalarBackend({
+      "GET /auth/sesion": [SIN_SESION],
+      "POST /auth/login": [{ cuerpo: { siguiente_paso: "enrolar_mfa", expira_en: 3600 } }],
+      "POST /auth/mfa/enrolar": [{ cuerpo: { factor_id: "f-1", qr_code: "data:,", secret: "ABC" } }],
+      "POST /auth/mfa/verificar": respuesta,
+    });
+    montar("/login");
+    await ingresar(usuario);
+    await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+    await usuario.click(screen.getByRole("button", { name: "Activar" }));
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    const boton = within(aviso).getByRole("button", { name: "Ver cómo quedó" });
+    expect(boton).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await usuario.click(boton);
+    expect(await screen.findByRole("button", { name: "Ingresar" })).toBeInTheDocument();
+    expect(backend.cuantas("POST /auth/mfa/verificar")).toBe(1);
   });
 });
