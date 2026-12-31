@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { listarCambiosPendientes, listarTurnos, type Turno } from "../../api/turnos";
-import { localAIso } from "../../compartido/formato";
-import { useCarga } from "../../compartido/useCarga";
+import { localAIso } from "../formato";
+import { useCarga } from "../useCarga";
 import { hoy, sumarDias } from "./fechas";
 
 export interface Pedidos {

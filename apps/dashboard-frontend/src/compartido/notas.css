@@ -1,0 +1,50 @@
+/* Notas internas: en la ficha del cliente y en el talón de un turno. */
+
+.notas {
+  display: grid;
+  gap: var(--ui-e2);
+  margin-top: var(--ui-e3);
+  color: var(--tinta);
+}
+
+.notas h3,
+.notas p {
+  margin: 0;
+}
+
+.notas h3,
+.notas label {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.notas textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6rem;
+  padding: var(--ui-e3);
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.notas-ayuda {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.notas-estado:empty {
+  display: none;
+}
+
+.notas-texto {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.notas-fallo {
+  display: grid;
+  gap: var(--ui-e2);
+  justify-items: start;
+}

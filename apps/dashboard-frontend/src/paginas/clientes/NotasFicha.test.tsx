@@ -1,0 +1,73 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { sesionDe } from "../../test/falsoBackend";
+import { conAncho } from "../../test/medios";
+import { montarConSesion } from "../../test/montar";
+import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
+import { PaginaClientes } from "./PaginaClientes";
+
+/* Notas internas en la ficha. Datos inventados. */
+
+afterEach(() => vi.unstubAllGlobals());
+
+const FILA = {
+  id: "c-1",
+  name: "Lucía Inventada",
+  phone: "+5491155500101",
+  email: null,
+  sin_cliente_identificable: false,
+  deleted_at: null,
+  created_at: "2026-10-01T12:00:00+00:00",
+  canales: [],
+  ...VISITAS_DE_FILA,
+};
+const ficha = (notas: string | null) => ({ cuerpo: { ...FILA, ...VISITAS_DE_FICHA, extra_data: {}, notas } });
+
+async function abrir(rutas: Parameters<typeof instalarClientes>[0]) {
+  conAncho(1366);
+  const b = instalarClientes({ "GET /clientes": [{ cuerpo: { clientes: [FILA], limite: 50, offset: 0 } }], ...rutas });
+  const usuario = userEvent.setup();
+  montarConSesion(<PaginaClientes />);
+  await usuario.click(await screen.findByRole("button", { name: /Lucía Inventada/ }));
+  const detalle = await screen.findByRole("region", { name: "Detalle del cliente" });
+  return { b, usuario, detalle };
+}
+
+describe("notas internas en la ficha", () => {
+  it("quien no edita clientes las lee, sin campo", async () => {
+    const { detalle } = await abrir({
+      "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings"] })],
+      "GET /clientes/c-1": [ficha(null)],
+    });
+    const notas = await within(detalle).findByRole("region", { name: "Notas internas" });
+    expect(notas).toHaveTextContent("Sin notas.");
+    expect(notas).toHaveTextContent("Solo las ve tu negocio.");
+    expect(within(notas).queryByRole("textbox")).toBeNull();
+  });
+
+  it("se guardan al salir del campo", async () => {
+    const { b, usuario, detalle } = await abrir({
+      "GET /clientes/c-1": [ficha("Prefiere la tarde")],
+      "PATCH /clientes/c-1": [{ cuerpo: {} }],
+    });
+    const campo = await within(detalle).findByRole("textbox", { name: "Notas internas" });
+    await usuario.clear(campo);
+    await usuario.tab();
+    expect(await within(detalle).findByText("Guardado")).toBeInTheDocument();
+    expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: null });
+  });
+
+  it("si falla con la ficha ya cerrada, lo avisa la página con el nombre", async () => {
+    let soltar: () => void = () => undefined;
+    const retenida = new Promise<{ status: number }>((ok) => (soltar = () => ok({ status: 500 })));
+    const { usuario, detalle } = await abrir({
+      "GET /clientes/c-1": [ficha("Prefiere la tarde")],
+      "PATCH /clientes/c-1": () => retenida,
+    });
+    await usuario.type(await within(detalle).findByRole("textbox", { name: "Notas internas" }), "!");
+    await usuario.click(within(detalle).getByRole("button", { name: "‹ Clientes" }));
+    soltar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Inventada: No pudimos confirmar si se guardaron.");
+  });
+});

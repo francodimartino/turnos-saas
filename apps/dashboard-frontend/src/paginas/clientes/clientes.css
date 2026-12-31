@@ -395,3 +395,13 @@
   color: var(--ui-tinta-2);
   font-size: 0.875rem;
 }
+
+.clientes-fallo-notas {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-error-fondo);
+  color: var(--ui-error);
+  font-weight: 700;
+}

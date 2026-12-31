@@ -78,8 +78,11 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
     document.addEventListener("keydown", alTeclear);
     return () => {
       document.removeEventListener("keydown", alTeclear);
+      // Si se va una hoja que tiene otra encima, el foco sigue en la de arriba.
+      const tapada = pila[pila.length - 1] !== yo;
       pila.splice(pila.indexOf(yo), 1);
       document.body.style.overflow = desplazamiento;
+      if (tapada) return;
       if (origen instanceof HTMLElement && origen.isConnected && origen !== document.body) origen.focus();
       else document.querySelector<HTMLElement>("[data-foco-de-respaldo]")?.focus();
     };
