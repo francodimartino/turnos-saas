@@ -1,10 +1,10 @@
-import { CABECERA_PEDIDO_AUTOMATICO, solicitar } from "./cliente";
+import { solicitar } from "./cliente";
 import { crearConClave } from "./idempotencia";
 import type { Borrador, BorradoresDeHueco, EnvioConfirmado, Hueco, PedidoDeEnvio, ResumenDeHoy } from "./tiposDeHoy";
 
 /** `automatico`: lo pide la pantalla sola, no la persona. */
 export const leerHoy = (automatico = false) =>
-  solicitar<ResumenDeHoy>("/hoy", automatico ? { cabeceras: { [CABECERA_PEDIDO_AUTOMATICO]: "1" } } : {});
+  solicitar<ResumenDeHoy>("/hoy", automatico ? { cabeceras: { "X-Pedido-Automatico": "1" } } : {});
 
 /* Pedir un borrador no marca nada como enviado. Cada pedido emite un enlace nuevo: solo se pide al abrir la hoja. */
 

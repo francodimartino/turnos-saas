@@ -104,10 +104,10 @@ function avisarSiSeRechazoElNegocio(ruta: string, negocio: string | null, error:
 }
 
 /**
- * Marca de lo que la pantalla pide sola, sin que nadie toque nada: el servidor no lo cuenta como uso de la sesión, así
+ * `X-Pedido-Automatico` marca lo que la pantalla pide sola, sin que nadie toque nada: el servidor no lo cuenta como uso de la sesión, así
  * una pestaña a la vista y desatendida vence igual por falta de uso.
  */
-export const CABECERA_PEDIDO_AUTOMATICO = "X-Pedido-Automatico";
+const esAutomatico = (marcas?: Readonly<Record<string, string>>) => marcas?.["X-Pedido-Automatico"] !== undefined;
 
 let refreshEnCurso: Promise<boolean> | null = null;
 /** Tras un refresh fallido no se vuelve a intentar hasta que alguna petición salga bien (evita ráfagas contra el rate limit). */
@@ -149,7 +149,7 @@ function renovarSesion(automatico: boolean): Promise<boolean> {
         headers: {
           ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
           // La renovación que dispara un pedido automático tampoco cuenta como uso.
-          ...(automatico ? { [CABECERA_PEDIDO_AUTOMATICO]: "1" } : {}),
+          ...(automatico ? { "X-Pedido-Automatico": "1" } : {}),
         },
       });
     } catch {
@@ -216,8 +216,7 @@ async function ejecutar(
   let respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida) {
-    const automatico = cabeceras?.[CABECERA_PEDIDO_AUTOMATICO] !== undefined;
-    if (await renovarSesion(automatico)) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
+    if (await renovarSesion(esAutomatico(cabeceras))) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   }
   if (respuesta.ok) sesionPerdida = false;
   else {

@@ -49,7 +49,7 @@ from turnos_seguridad_http import (
     MiddlewareOrigenVerificado,
     transporte_seguro_para,
 )
-from turnos_sesion import CABECERA_PEDIDO_AUTOMATICO, MiddlewareSesionCookie, cerrar_al_vencer
+from turnos_sesion import MiddlewareSesionCookie, cerrar_al_vencer
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.rutas_auth import router as router_auth_compartido
 from turnos_supabase_proxy import AuthNoDisponible, ClienteSupabaseAuth, ErrorSupabaseAuth
@@ -412,7 +412,7 @@ def crear_app(
         allow_origins=[config.dashboard_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Idempotency-Key", "X-Negocio-Id", CABECERA_PEDIDO_AUTOMATICO],
+        allow_headers=["Content-Type", "Idempotency-Key", "X-Negocio-Id", "X-Pedido-Automatico"],
         # El panel está en otro origen: sin esto no puede leer cuánto esperar ante un 429.
         expose_headers=["Retry-After"],
     )
