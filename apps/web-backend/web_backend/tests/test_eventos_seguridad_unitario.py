@@ -253,12 +253,23 @@ async def test_una_sesion_revocada_o_de_otro_negocio_es_un_acceso_denegado_por_p
     assert eventos.tipos()[antes:] == ["acceso_denegado", "acceso_denegado"]
 
 
-async def test_sin_verificacion_reciente_es_un_403_con_la_ficha_como_actor(eventos):
+async def test_volver_a_pedir_los_datos_propios_sin_verificacion_reciente_no_es_un_acceso_denegado(eventos):
+    """La web los vuelve a pedir pasados los 10 minutos para saber si hace falta un código: no es un ataque."""
     app, pool = app_de_prueba()
     token = await _sesion_abierta(app)
     pool.conn.acceso.avanzar(11 * 60)
     antes = len(eventos.todos())
     r = await http(app).get(RUTA, headers=_cookie(token))
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (403, "requiere_codigo_reciente")
+    assert eventos.todos()[antes:] == []
+
+
+async def test_borrar_los_datos_sin_verificacion_reciente_es_un_403_con_la_ficha_como_actor(eventos):
+    app, pool = app_de_prueba()
+    token = await _sesion_abierta(app)
+    pool.conn.acceso.avanzar(11 * 60)
+    antes = len(eventos.todos())
+    r = await http(app).delete(RUTA, headers=_cookie(token, Origin=ORIGEN))
     assert r.status_code == 403
     [evento] = eventos.todos()[antes:]
     assert (evento["evento"], evento["recurso"], evento["motivo"]) == (

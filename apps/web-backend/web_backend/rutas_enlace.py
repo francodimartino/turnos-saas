@@ -8,9 +8,9 @@
 
 Todas son `POST`, también las que solo leen, para que el token viaje en el cuerpo y no quede en ningún log, y exigen el
 `Origin` propio (`MiddlewareOrigen`). Un enlace que no sirve es siempre el mismo 404 `enlace_no_disponible`, con tope
-por IP sobre esos intentos (429 `demasiados_intentos`). Además hay un máximo de pedidos en curso por IP, antes de tomar
-una conexión, con el mismo 429 (`dependencias.lugar_por_ip`). Pasado el plazo del negocio es 409 `fuera_de_plazo` con
-`horas_plazo` y `contacto`.
+por IP sobre esos intentos (429 `demasiados_intentos`). Vale además el máximo por IP de toda la web, que se aplica al
+tomar cada conexión (`dependencias.abrir_negocio` y `abrir_sin_contexto`), con el mismo código. Pasado el plazo del
+negocio es 409 `fuera_de_plazo` con `horas_plazo` y `contacto`.
 
 Este módulo solo traduce HTTP: las reglas están en `enlace_turno`.
 """
@@ -24,7 +24,6 @@ from turnos_proteccion_login import ip_real
 
 from web_backend import cambios_turno, enlace_turno, huecos, reservas
 from web_backend.dependencias import (
-    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     fijar_tenant_para_logs,
@@ -97,9 +96,7 @@ async def _con_enlace(
     return resuelto.nombre, resultado
 
 
-@router.post(
-    "/negocios/{slug}/enlace-turno", dependencies=CON_LUGAR_POR_IP, response_model=EnlaceTurnoOut, responses=_errores()
-)
+@router.post("/negocios/{slug}/enlace-turno", response_model=EnlaceTurnoOut, responses=_errores())
 async def ver_enlace(
     slug: Slug, datos: EnlaceTurnoIn, request: Request, pool: Pool, config: Configuracion, reloj: Reloj
 ):
@@ -111,7 +108,6 @@ async def ver_enlace(
 
 @router.post(
     "/negocios/{slug}/enlace-turno/confirmar",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=EnlaceTurnoOut,
     responses=_errores(conflicto=True),
 )
@@ -126,7 +122,6 @@ async def confirmar_asistencia(
 
 @router.post(
     "/negocios/{slug}/enlace-turno/cancelar",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=CancelacionOut,
     responses=_errores(con_plazo=True),
 )
@@ -141,7 +136,6 @@ async def cancelar_por_enlace(
 
 @router.post(
     "/negocios/{slug}/enlace-turno/horarios",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=HuecosMoverOut,
     responses=_errores(con_plazo=True),
 )
@@ -160,7 +154,6 @@ async def horarios_por_enlace(
 
 @router.post(
     "/negocios/{slug}/enlace-turno/mover",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=MovimientoOut,
     responses=_errores(con_plazo=True, horario_ocupado=True),
 )

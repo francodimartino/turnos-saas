@@ -108,6 +108,16 @@ SQL_ANONIMIZAR = "select public.anonymize_end_customer($1)"
 # las dos filas, mueve turnos, packs, canales y avisos, anonimiza la absorbida y deja la constancia en `audit_log`.
 SQL_UNIR = "select public.unir_end_customers($1, $2)"
 
+# Las notas de las dos fichas ($2), bloqueadas en el mismo orden que la unión (por id): no cambian hasta que termina.
+SQL_NOTAS_PARA_UNIR = """
+select id, notas from public.end_customers
+where tenant_id = $1 and id = any($2::uuid[]) and deleted_at is null
+order by id
+for update
+"""
+# El máximo de la columna `notas` (check `end_customers_notas_largo`).
+MAX_LARGO_NOTAS = 1000
+
 # SQLSTATE propios de `unir_end_customers`.
 UNION_FICHA_INEXISTENTE = "UF001"
 UNION_FICHA_ANONIMIZADA = "UF002"

@@ -133,8 +133,8 @@ async def editar(
     `audit_log` nombra los campos que cambiaron, nunca sus valores; sin diferencias no escribe nada. `False` si la
     sesión o la ficha dejaron de existir mientras tanto.
 
-    `tope` admite `MAX_CAMBIOS_DE_DATOS_HORA` cambios por ficha y por hora; el siguiente levanta `DemasiadosCambios` sin
-    escribir nada. Solo gasta lo que cambia algo. Vive en el proceso: se reinicia con él.
+    `tope` admite `MAX_CAMBIOS_DE_DATOS_HORA` pedidos de cambio por ficha y por hora, cambien algo o no: el siguiente
+    levanta `DemasiadosCambios` sin escribir nada. Vive en el proceso: se reinicia con él.
     """
     if await conn.fetchrow(sql.SQL_BLOQUEAR_SESION, sesion_id, tenant_id) is None:
         return False
@@ -144,10 +144,10 @@ async def editar(
     # En `audit_log` van los nombres de las columnas, los mismos que usa el panel al editar un cliente.
     nuevos = (("name", nombre, actual["nombre"]), ("phone", telefono, actual["telefono"]))
     campos = [columna for columna, nuevo, anterior in nuevos if nuevo is not None and nuevo != anterior]
+    cupo = tope.intentar(f"{tenant_id}:{ficha_id}")
+    if not cupo.permitido:
+        raise DemasiadosCambios(max(1, math.ceil(cupo.espera_seg)))
     if campos:
-        cupo = tope.intentar(f"{tenant_id}:{ficha_id}")
-        if not cupo.permitido:
-            raise DemasiadosCambios(max(1, math.ceil(cupo.espera_seg)))
         await conn.fetchval(consultas_acceso.SQL_FIJAR_ACTOR, str(ficha_id))
         await conn.execute(sql.SQL_EDITAR_NOMBRE_TELEFONO, tenant_id, ficha_id, nombre, telefono)
         await registrar(conn, AUDIT_DATOS_EDITADOS, "end_customers", ficha_id, {"campos": campos})

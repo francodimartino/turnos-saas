@@ -1263,6 +1263,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -1320,6 +1331,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1433,6 +1453,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1560,6 +1589,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
             413: {
                 headers: {
@@ -1662,6 +1700,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
             413: {
                 headers: {
@@ -1757,6 +1804,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1875,6 +1931,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
             409: {
                 headers: {
@@ -1986,6 +2051,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
             409: {
                 headers: {
@@ -2090,6 +2164,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2238,6 +2321,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -2327,6 +2421,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -2404,6 +2509,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2528,6 +2642,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
             413: {
                 headers: {
@@ -2553,6 +2676,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
@@ -2653,6 +2787,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -2724,6 +2869,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
             413: {
                 headers: {
@@ -2749,6 +2903,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
@@ -2819,6 +2984,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2934,6 +3108,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3072,6 +3255,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
             413: {
                 headers: {
@@ -3199,6 +3391,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -3256,6 +3459,15 @@ export interface operations {
             };
             /** @description El origen del pedido no es el de la web, o hace falta verificar un código reciente. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3374,6 +3586,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3500,6 +3721,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
             409: {
                 headers: {
@@ -3534,6 +3764,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
@@ -3635,6 +3876,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -3711,6 +3963,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El pedido choca con el estado actual (horario ocupado, turno que ya no se puede cambiar, fuera de plazo...). */
             409: {
                 headers: {
@@ -3745,6 +4006,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
@@ -3836,6 +4108,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
                 };
             };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Error interno, sin detalles. */
             500: {
                 headers: {
@@ -3904,6 +4187,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4022,6 +4314,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description El cuerpo supera el tope, o la ruta no admite cuerpo. */
             413: {
                 headers: {
@@ -4047,6 +4348,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"] | components["schemas"]["ErrorParametrosOut"];
+                };
+            };
+            /** @description Demasiados pedidos o intentos: esperar lo que indica `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Segundos que hay que esperar antes de reintentar. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Error interno, sin detalles. */
@@ -4117,6 +4429,15 @@ export interface operations {
             };
             /** @description El negocio, el turno o el recurso pedido no existe o no es de esta persona. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`). */
+            408: {
                 headers: {
                     [name: string]: unknown;
                 };

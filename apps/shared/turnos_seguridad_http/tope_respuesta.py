@@ -2,7 +2,8 @@
 
 Todo cliente HTTP de producción sale por `transporte_seguro_para`, que envuelve el transporte real en
 `TransporteConTope`: la respuesta se lee de a partes, descomprimiendo de a lo sumo lo que falta para el tope, y se
-corta apenas los bytes (recibidos o ya descomprimidos) superan `MAXIMO_BYTES_RESPUESTA`. Ambos errores son
+corta apenas los bytes (recibidos o ya descomprimidos) superan `MAXIMO_BYTES_RESPUESTA`. Un gzip que llega sin su
+final, o que trae algo después de él, también es un error: lo descomprimido podría estar incompleto. Todos son
 `httpx.HTTPError`, que cada cliente ya traduce a la falla de su proveedor.
 """
 
@@ -50,6 +51,13 @@ async def _leer(respuesta: httpx.Response, maximo: int) -> bytes:
         contenido += parte
         if recibidos > maximo or len(contenido) > maximo:
             raise RespuestaDemasiadoGrande("la respuesta supera el tamaño máximo")
+        # Lo que sigue al final del gzip (otro miembro, entero o cortado) no se descomprime: entregar solo lo
+        # anterior sería una respuesta incompleta.
+        if descompresor is not None and descompresor.unused_data:
+            raise httpx.DecodingError("respuesta comprimida con datos de más")
+    # Sin bytes no hay nada cortado: un 204 o un 304 pueden declarar la codificación sin traer cuerpo.
+    if descompresor is not None and recibidos and not descompresor.eof:
+        raise httpx.DecodingError("respuesta comprimida incompleta")
     return bytes(contenido)
 
 
