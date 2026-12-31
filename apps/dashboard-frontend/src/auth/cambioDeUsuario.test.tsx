@@ -672,7 +672,7 @@ describe("cada protección de la comprobación de la persona", () => {
     p.s.vencido = false;
     await solicitar("/clientes");
     p.s.vencido = true;
-    await guardar();
+    await solicitar("/clientes");
     expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
     await obtenerSesion();
     await solicitar("/clientes");
@@ -743,7 +743,7 @@ describe("cada protección de la comprobación de la persona", () => {
     const preguntas = p.cuantas("GET /auth/sesion");
     p.s.sesion = () => de("u-2");
     p.s.vencido = true;
-    await guardar();
+    await solicitar("/clientes");
     expect(p.cambio).not.toHaveBeenCalled();
     expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
     await obtenerSesion();
@@ -759,7 +759,7 @@ describe("cada protección de la comprobación de la persona", () => {
     await waitFor(() => expect(p.cuantas("POST /auth/refrescar")).toBe(1));
     cambiarDeSesion();
     p.s.refresco = () => R(200);
-    await guardar();
+    await solicitar("/clientes");
     expect(p.cuantas("POST /auth/refrescar")).toBe(2);
     refresco.responder(R(200));
     await viejo;
@@ -819,8 +819,8 @@ describe("cada protección de la comprobación de la persona", () => {
       });
       return r;
     };
-    await expect(guardar()).rejects.toMatchObject({ estado: 401 });
-    expect(p.cuantas("POST /turnos")).toBe(1);
+    await expect(solicitar("/clientes")).rejects.toMatchObject({ estado: 401 });
+    expect(p.cuantas("GET /clientes")).toBe(1);
   });
 
   it("el refresco a propósito viejo tampoco suelta al de la sesión nueva", async () => {
@@ -883,6 +883,16 @@ describe("cada protección de la comprobación de la persona", () => {
     expect(termino).toBe(false);
     sesion.responder(de("u-1"));
     await aProposito;
+  });
+
+  it("sin saber de quién es la pestaña, tras renovar se repite una lectura pero no lo que escribe", async () => {
+    const p = await pestana();
+    cambiarDeSesion();
+    await expect(guardar()).rejects.toMatchObject({ codigo: "sesion_cambiada" });
+    expect(p.cuantas("POST /turnos")).toBe(1);
+    p.s.vencido = true;
+    await solicitar("/clientes");
+    expect(p.cuantas("GET /clientes")).toBe(2);
   });
 
   it("con un ingreso en curso, lo pendiente ni se comprueba ni sale", async () => {

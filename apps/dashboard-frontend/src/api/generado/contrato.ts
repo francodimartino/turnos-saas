@@ -20,6 +20,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/cuenta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cuenta
+         * @description De quién es la sesión, tenga o no un negocio: el panel no repite un pedido sin saberlo.
+         */
+        get: operations["cuenta_auth_cuenta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/invitacion/aceptar": {
         parameters: {
             query?: never;
@@ -1599,6 +1619,11 @@ export interface components {
             /** Contrasena Actual */
             contrasena_actual: string;
         };
+        /** CuentaOut */
+        CuentaOut: {
+            /** User Id */
+            user_id: string;
+        };
         /** CuerpoCallback */
         CuerpoCallback: {
             /**
@@ -2811,6 +2836,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    cuenta_auth_cuenta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOut"];
                 };
             };
         };

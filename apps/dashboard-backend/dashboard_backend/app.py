@@ -116,6 +116,7 @@ RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
         ("POST", "/auth/mfa/enrolar"),
         ("POST", "/auth/mfa/verificar"),
         # La cuenta que acepta su primera invitación todavía no tiene negocio.
+        ("GET", "/auth/cuenta"),
         ("POST", "/auth/invitaciones/{tenant_user_id}/aceptar"),
     }
 )

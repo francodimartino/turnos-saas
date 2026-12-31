@@ -1477,6 +1477,19 @@
         "title": "ContrasenaActualIn",
         "type": "object"
       },
+      "CuentaOut": {
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "CuentaOut",
+        "type": "object"
+      },
       "CuerpoCallback": {
         "properties": {
           "code": {
@@ -4766,6 +4779,28 @@
         "summary": "Ver Agenda",
         "tags": [
           "agenda"
+        ]
+      }
+    },
+    "/auth/cuenta": {
+      "get": {
+        "description": "De quién es la sesión, tenga o no un negocio: el panel no repite un pedido sin saberlo.",
+        "operationId": "cuenta_auth_cuenta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuentaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cuenta",
+        "tags": [
+          "auth"
         ]
       }
     },

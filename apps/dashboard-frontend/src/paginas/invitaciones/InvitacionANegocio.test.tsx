@@ -37,6 +37,7 @@ function cuentaSinNegocios({ conSesion = false, extra = {} as Record<string, Man
       : SIN_SESION;
   const backend = instalarBackend({
     "GET /auth/sesion": sesion,
+    "GET /auth/cuenta": () => (ingresada ? { cuerpo: { user_id: "u-1" } } : SIN_SESION),
     "GET /auth/negocios": () => ({ cuerpo: { negocios: renovada ? [NEGOCIO] : [] } }),
     "POST /auth/login": () => {
       ingresada = true;
@@ -589,5 +590,79 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
 
     await waitFor(() => expect(invitacionPendiente()).toBe(ID));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument());
+  });
+});
+
+describe("la cuenta invitada que todavía no tiene negocio", () => {
+  const ENTRAR = `POST /auth/negocios/${NEGOCIO.id}/entrar`;
+
+  /** `/auth/sesion` la rechaza siempre hasta que acepta; `s` dice de quién son las cookies y si el acceso venció. */
+  function invitada(extra: Record<string, ManejadorFalso> = {}) {
+    const s = { quien: "u-1", vencido: false, aceptada: false };
+    const backend = cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        "GET /auth/sesion": () =>
+          s.aceptada ? { cuerpo: { user_id: s.quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] } } : SIN_SESION,
+        "GET /auth/cuenta": () => (s.vencido ? SIN_SESION : { cuerpo: { user_id: s.quien } }),
+        [ACEPTAR]: () => (s.vencido ? SIN_SESION : ((s.aceptada = true), { cuerpo: { tenant_id: NEGOCIO.id } })),
+        "POST /auth/refrescar": () => ((s.vencido = false), { cuerpo: { expira_en: 3600 } }),
+        ...extra,
+      },
+    });
+    return { ...backend, s };
+  }
+
+  it("el 401 de aceptar renueva con las cookies de otra persona: no la repite, no la anota ni va al ingreso", async () => {
+    const b = invitada();
+    montar();
+    const boton = await botonAceptar();
+    await waitFor(() => expect(boton).toBeEnabled());
+    b.s.quien = "u-2";
+    b.s.vencido = true;
+    await userEvent.setup().click(boton);
+
+    await waitFor(() => expect(b.cuantas("GET /auth/cuenta")).toBeGreaterThan(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    expect(b.cuantas(ACEPTAR)).toBe(1);
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it.each([
+    ["401", SIN_SESION],
+    ["negocio_no_disponible", { status: 403, cuerpo: { detail: { codigo: "negocio_no_disponible" } } }],
+  ])("con el acceso vencido al cargar y al aceptar (la sesión contesta %s): renueva, acepta y entra", async (_n, rechazo) => {
+    const b: ReturnType<typeof invitada> = invitada({
+      "GET /auth/sesion": () =>
+        b.s.aceptada
+          ? { cuerpo: { user_id: "u-1", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] } }
+          : rechazo,
+    });
+    b.s.vencido = true;
+    montar();
+    const boton = await botonAceptar();
+    await waitFor(() => expect(boton).toBeEnabled());
+    b.s.vencido = true;
+    await userEvent.setup().click(boton);
+
+    await waitFor(() => expect(b.cuantas(ENTRAR)).toBe(1));
+    expect(b.cuantas(ACEPTAR)).toBe(2);
+  });
+
+  it("si no se pudo saber de quién es la sesión, no repite la aceptación; al volver a tocar, sale", async () => {
+    const b = invitada({ "GET /auth/cuenta": () => ({ status: 500 }) });
+    montar();
+    const boton = await botonAceptar();
+    await waitFor(() => expect(boton).toBeEnabled());
+    b.s.vencido = true;
+    const usuario = userEvent.setup();
+    await usuario.click(boton);
+
+    await waitFor(() => expect(b.cuantas("POST /auth/refrescar")).toBeGreaterThan(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    expect(b.cuantas(ACEPTAR)).toBe(1);
+    expect(invitacionPendiente()).toBeNull();
+    await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
+    await waitFor(() => expect(b.cuantas(ENTRAR)).toBe(1));
   });
 });

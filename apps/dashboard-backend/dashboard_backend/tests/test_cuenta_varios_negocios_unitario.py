@@ -164,6 +164,13 @@ async def test_sin_negocio_ni_factor_el_segundo_factor_es_401():
     assert r.status_code == 401
 
 
+async def test_la_cuenta_sin_negocio_puede_saber_quien_es_y_un_anonimo_no():
+    app, *_ = _app()
+    r = await _pedir(app, "GET", "/auth/cuenta", headers=_bearer(_acceso(tiene_negocio=False)))
+    assert (r.status_code, r.json()) == (200, {"user_id": str(USUARIO)})
+    assert (await _pedir(app, "GET", "/auth/cuenta", headers=ORIGEN_H)).status_code == 401
+
+
 # --- /auth/sesion y /auth/mfa/* sin elegir negocio ----------------------------------------------------------------
 
 

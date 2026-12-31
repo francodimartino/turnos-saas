@@ -9,6 +9,10 @@ class NegocioOut(BaseModel):
     is_owner: bool
 
 
+class CuentaOut(BaseModel):
+    user_id: str
+
+
 class NegociosOut(BaseModel):
     negocios: list[NegocioOut]
 
