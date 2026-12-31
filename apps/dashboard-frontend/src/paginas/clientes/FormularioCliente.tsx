@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
-import { crearCliente, modificarCliente, type Cliente } from "../../api/clientes";
+import { crearCliente, detalleCliente, listarClientes, modificarCliente, type Cliente } from "../../api/clientes";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import type { CampoExtra } from "../../compartido/camposExtra";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { pedirSalida } from "../../compartido/salidas";
 import { Hoja } from "../../compartido/ui/Hoja";
-import { fallaAlGuardar, MENSAJE_NO_SE_GUARDO } from "./estadosClientes";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 interface Props {
@@ -20,6 +20,8 @@ interface Props {
   alCancelar: () => void;
   /** Se llama al seguir el enlace al cliente que ya existía (para cerrar este formulario). */
   alVerExistente: () => void;
+  /** No se sabe si se guardó: hay que cerrar y volver a pedir los datos. */
+  alDudar: () => void;
 }
 
 /** El enlace a la ficha que ya existía. Seguirlo cierra el formulario, así que antes pregunta por lo escrito. */
@@ -55,7 +57,8 @@ function valorExtra(cliente: Cliente | null, clave: string): string {
   return v === undefined || v === null ? "" : String(v);
 }
 
-export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar, alVerExistente }: Props) {
+export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar, alVerExistente, alDudar }: Props) {
+  const duda = useSinSaber();
   const [telefono, setTelefono] = useState(inicial?.phone ?? "");
   const [nombre, setNombre] = useState(inicial?.name ?? "");
   const [email, setEmail] = useState(inicial?.email ?? "");
@@ -149,7 +152,8 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
       } else if (err instanceof ErrorApi && err.codigo === "nombre_invalido") {
         setErrores({ campos: { name: err.message }, general: null });
       } else {
-        setErrores(fallaAlGuardar(err) ? { campos: {}, general: MENSAJE_NO_SE_GUARDO } : erroresDeApi(err));
+        const releer = () => (inicial ? detalleCliente(inicial.id) : listarClientes("", 0));
+        if (!duda.preguntar(err, releer, alDudar)) setErrores(erroresDeApi(err));
       }
       setEnviando(false);
     }
@@ -159,6 +163,7 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
   return (
     <>
       <AvisoDeCambios hayCambios={hayCambios} />
+      {duda.hoja}
       <Hoja titulo={titulo} textoCerrar="Cancelar" alCerrar={() => pedirSalida(alCancelar)} bloqueada={enviando}>
         <div className="clientes-en-hoja">
           <form

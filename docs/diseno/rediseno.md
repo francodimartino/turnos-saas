@@ -210,7 +210,7 @@ height = duración * 70 - 4
 | Hueco | Ofrecer este hueco | Lista de espera avisada |
 | Turno | Mandar recordatorio | Recordatorio enviado |
 
-Al abrir, queda seleccionado el primer hueco del día; si no hay, el próximo turno. En la nota del hueco, el texto es: “Hay {n} personas en lista de espera. El primero que confirme se lo queda.”
+Al abrir, queda seleccionado el primer hueco del día; si no hay, el próximo turno. En la nota del hueco, el texto es: “Hay {n} personas en lista de espera. Es para el primero que lo pida.”
 
 ### Funciones de la primera versión
 
@@ -278,12 +278,13 @@ Antes de usar cada dato hay que revisar si existe. Lo que falte se informa y no 
 
 ### Titular del día
 
-Se arma con reglas, sin inteligencia artificial, con estos seis textos tal cual.
+Se arma con reglas, sin inteligencia artificial, con estos siete textos tal cual.
 
 - El día se parte en dos mitades según el horario del local.
 - Ocupación de una mitad: horas reservadas sobre horas disponibles. **Llena** es dos tercios o más; si no llega, es **floja**.
 - **Todo lleno:** las dos mitades llenas. **Todo flojo:** el día completo por debajo de un tercio. **Parejo:** cualquier otro caso con las dos flojas.
 - {hora} es la primera media hora en que la ocupación cambia de nivel, en formato de 12 horas (“las 2”).
+- Cerrado y con turnos cargados se titula como cualquier día; sin turnos no hay barras.
 - Orden de evaluación: sin turnos, todo lleno, todo flojo, mañana y tarde distintas, parejo.
 
 | Situación | Línea 1 | Línea 2 |
@@ -293,7 +294,8 @@ Se arma con reglas, sin inteligencia artificial, con estos seis textos tal cual.
 | Todo lleno | Hoy no entra | ni un alfiler. |
 | Todo flojo | Día tranqui. | Hay lugar para llenar. |
 | Parejo | Hoy tenés {n} turnos. | Vas bien. |
-| Sin turnos | Agenda en blanco. | Compartí tu link. |
+| Sin turnos, con el local abierto | Agenda en blanco. | Todavía no entró nadie. |
+| Sin turnos, con el local cerrado | Hoy no abrís. | A descansar. |
 
 ### Textos fijos
 

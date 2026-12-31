@@ -64,6 +64,7 @@ function Equipo() {
             recargar();
           }}
           alTerminar={() => lista.volver("[data-aviso]")}
+          alDudar={recargar}
         />
       ) : elegida ? (
         <FichaDePersona

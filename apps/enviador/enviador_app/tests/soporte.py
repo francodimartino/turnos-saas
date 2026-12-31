@@ -113,6 +113,8 @@ class Mundo:
         self.entregas_llamadas = []  # (tenant del contexto, id, clave, estado, error)
         self.colgar_sent_una_vez = False  # la primera escritura de `sent` en el log no vuelve (la cancelan ahí)
         self.demora_entrega = 0.0  # lo que tarda `registrar_entrega_outbox` (3600 = no vuelve)
+        self.entregas_en_vuelo = 0
+        self.entregas_a_la_vez = 0  # el máximo de escrituras de entrega que coincidieron
         self.colgar_lectura_token = False
         self.falla_lectura_token = None  # la base falla al leer el token del bot (no que el negocio no tenga bot)
         self.rol = "enviador"  # lo que responde la base sobre el rol de la conexión
@@ -273,8 +275,13 @@ class Conexion(TransaccionPorExecute):
             self.m.lecturas_de_motivo.append((str(self.contexto), args[0]))
             return self.m.motivos.get(args[0])
         if "registrar_entrega_reclamada" in sql:
-            if self.m.demora_entrega:
-                await asyncio.sleep(self.m.demora_entrega)
+            self.m.entregas_en_vuelo += 1
+            self.m.entregas_a_la_vez = max(self.m.entregas_a_la_vez, self.m.entregas_en_vuelo)
+            try:
+                if self.m.demora_entrega:
+                    await asyncio.sleep(self.m.demora_entrega)
+            finally:
+                self.m.entregas_en_vuelo -= 1
             self.m.entregas_llamadas.append((self.contexto, args[0], *args[2:]))
             if self.m.falla_registrar_entrega is not None:
                 raise self.m.falla_registrar_entrega

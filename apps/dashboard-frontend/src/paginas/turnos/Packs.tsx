@@ -4,6 +4,7 @@ import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { Estado } from "../../compartido/Estado";
 import { formatearFechaHora, localAIso } from "../../compartido/formato";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { useCarga } from "../../compartido/useCarga";
 import { nombreCliente, type Base } from "./base";
 
@@ -17,6 +18,7 @@ const ORIGEN: Record<string, string> = { manual_grant: "Asignado por el local", 
 /** Packs de sesiones de los clientes y asignación manual (sin cobro). */
 export function Packs({ base, puedeGestionar }: Props) {
   const { carga, recargar } = useCarga(listarPacks);
+  const duda = useSinSaber();
   const [clienteId, setClienteId] = useState("");
   const [servicioId, setServicioId] = useState("");
   const [sesiones, setSesiones] = useState("");
@@ -59,7 +61,7 @@ export function Packs({ base, puedeGestionar }: Props) {
       setAsignado(true);
       recargar();
     } catch (e) {
-      setErrores(erroresDeApi(e));
+      if (!duda.preguntar(e, listarPacks, recargar)) setErrores(erroresDeApi(e));
     } finally {
       setTrabajando(false);
     }
@@ -140,6 +142,7 @@ export function Packs({ base, puedeGestionar }: Props) {
           </button>
         </form>
       )}
+      {duda.hoja}
     </section>
   );
 }

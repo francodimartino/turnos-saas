@@ -147,12 +147,12 @@ describe("huecos libres", () => {
     expect(bloque).toHaveAttribute("aria-current", "true");
     const talon = await panel();
     expect(talon).toHaveTextContent("11:00 a 12:00 · con Ana");
-    expect(talon).toHaveTextContent("Hay 2 personas en lista de espera. El primero que confirme se lo queda.");
+    expect(talon).toHaveTextContent("Hay 2 personas en lista de espera. Es para el primero que lo pida.");
     expect(within(talon).getByRole("button", { name: "Ofrecer este hueco" })).toBeEnabled();
   });
 
   it.each([
-    [1, true, "Hay 1 persona en lista de espera. El primero que confirme se lo queda.", true],
+    [1, true, "Hay 1 persona en lista de espera. Es para el primero que lo pida.", true],
     [0, false, "No hay nadie en lista de espera para este hueco.", false],
     [2, false, "Este hueco ya no se puede ofrecer.", false],
   ])("con %i en espera (ofrecible: %s)", async (personas, ofrecible, texto, conBoton) => {
@@ -370,8 +370,9 @@ describe("ofrecer un hueco", () => {
     expect(dialogo).toHaveFocus();
   });
 
-  it("ante un 500 al registrar no afirma que no se hizo", async () => {
+  it("ante un 500 al registrar no afirma nada y, al ver cómo quedó, cierra la hoja del mensaje", async () => {
     backend({
+      "GET /hoy": [{ cuerpo: {} }],
       "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
       "POST /mensajes/envios": [{ status: 500 }],
     });
@@ -379,7 +380,11 @@ describe("ofrecer un hueco", () => {
     const { usuario, dialogo } = await ofrecer();
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
     await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
-    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("No pudimos confirmar si quedó guardado.");
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    expect(screen.queryByRole("button", { name: "Sí" })).toBeNull();
+    await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
 
@@ -486,14 +491,16 @@ describe("lista de espera", () => {
   async function preguntar() {
     const { usuario, dialogo } = await abrir();
     await usuario.click(await within(dialogo).findByRole("button", { name: "Dar de baja el pedido de Juana Inventada del jue 8" }));
-    expect(within(dialogo).getByText("¿Dar de baja el pedido de Juana Inventada?")).toHaveFocus();
-    return { usuario, dialogo };
+    const pregunta = screen.getByRole("alertdialog", { name: "¿Dar de baja a Juana Inventada?" });
+    expect(pregunta).toHaveAccessibleDescription("Se borra su pedido para el jueves 8. No le avisamos.");
+    expect(within(pregunta).getByRole("button", { name: "Volver" })).toHaveFocus();
+    return { usuario, dialogo, pregunta };
   }
 
   it("'Volver' no da de baja y devuelve el foco", async () => {
     const b = backend({ "GET /lista-espera": [espera([PEDIDO])] });
-    const { usuario, dialogo } = await preguntar();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Volver" }));
+    const { usuario, dialogo, pregunta } = await preguntar();
+    await usuario.click(within(pregunta).getByRole("button", { name: "Volver" }));
     expect(within(dialogo).getByRole("button", { name: /Dar de baja el pedido/ })).toHaveFocus();
     expect(b.cuantas("DELETE /lista-espera/w-1")).toBe(0);
   });
@@ -501,11 +508,11 @@ describe("lista de espera", () => {
   it("mientras da de baja no se cierra ni se repite; al terminar avisa y saca el pedido", async () => {
     const baja = retenida();
     const b = backend({ "GET /lista-espera": [espera([PEDIDO])], "DELETE /lista-espera/w-1": baja.manejador });
-    const { usuario, dialogo } = await preguntar();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, dar de baja" }));
-    const enCurso = within(dialogo).getByRole("button", { name: "Dando de baja…" });
+    const { usuario, dialogo, pregunta } = await preguntar();
+    await usuario.click(within(pregunta).getByRole("button", { name: "Sí, dar de baja" }));
+    const enCurso = within(pregunta).getByRole("button", { name: "Dando de baja…" });
     expect(enCurso).toBeDisabled();
-    expect(within(dialogo).getByRole("button", { name: "Volver" })).toBeDisabled();
+    expect(within(pregunta).getByRole("button", { name: "Volver" })).toBeDisabled();
     expect(within(dialogo).getByRole("button", { name: "Cerrar" })).toBeDisabled();
     await usuario.click(enCurso);
     await usuario.keyboard("{Escape}");
@@ -514,15 +521,40 @@ describe("lista de espera", () => {
     expect(document.activeElement).not.toBe(document.body);
     expect(b.cuantas("DELETE /lista-espera/w-1")).toBe(1);
     await baja.soltar({ status: 204 });
-    const hecho = within(dialogo).getByText("Diste de baja el pedido de Juana Inventada.");
+    const hecho = within(dialogo).getByText("Listo, lo diste de baja.");
     expect(hecho).toHaveAttribute("role", "status");
     expect(hecho).toHaveFocus();
     expect(within(dialogo).getByText("No hay nadie en lista de espera.")).toBeInTheDocument();
   });
 
+  it("sin respuesta al dar de baja no ofrece repetir, y sin conexión el botón queda", async () => {
+    let lecturas = 0;
+    const b = backend({
+      "GET /lista-espera": () => {
+        lecturas += 1;
+        if (lecturas === 2) return Promise.reject(new TypeError("Failed to fetch"));
+        return espera(lecturas === 1 ? [PEDIDO] : []);
+      },
+      "DELETE /lista-espera/w-1": () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    const { usuario, dialogo } = await preguntar();
+    await usuario.click(screen.getByRole("button", { name: "Sí, dar de baja" }));
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    const ver = within(aviso).getByRole("button", { name: "Ver cómo quedó" });
+    expect(ver).toHaveFocus();
+    await usuario.click(ver);
+    expect(await within(aviso).findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    expect(within(aviso).getByRole("button", { name: "Ver cómo quedó" })).toHaveFocus();
+    // Escape hace lo mismo que el único botón.
+    await usuario.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await within(dialogo).findByText("No hay nadie en lista de espera.")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.cuantas("DELETE /lista-espera/w-1")).toBe(1);
+  });
+
   it.each([
     [409, "El pedido ya estaba cerrado", "Juana Inventada: El pedido ya estaba cerrado"],
-    [500, "x", "Juana Inventada: No pudimos confirmar si se dio de baja."],
   ])("con un %i lo explica y vuelve a pedir la lista", async (status, mensaje, texto) => {
     // Con los estilos de verdad: lo que recibe el foco tiene que estar a la vista.
     const estilos = document.head.appendChild(document.createElement("style"));
@@ -532,7 +564,7 @@ describe("lista de espera", () => {
       "DELETE /lista-espera/w-1": [{ status, cuerpo: { detail: { codigo: "pedido_cerrado", mensaje } } }],
     });
     const { usuario, dialogo } = await preguntar();
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, dar de baja" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, dar de baja" }));
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent(texto);
     expect(await within(dialogo).findByText("No hay nadie en lista de espera.")).toBeInTheDocument();
     expect(b.cuantas("GET /lista-espera")).toBe(2);
@@ -591,32 +623,139 @@ describe("notas en el talón", () => {
     expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: "Alérgica al látex y al níquel" });
   });
 
-  it("si otra persona las cambió, no las pisa y pregunta", async () => {
-    const b = backend({ "GET /clientes/c-1": [ficha("Lo de otra persona")], "PATCH /clientes/c-1": [{ cuerpo: {} }] });
+  /** Escribe sobre una nota que otra persona cambió mientras tanto, hasta que aparece el choque. */
+  async function chocar(extra: Rutas = {}) {
+    const b = backend({ "GET /clientes/c-1": [ficha("Lo de otra persona")], "PATCH /clientes/c-1": [{ cuerpo: {} }], ...extra });
     const usuario = await elegirTurno();
     await usuario.type(await campo(), " y algo mío");
     await usuario.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Alguien más cambió estas notas mientras escribías. No pisamos nada.");
-    expect(screen.getByText("Lo guardado: Lo de otra persona")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Alguien cambió esta nota mientras la editabas.");
+    return { b, usuario };
+  }
+  const mio = () => screen.getByRole("textbox", { name: "Lo tuyo, sin guardar" });
+
+  it("si otra persona las cambió, muestra las dos, esconde las acciones del turno y no guarda nada", async () => {
+    const { b, usuario } = await chocar();
+    expect(screen.getByRole("group", { name: "Ahora dice" })).toHaveTextContent("Lo de otra persona");
+    expect(mio()).toHaveValue("Alérgica al látex y algo mío");
+    expect(screen.queryByRole("button", { name: /Mover|Cancelar turno/ })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
     expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
-    await usuario.click(screen.getByRole("button", { name: "Usar lo guardado" }));
+    await usuario.click(screen.getByRole("button", { name: "Quedarme con la otra" }));
     expect(await campo()).toHaveValue("Lo de otra persona");
     expect(await campo()).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Cancelar turno" })).toBeInTheDocument();
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
   });
 
-  it("'Guardar lo mío' guarda recién cuando la persona lo pide", async () => {
-    const b = backend({ "GET /clientes/c-1": [ficha("Lo de otra persona")], "PATCH /clientes/c-1": [{ cuerpo: {} }] });
+  const salidas = [
+    ["con Escape", 390, (u: ReturnType<typeof userEvent.setup>) => u.keyboard("{Escape}")],
+    ["con el botón de cerrar", 390, (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: "Cerrar" }))],
+    ["pasando a la semana", 1366, (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: "Semana" }))],
+    ["eligiendo el hueco", 1366, (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: /Hueco libre/ }))],
+  ] as const;
+
+  /** Deja el guardado en vuelo (la relectura sin responder) e intenta irse. */
+  async function irseGuardando(ancho: number, salir: (u: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+    conAncho(ancho);
+    const lectura = retenida();
+    const b = backend({ "GET /clientes/c-1": lectura.manejador, "PATCH /clientes/c-1": [{ cuerpo: {} }] });
+    const usuario = await elegirTurno();
+    await usuario.type(await campo(), " y algo mío");
+    await salir(usuario);
+    return { b, usuario, lectura };
+  }
+
+  it.each(salidas)("con el guardado en vuelo no se va; si había un choque, queda a la vista (%s)", async (_que, ancho, salir) => {
+    const { b, lectura } = await irseGuardando(ancho, salir);
+    expect(await campo()).toHaveValue("Alérgica al látex y algo mío");
+    await lectura.soltar(ficha("Lo de otra persona"));
+    expect(mio()).toHaveValue("Alérgica al látex y algo mío");
+    expect(screen.getByRole("group", { name: "Ahora dice" })).toHaveTextContent("Lo de otra persona");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
+  });
+
+  it.each(salidas)("con el guardado en vuelo, cuando entra se va solo (%s)", async (_que, ancho, salir) => {
+    const { b, lectura } = await irseGuardando(ancho, salir);
+    expect(screen.getByRole("textbox", { name: "Notas internas" })).toBeInTheDocument();
+    await lectura.soltar(ficha("Alérgica al látex"));
+    await waitFor(() => expect(screen.queryByDisplayValue("Alérgica al látex y algo mío")).toBeNull());
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(1);
+  });
+
+  it("un guardado que no vuelve no deja la hoja trabada: pasado el plazo, cerrar pregunta", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { usuario } = await irseGuardando(390, (u) => u.keyboard("{Escape}"));
+      await act(() => vi.advanceTimersByTimeAsync(16_000));
+      expect(screen.getByRole("alert")).toHaveTextContent("No se guardaron. Probá de nuevo.");
+      await usuario.keyboard("{Escape}");
+      const pregunta = screen.getByRole("alertdialog", { name: "¿Salir sin guardar tu nota?" });
+      await usuario.click(within(pregunta).getByRole("button", { name: "Sí, salir" }));
+      expect(screen.queryByRole("textbox", { name: "Notas internas" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("'Guardar la mía' reemplaza recién cuando la persona lo pide", async () => {
+    const { b, usuario } = await chocar();
+    await usuario.click(screen.getByRole("button", { name: "Guardar la mía" }));
+    expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    expect(await campo()).toHaveFocus();
+    expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: "Alérgica al látex y algo mío" });
+  });
+
+  it.each([
+    ["ancho de celular, con Escape", 390, (u: ReturnType<typeof userEvent.setup>) => u.keyboard("{Escape}")],
+    [
+      "en el panel, tocando otra cosa",
+      1366,
+      (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole("button", { name: "Semana" })),
+    ],
+  ])("cerrar pregunta antes de descartar (%s)", async (_que, ancho, cerrar) => {
+    conAncho(ancho);
+    const { b, usuario } = await chocar();
+    await cerrar(usuario);
+    let pregunta = screen.getByRole("alertdialog", { name: "¿Salir sin guardar tu nota?" });
+    expect(within(pregunta).getByRole("button", { name: "Volver" })).toHaveFocus();
+    await usuario.click(within(pregunta).getByRole("button", { name: "Volver" }));
+    expect(mio()).toHaveValue("Alérgica al látex y algo mío");
+    await cerrar(usuario);
+    pregunta = screen.getByRole("alertdialog");
+    await usuario.click(within(pregunta).getByRole("button", { name: "Sí, salir" }));
+    expect(screen.queryByRole("textbox", { name: "Lo tuyo, sin guardar" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(0);
+  });
+
+  it.each([
+    ["entró", "Alérgica al látex!", "Guardado"],
+    ["no entró", "Alérgica al látex", "No se guardaron. Probá de nuevo."],
+    ["hay otra cosa", "Lo de otra persona", "Alguien cambió esta nota mientras la editabas."],
+  ])("sin respuesta al guardar, al ver cómo quedó: %s", async (_que, quedo, texto) => {
+    let lecturas = 0;
+    const b = backend({
+      "GET /clientes/c-1": () => ficha(++lecturas === 1 ? "Alérgica al látex" : quedo),
+      "PATCH /clientes/c-1": [{ status: 500 }],
+    });
     const usuario = await elegirTurno();
     await usuario.type(await campo(), "!");
     await usuario.tab();
-    await usuario.click(await screen.findByRole("button", { name: "Guardar lo mío" }));
-    expect(await screen.findByText("Guardado")).toBeInTheDocument();
-    expect(await campo()).toHaveFocus();
-    expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: "Alérgica al látex!" });
+    const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue("Alérgica al látex!");
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(b.cuantas("PATCH /clientes/c-1")).toBe(1);
   });
 
   it("'Reintentar' el guardado deja el foco en el campo", async () => {
-    backend({ "GET /clientes/c-1": [ficha("Alérgica al látex")], "PATCH /clientes/c-1": [{ status: 500 }, { cuerpo: {} }] });
+    backend({ "GET /clientes/c-1": [{ status: 503 }, ficha("Alérgica al látex")], "PATCH /clientes/c-1": [{ cuerpo: {} }] });
     const usuario = await elegirTurno();
     await usuario.type(await campo(), "!");
     await usuario.tab();
@@ -627,7 +766,6 @@ describe("notas en el talón", () => {
 
   it.each([
     ["GET", { "GET /clientes/c-1": [{ status: 503 }] }, "No se guardaron. Probá de nuevo."],
-    ["PATCH", { "GET /clientes/c-1": [ficha("Alérgica al látex")], "PATCH /clientes/c-1": [{ status: 500 }] }, "No pudimos confirmar si se guardaron."],
     [
       "validación",
       {
@@ -646,14 +784,14 @@ describe("notas en el talón", () => {
     expect(await campo()).toHaveValue("Alérgica al látex!");
   });
 
-  it("cerrar la hoja con Escape guarda igual, y si falla lo avisa con el nombre", async () => {
+  it("cerrar la hoja con Escape guarda, y si no se sabe cómo salió la hoja se queda y lo dice", async () => {
     conAncho(390);
     const b = backend({ "GET /clientes/c-1": [ficha("Alérgica al látex")], "PATCH /clientes/c-1": [{ status: 500 }] });
     const usuario = await elegirTurno();
     await usuario.type(await campo(), "!");
     await usuario.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Notas de Lucía Pérez: No pudimos confirmar si se guardaron.");
+    expect(await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Notas internas" })).toHaveValue("Alérgica al látex!");
     expect(b.cuantas("PATCH /clientes/c-1")).toBe(1);
   });
 });
@@ -682,7 +820,7 @@ describe("rechazar con motivo", () => {
     const usuario = await montar();
     await usuario.click(await screen.findByRole("button", { name: /Lucía/ }));
     await usuario.click(await screen.findByRole("button", { name: "Rechazar" }));
-    expect(screen.getByText("Lo ve el cliente en el aviso y en la web.")).toBeInTheDocument();
+    expect(screen.getByText("El cliente lo puede ver en Mis turnos.")).toBeInTheDocument();
     if (motivo) await usuario.type(screen.getByRole("textbox", { name: "Motivo (opcional)" }), motivo);
     await usuario.click(screen.getByRole("button", { name: "Sí, rechazar" }));
     await waitFor(() => expect(b.cuantas("POST /turnos/t-1/rechazar")).toBe(1));
@@ -764,10 +902,11 @@ describe("respuesta perdida en una acción sobre el turno", () => {
       const lecturas = b.cuantas("GET /turnos");
       await usuario.click(boton);
       if (paso.confirmar) await usuario.click(within(hoja).getByRole("button", { name: paso.confirmar }));
-      const aviso = await screen.findByText(/No pudimos confirmar si se guardó el cambio en el turno de Lucía\./);
-      expect(aviso).toHaveAttribute("role", "alert");
+      const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
       expect(screen.queryByText(/No se guardó/)).toBeNull();
+      await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
       await waitFor(() => expect(b.cuantas("GET /turnos")).toBeGreaterThan(lecturas));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
       // Lo releído es lo que quedó: la acción ya no se ofrece (o, al mover, se ve el horario nuevo).
       if (ruta === "mover") expect(await screen.findByText(/13:00 a/)).toBeInTheDocument();
       else await waitFor(() => expect(screen.queryByRole("button", { name: paso.boton })).toBeNull());
@@ -785,17 +924,18 @@ describe("respuesta perdida en una acción sobre el turno", () => {
       });
       const usuario = await montar();
       await usuario.click(await screen.findByRole("button", { name: "Nuevo turno" }));
-      const hoja = screen.getByRole("dialog", { name: "Nuevo turno" });
+      let hoja = screen.getByRole("dialog", { name: "Nuevo turno" });
       await usuario.selectOptions(within(hoja).getByLabelText("Cliente"), "c-1");
       await usuario.selectOptions(within(hoja).getByLabelText("Servicio"), "s-1");
       await usuario.selectOptions(within(hoja).getByLabelText("Profesional"), "p-1");
       fireEvent.change(within(hoja).getByLabelText("Día y hora (Buenos Aires)"), { target: { value: `${DIA}T12:00` } });
       const lecturas = b.cuantas("GET /turnos");
       await usuario.click(within(hoja).getByRole("button", { name: "Crear turno" }));
-      expect(await within(hoja).findByRole("alert")).toHaveTextContent(
-        "No pudimos confirmar si el turno quedó creado. Si probás de nuevo sin cambiar nada, no se crea dos veces.",
-      );
+      const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+      await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
       await waitFor(() => expect(b.cuantas("GET /turnos")).toBeGreaterThan(lecturas));
+      await usuario.click(screen.getByRole("button", { name: "Nuevo turno" }));
+      hoja = screen.getByRole("dialog", { name: "Nuevo turno" });
       await usuario.click(within(hoja).getByRole("button", { name: "Crear turno" }));
       expect(await within(hoja).findByText("Turno creado.")).toBeInTheDocument();
       for (const l of b.llamadas) if (l.clave === "POST /turnos") claves.push(l.claveIdempotencia ?? "");
@@ -811,7 +951,7 @@ describe("respuesta perdida en una acción sobre el turno", () => {
     await usuario.click(await screen.findByRole("button", { name: "Cancelar turno" }));
     await usuario.click(screen.getByRole("button", { name: "Sí, cancelar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No tenés permiso para hacer este cambio");
-    expect(screen.queryByText(/No pudimos confirmar/)).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
 
@@ -846,7 +986,7 @@ describe("área táctil, con las hojas de estilo de verdad", () => {
     await usuario.keyboard("{Escape}");
     await usuario.click(screen.getByRole("button", { name: "Lista de espera" }));
     await usuario.click(await screen.findByRole("button", { name: /Dar de baja el pedido/ }));
-    expect(medir([...screen.getByRole("dialog").querySelectorAll("button")])).toEqual([]);
+    expect(medir([...screen.getByRole("dialog").querySelectorAll("button"), ...screen.getByRole("alertdialog").querySelectorAll("button")])).toEqual([]);
     estilo.remove();
   });
 });

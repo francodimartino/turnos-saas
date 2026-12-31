@@ -17,6 +17,23 @@ function posicionActual(): number | null {
 
 export const hayCambiosSinGuardar = (): boolean => anotados.length > 0;
 
+/** Quien pregunta antes de que se cierre lo que contiene sus cambios (una hoja, el talón, la ficha). */
+let alCerrarLoAbierto: Preguntar | undefined;
+
+/** Anota la pregunta; devuelve cómo darla de baja. */
+export function anotarPreguntaAlCerrar(preguntar: Preguntar): () => void {
+  alCerrarLoAbierto = preguntar;
+  return () => {
+    if (alCerrarLoAbierto === preguntar) alCerrarLoAbierto = undefined;
+  };
+}
+
+/** Hace `cerrar` enseguida, salvo que haya algo escrito que se perdería sin elegir: entonces pregunta antes. */
+export function pedirCierre(cerrar: () => void): void {
+  if (alCerrarLoAbierto === undefined) cerrar();
+  else alCerrarLoAbierto(cerrar);
+}
+
 /** Hace `salir` enseguida si no hay cambios; si los hay, pregunta antes. */
 export function pedirSalida(salir: () => void): void {
   const preguntar = anotados[0];
