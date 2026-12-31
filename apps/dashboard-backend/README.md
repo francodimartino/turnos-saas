@@ -352,10 +352,10 @@ Todas exigen `approve_bookings`. El sistema no manda nada; un borrador no regist
 | `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`). |
 | `POST /mensajes/borradores/cambio` | `{booking_id}` | Igual, para turnos `pending` o `confirmed` sin empezar. |
 | `POST /mensajes/borradores/recuperacion` | `{end_customer_id}` | Igual, con la página de reservas del negocio (sin token). |
-| `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}]}`: un aviso de hueco por persona compatible. 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`. |
+| `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}]}`: un aviso de hueco por persona compatible. 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`, y 422 `parametros_invalidos` con fechas fuera de los años 2000 a 2100. |
 | `POST /mensajes/envios` | `{tipo, booking_id \| aviso_hueco_id \| end_customer_id}` e `Idempotency-Key` | 201 `{id, tipo, end_customer_id, booking_id, aviso_hueco_id, confirmado_at}`. Sin la cabecera, 422 `clave_idempotencia_requerida`; referencia que no es la del tipo, 422 `referencia_invalida`. |
 
-Una ficha anonimizada o sin teléfono válido es 409 (`ficha_anonimizada`, `sin_telefono`); lo de otro negocio, 404. Los enlaces se arman con `WEB_ORIGIN` (por defecto `https://agendemos.ar`). Tope por negocio y hora: 300 borradores y 300 envíos (429 `demasiados_mensajes`).
+Una ficha anonimizada o sin teléfono válido es 409 (`ficha_anonimizada`, `sin_telefono`); lo de otro negocio, 404. Los enlaces se arman con `WEB_ORIGIN` (por defecto `https://agendemos.ar`). Tope por negocio y hora: 300 borradores y 300 envíos (429 `demasiados_mensajes`). Un hueco toma el cupo de todos sus enlaces antes de emitir el primero: si no alcanza, no emite ninguno ni gasta cupo.
 
 ## Altas idempotentes (`idempotencia.py`)
 

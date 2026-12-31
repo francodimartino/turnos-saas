@@ -177,8 +177,16 @@ class TopeMensajes:
         self._borradores = LimitadorIntentos(borradores, VENTANA_HORA_SEG)
         self._envios = LimitadorIntentos(envios, VENTANA_HORA_SEG)
 
-    def borrador(self, tenant_id: uuid.UUID) -> None:
-        self._contar(self._borradores, tenant_id)
+    def borrador(self, tenant_id: uuid.UUID, cantidad: int = 1) -> None:
+        """Toma `cantidad` borradores del cupo, todos o ninguno. No tiene ningún `await`: dos pedidos a la vez no se
+        reparten lo que queda."""
+        for tomados in range(cantidad):
+            try:
+                self._contar(self._borradores, tenant_id)
+            except DemasiadosMensajes:
+                for _ in range(tomados):
+                    self._borradores.liberar(str(tenant_id))
+                raise
 
     def envio(self, tenant_id: uuid.UUID) -> None:
         self._contar(self._envios, tenant_id)
@@ -323,7 +331,8 @@ async def borradores_de_hueco(
     [inicio, fin) de ese profesional: mismo día, su franja, su servicio y el profesional que pidió (o cualquiera).
 
     El espacio tiene que seguir libre y ser ofrecible con la regla de la agenda. Las personas sin teléfono válido
-    vuelven aparte en `sin_telefono`, sin aviso. No revoca los avisos anteriores: uno deja de servir cuando empieza su
+    vuelven aparte en `sin_telefono`, sin aviso. El cupo de todos los enlaces se toma antes de emitir el primero: si no
+    alcanza, no se emite ninguno ni se gasta cupo. No revoca los avisos anteriores: uno deja de servir cuando empieza su
     horario o su pedido se cierra, y la web no deja tomar un horario ocupado.
     """
     if fin <= inicio:
@@ -356,15 +365,17 @@ async def borradores_de_hueco(
     pedidos = [pedido["id"] for pedido, _ in elegidos.values()]
     servicios = {f["id"]: f["service_name"] for f in await c.conn.fetch(SQL_SERVICIOS_DE_PEDIDOS, c.tenant_id, pedidos)}
 
+    telefonos = {ficha_id: _telefono(fichas[ficha_id]["phone"]) for ficha_id in elegidos}
+    c.tope.borrador(c.tenant_id, sum(t is not None for t in telefonos.values()))
+
     borradores: list[dict[str, Any]] = []
     sin_telefono: list[dict[str, Any]] = []
     for ficha_id, (pedido, comienzo) in elegidos.items():
         nombre = fichas[ficha_id]["name"]
-        telefono = _telefono(fichas[ficha_id]["phone"])
+        telefono = telefonos[ficha_id]
         if telefono is None:
             sin_telefono.append({"end_customer_id": ficha_id, "customer_name": nombre})
             continue
-        c.tope.borrador(c.tenant_id)
         token = generar_clave_de_enlace()
         aviso = await c.conn.fetchrow(
             SQL_INSERTAR_AVISO,
