@@ -608,9 +608,18 @@ def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_c
     panel = RAIZ / "apps/dashboard-backend/dashboard_backend"
     assert "contar_negocio(" in (panel / "dependencias.py").read_text(encoding="utf-8")
     modulo = (panel / "tope_pedidos.py").read_text(encoding="utf-8")
-    assert "LIMITE_SESION_DEFECTO = 300" in modulo and "LIMITE_NEGOCIO_DEFECTO = 900" in modulo
-    assert "VENTANA_SEG = 60" in modulo and "LimitadorIntentos(" in modulo
+    comun = (RAIZ / "apps/shared/turnos_http/tope_pedidos.py").read_text(encoding="utf-8")
+    assert "LIMITE_SESION_DEFECTO = 300" in comun and "LIMITE_NEGOCIO_DEFECTO = 900" in modulo
+    assert "VENTANA_SEG = 60" in comun and "LimitadorIntentos(" in comun
+    assert (
+        "class TopePedidos(TopePorSesion[IdentidadDashboard]):" in modulo
+        and "LimitadorIntentos(por_negocio, VENTANA_SEG" in modulo
+    )
+    administracion = RAIZ / "apps/admin-backend/admin_backend"
+    assert "app.state.tope_pedidos = TopePorSesion(" in (administracion / "app.py").read_text(encoding="utf-8")
+    assert "LIMITE_SESION_DEFECTO" in (administracion / "config.py").read_text(encoding="utf-8")
     fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
+    assert "La API de administración tiene el suyo, solo por sesión (300 por minuto" in fila
     for texto in (
         "tope de pedidos por sesión y por negocio",
         "300 por minuto por sesión",

@@ -3,8 +3,13 @@
 Sin FastAPI ni base. Lo que viene de la base (nombres de la persona, del negocio, del servicio y del profesional) se
 limpia antes de entrar al texto: sin caracteres de control ni de formato y en una sola línea. Las notas internas de la
 ficha no llegan acá: ninguna función de este módulo las recibe.
+
+El nombre de la persona lo escribe quien reserva y WhatsApp vuelve clickeable lo que parezca una dirección: si tiene
+forma de enlace o de dominio, una arroba, barras o dos puntos, el texto saluda sin nombre. Es solo para el saludo: la
+ficha y lo que muestra el panel no cambian.
 """
 
+import re
 import unicodedata
 from datetime import datetime
 from urllib.parse import quote
@@ -12,6 +17,15 @@ from urllib.parse import quote
 from turnos_negocio import ZONA_HORARIA
 
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+# Barras, arroba y dos puntos; un punto entre una letra o número y dos letras (la forma de un dominio); una IP. Un punto
+# seguido de espacio o de una sola letra ("Ma. Eugenia", "J.P. López") no entra.
+_PARECE_DIRECCION = re.compile(r"[/\\@:]|[^\W_]\.[^\W\d_]{2}|\d+(?:\.\d+){3}")
+# Lo que se lee como esos signos y la normalización NFKC no convierte: el punto ideográfico (vale como punto en un
+# dominio), las barras de fracción y de división y los dos puntos de proporción y modificador.
+_SIGNOS_PARECIDOS = str.maketrans("\u3002\u2044\u2215\u29f8\u2236\ua789", ".///::")
+# Letras y símbolos que no se ven (rellenos hangul y patrón braille vacío). Las marcas combinantes se descartan aparte.
+_INVISIBLES = frozenset("\u115f\u1160\u2800")
 
 
 def limpio(valor: str | None) -> str:
@@ -22,8 +36,15 @@ def limpio(valor: str | None) -> str:
     return " ".join(visibles.split())
 
 
+def _parece_direccion(nombre: str) -> bool:
+    """Si el nombre tiene forma de enlace, dominio o correo, aun escrito con signos de otro ancho o con invisibles."""
+    normalizado = limpio(unicodedata.normalize("NFKC", nombre)).translate(_SIGNOS_PARECIDOS)
+    visible = "".join(c for c in normalizado if c not in _INVISIBLES and unicodedata.category(c) not in ("Mn", "Me"))
+    return _PARECE_DIRECCION.search(visible) is not None
+
+
 def _saludo(nombre: str | None) -> str:
-    partes = limpio(nombre).split()
+    partes = [] if _parece_direccion(nombre or "") else limpio(nombre).split()
     return f"Hola {partes[0]}." if partes else "Hola."
 
 
