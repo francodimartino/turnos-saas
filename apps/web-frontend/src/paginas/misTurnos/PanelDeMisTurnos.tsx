@@ -10,7 +10,7 @@ import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
 import { Boton } from "../../compartido/ui/Boton";
 import { mensajeAlCerrarSesion } from "../../compartido/mensajesDeError";
 import { descripcion as texto, resultadoIncierto } from "../../compartido/turnos";
-import { falloDeTurno, mensajeAlListar, type FalloDeTurno } from "./mensajes";
+import { falloDeTurno, mensajeAlListar, NO_SE_GUARDO, type FalloDeTurno } from "./mensajes";
 import { HojaDeTurno, type PanelDeTurno } from "./HojaDeTurno";
 import { FilaAnterior, TarjetaDeTurno } from "./TarjetaDeTurno";
 import "./misTurnos.css";
@@ -233,7 +233,7 @@ function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: 
       } catch (e) {
         if (senal.aborted) return;
         if (resultadoIncierto(e)) await releer(turno, horario.inicio, senal);
-        else manejarFallo(falloDeTurno(e, "mover"), turno.id);
+        else manejarFallo(falloDeTurno(e, "mover", NO_SE_GUARDO), turno.id);
       }
     });
 

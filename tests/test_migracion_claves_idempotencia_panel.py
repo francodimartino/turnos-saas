@@ -59,7 +59,14 @@ def test_la_tabla_no_guarda_el_pedido_solo_su_huella_y_la_respuesta():
 
 
 def test_las_operaciones_de_la_tabla_son_las_del_servicio():
-    en_tabla = set(re.findall(r"'(\w+)'", re.search(r"operacion in \((.*?)\)", _sql()).group(1)))
+    # Vale el último `check` de las migraciones: cada operación nueva lo vuelve a crear.
+    checks = [
+        lista
+        for ruta in sorted(MIGRACIONES.glob("*.sql"))
+        if "claves_idempotencia_panel" in (texto := ruta.read_text(encoding="utf-8").lower())
+        for lista in re.findall(r"operacion in \s*\((.*?)\)", texto, re.S)
+    ]
+    en_tabla = set(re.findall(r"'(\w+)'", checks[-1]))
     en_servicio = {v for k, v in vars(idempotencia).items() if k.startswith("OPERACION_")}
     assert en_tabla == en_servicio
 

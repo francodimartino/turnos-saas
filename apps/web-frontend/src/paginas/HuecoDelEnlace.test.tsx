@@ -452,7 +452,7 @@ describe("/<slug>/hueco: carga y textos de espera", () => {
     }
   });
 
-  it("Mandando… al pedir el código, Confirmando… con el código y Mandando… al reenviarlo", async () => {
+  it("Mandando… al pedir el código y Confirmando… con el código; al reenviarlo no dice que confirma", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-30T09:00:00-03:00") });
     const pedido = retenida();
     const reenvio = retenida();
@@ -467,7 +467,7 @@ describe("/<slug>/hueco: carga y textos de espera", () => {
     await screen.findByRole("textbox");
     vi.setSystemTime(new Date("2026-12-30T09:00:31-03:00"));
     await userEvent.click(await screen.findByRole("button", { name: "Reenviar código" }, { timeout: 3000 }));
-    expect(await boton("Mandando…")).toBeDisabled();
+    expect(await boton("Confirmar turno")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Confirmando…" })).not.toBeInTheDocument();
     expect(document.activeElement).not.toBe(document.body);
     await reenvio.soltar({ cuerpo: { vigencia_minutos: 10 } });

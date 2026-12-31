@@ -29,7 +29,11 @@ export function textoFueraDePlazo(accion: AccionDeTurno, horasPlazo: number | nu
 }
 
 /** Cómo se presenta un error de cancelar, mover o pedir los horarios para mover (los tres comparten códigos). */
-export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
+export const NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
+const NO_COMPLETADO = "No pudimos completar la operación. Probá de nuevo en unos instantes.";
+
+/** `generico`: qué decir ante un rechazo no previsto (al guardar un horario, {@link NO_SE_GUARDO}). */
+export function falloDeTurno(e: unknown, accion: AccionDeTurno, generico: string = NO_COMPLETADO): FalloDeTurno {
   const red = deRed(e);
   if (red !== null) return { tipo: "reintentar", mensaje: red };
   if (e instanceof ErrorApi) {
@@ -62,7 +66,7 @@ export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
     }
     if (e.estado === 503) return { tipo: "reintentar", mensaje: conEspera("El servicio no está disponible en este momento.", e) };
   }
-  return { tipo: "reintentar", mensaje: "No pudimos completar la operación. Probá de nuevo en unos instantes." };
+  return { tipo: "reintentar", mensaje: generico };
 }
 
 /** Por qué no se pudieron traer los turnos (el 401 no es un error: es "sin sesión"). */
