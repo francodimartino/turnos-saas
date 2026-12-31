@@ -18,9 +18,9 @@ Las `notas` internas de la ficha salen en el detalle, el alta, la edición y la 
 escriben con el PATCH (la auditoría nombra el campo, no su valor).
 
 Escribir una ficha no es poder leerla: sin `view_bookings`, el alta (también la repetida con su clave de idempotencia),
-la edición y la unión se hacen igual, pero la respuesta trae `phone`, `email`, `notas` y `extra_data` en null. Con ese
-permiso, la ficha entregada cuenta como lectura, igual que en el detalle. Un PATCH que no manda ningún dato es 422
-`sin_cambios`.
+la edición, la unión y la confirmación del teléfono se hacen igual, pero la respuesta trae `phone`, `email`, `notas` y
+`extra_data` en null. Con ese permiso, la ficha entregada cuenta como lectura, igual que en el detalle. Un PATCH que no
+manda ningún dato es 422 `sin_cambios`.
 
 No hay ruta DELETE: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
@@ -96,12 +96,18 @@ def fabrica_calendario(request: Request) -> Any:
 DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
 
 
-async def _ficha_segun_permiso(tx: Transaccion, ficha: dict[str, Any]) -> dict[str, Any]:
-    """La ficha que responde una escritura: entera y contada como lectura para quien ve turnos; si no, sin sus datos
-    privados."""
+async def _puede_ver(tx: Transaccion) -> bool:
     try:
         await verificar_permiso(tx.conn, tx.sesion, PERMISO_VER)
     except PermisoDenegado:
+        return False
+    return True
+
+
+async def _ficha_segun_permiso(tx: Transaccion, ficha: dict[str, Any]) -> dict[str, Any]:
+    """La ficha que responde una escritura: entera y contada como lectura para quien ve turnos; si no, sin sus datos
+    privados."""
+    if not await _puede_ver(tx):
         return {**ficha, **dict.fromkeys(DATOS_PRIVADOS)}
     sesion, cliente_id = tx.sesion, ficha["id"]
     tx.tras_confirmar(lambda: eventos.lectura_cliente(sesion, cliente_id))
@@ -238,19 +244,11 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
     return {**union, "cliente": await _ficha_segun_permiso(tx, union["cliente"])}
 
 
-async def _puede_ver(tx: Transaccion) -> bool:
-    try:
-        await verificar_permiso(tx.conn, tx.sesion, PERMISO_VER)
-    except PermisoDenegado:
-        return False
-    return True
-
-
 @router.post("/{cliente_id}/telefono/confirmar", response_model=ClienteOut)
 async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono, tx: Gestionar) -> Any:
     try:
         with traducir_errores_db():
-            return await g.confirmar_telefono(
+            ficha = await g.confirmar_telefono(
                 tx.conn, tx.sesion.tenant_id, cliente_id, datos.telefono, puede_ver=await _puede_ver(tx)
             )
     except g.ErrorClienteDuplicado as e:
@@ -261,6 +259,7 @@ async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono,
         raise error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra) from None
     except _ERRORES as e:
         raise _traducir(e) from None
+    return await _ficha_segun_permiso(tx, ficha)
 
 
 @router.post(

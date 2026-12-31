@@ -65,17 +65,19 @@ def _ficha(conn, **datos):
 
 def _escrituras(conn):
     ficha = _ficha(conn)
+    conn.clientes[ficha]["telefono_confiable"] = False
     otra = str(uuid.uuid4())
     return ficha, [
         ("patch", f"/clientes/{ficha}", {"name": "Bea"}, 200),
         ("post", f"/clientes/{ficha}/unir", {"absorber_id": otra}, 200),
         ("post", "/clientes", {**ALTA}, 201),
+        ("post", f"/clientes/{ficha}/telefono/confirmar", {"telefono": "+5491155500102"}, 200),
     ]
 
 
-@pytest.mark.parametrize("cual", range(3), ids=["editar", "unir", "alta"])
+@pytest.mark.parametrize("cual", range(4), ids=["editar", "unir", "alta", "confirmar_telefono"])
 @pytest.mark.parametrize("ve", [True, False], ids=["ve", "no_ve"])
-async def test_alta_edicion_y_union_entregan_los_datos_privados_solo_a_quien_ve_turnos(eventos, cual, ve):
+async def test_alta_edicion_union_y_confirmacion_entregan_los_datos_privados_solo_a_quien_ve_turnos(eventos, cual, ve):
     app, conn = _app(ve=ve)
     ficha, escrituras = _escrituras(conn)
     metodo, ruta, cuerpo, estado = escrituras[cual]
