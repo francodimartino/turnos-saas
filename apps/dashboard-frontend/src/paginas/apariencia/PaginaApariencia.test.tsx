@@ -7,6 +7,7 @@ import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } f
 import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaApariencia } from "./PaginaApariencia";
 import { temaDeReserva } from "./temaDeReserva";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
 const SOLO_AGENDA = sesionDe({ is_owner: false, aal: "aal1", permisos: ["manage_schedule"] });
@@ -327,6 +328,11 @@ describe("logo: subir y quitar", () => {
     montarPantalla(<PaginaApariencia />);
     await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png"));
     await u.click(screen.getByRole("button", { name: "Subir logo" }));
+    if (status >= 500) {
+      await mirarComoQuedo(u);
+      expect(screen.queryByText("Logo guardado.")).toBeNull();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(mensaje);
     expect(alerta).not.toHaveTextContent(TEXTO_DEL_BACKEND);
@@ -336,7 +342,7 @@ describe("logo: subir y quitar", () => {
     expect(screen.getByRole("button", { name: "Subir logo" })).toBeEnabled();
   });
 
-  it("subir: sin conexión muestra el aviso de red y no el nombre del archivo", async () => {
+  it("subir: sin conexión no afirma qué pasó", async () => {
     base({
       "POST /local/logo": () => {
         throw new TypeError("Failed to fetch");
@@ -346,14 +352,12 @@ describe("logo: subir y quitar", () => {
     montarPantalla(<PaginaApariencia />);
     await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("secreto-del-cliente.png", "image/png"));
     await u.click(screen.getByRole("button", { name: "Subir logo" }));
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent(/No se pudo conectar con el servidor/);
-    expect(alerta).not.toHaveTextContent("secreto-del-cliente");
+    await mirarComoQuedo(u);
   });
 
   it("subir: un fallo no cambia el logo guardado y un reintento exitoso lo guarda", async () => {
     let intento = 0;
-    base({ "POST /local/logo": () => (++intento === 1 ? error(503, "almacenamiento_no_disponible") : okLogo(CON_LOGO)) });
+    base({ "POST /local/logo": () => (++intento === 1 ? error(422, "logo_invalido") : okLogo(CON_LOGO)) });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png"));
@@ -378,6 +382,11 @@ describe("logo: subir y quitar", () => {
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await u.click(await screen.findByRole("button", { name: "Quitar logo" }));
+    if (status >= 500) {
+      await mirarComoQuedo(u);
+      expect(await screen.findByRole("button", { name: "Quitar logo" })).toBeInTheDocument();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(mensaje);
     expect(alerta).not.toHaveTextContent(TEXTO_DEL_BACKEND);
@@ -386,7 +395,7 @@ describe("logo: subir y quitar", () => {
     expect(screen.getByRole("button", { name: "Quitar logo" })).toBeEnabled();
   });
 
-  it("quitar: sin conexión muestra el aviso de red", async () => {
+  it("quitar: sin conexión no afirma qué pasó", async () => {
     base(
       {
         "DELETE /local/logo": () => {
@@ -398,7 +407,7 @@ describe("logo: subir y quitar", () => {
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     await u.click(await screen.findByRole("button", { name: "Quitar logo" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo conectar con el servidor/);
+    await mirarComoQuedo(u);
   });
 
   it("con la subida en vuelo se deshabilitan los botones y el input, y un segundo clic no envía otra", async () => {
@@ -610,6 +619,11 @@ describe("plazo de cancelación", () => {
     await u.clear(plazo);
     await u.type(plazo, "5");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
+    if (status >= 500) {
+      await mirarComoQuedo(u);
+      expect(await screen.findByLabelText("Plazo de cancelación (horas)")).toHaveValue("12");
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(mensaje);
     expect(alerta).not.toHaveTextContent(TEXTO_DEL_BACKEND);
@@ -639,7 +653,7 @@ describe("plazo de cancelación", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
-  it("guardar: sin conexión dice que no se guardó, suma el motivo y conserva lo escrito", async () => {
+  it("guardar: sin conexión no afirma qué pasó y muestra lo guardado", async () => {
     base({
       "PATCH /local/apariencia": () => {
         throw new TypeError("Failed to fetch");
@@ -651,8 +665,8 @@ describe("plazo de cancelación", () => {
     await u.clear(plazo);
     await u.type(plazo, "5");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo. No hay conexión con el servidor.");
-    expect(plazo).toHaveValue("5");
+    await mirarComoQuedo(u);
+    expect(await screen.findByLabelText("Plazo de cancelación (horas)")).toHaveValue("12");
   });
 
   it("con el guardado en vuelo se deshabilita el formulario y un segundo envío no repite la petición", async () => {
@@ -772,7 +786,7 @@ describe("modelo formulario", () => {
   });
 
   it("si falla el guardado sin un motivo propio dice No se guardó", async () => {
-    base({ "PATCH /local/apariencia": () => error(500, "otro_codigo") });
+    base({ "PATCH /local/apariencia": () => error(409, "otro_codigo") });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     const campo = await screen.findByLabelText("Color del negocio");
@@ -813,7 +827,7 @@ describe("estados de Apariencia", () => {
 
 describe("foco y vuelta", () => {
   it("al guardar va a Guardado y al fallar, al mensaje", async () => {
-    base({ "PATCH /local/apariencia": [error(500, "otro_codigo"), ok({ ...SETTINGS, cancelacion_plazo_horas: 5 })] });
+    base({ "PATCH /local/apariencia": [error(409, "otro_codigo"), ok({ ...SETTINGS, cancelacion_plazo_horas: 5 })] });
     const u = usuario();
     montarPantalla(<PaginaApariencia />);
     const plazo = await screen.findByLabelText("Plazo de cancelación (horas)");

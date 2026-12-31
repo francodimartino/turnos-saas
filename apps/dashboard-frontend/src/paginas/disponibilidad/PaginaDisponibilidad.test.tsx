@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarConSesion } from "../../test/montar";
 import { PaginaDisponibilidad } from "./PaginaDisponibilidad";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -254,6 +255,7 @@ describe("Disponibilidad: horarios", () => {
     await agregar(u, "martes", "09:00", "10:00");
     await agregar(u, "jueves", "09:00", "10:00");
     await guardar(u);
+    await mirarComoQuedo(u);
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(NO_GUARDADO);
     expect(alerta).toHaveFocus();
@@ -288,6 +290,7 @@ describe("Disponibilidad: horarios", () => {
     await u.click(interruptor("lunes"));
     await agregar(u, "martes", "09:00", "10:00");
     await guardar(u);
+    await mirarComoQuedo(u);
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(NO_GUARDADO);
     expect(alerta).toHaveFocus();
@@ -309,10 +312,12 @@ describe("Disponibilidad: horarios", () => {
     });
     await agregar(u, "martes", "09:00", "10:00");
     await guardar(u);
+    await mirarComoQuedo(u);
     await screen.findByRole("alert");
     expect(screen.queryByRole("button", { name: "9:00 a 13:00, lunes" })).not.toBeInTheDocument();
     expect(boton("14:00 a 19:00, lunes")).toBeInTheDocument();
     await guardar(u);
+    await mirarComoQuedo(u);
     await screen.findByRole("alert");
     expect(backend.llamadas.filter((l) => /^(PATCH|DELETE)/.test(l.clave))).toEqual([]);
     expect(backend.llamadas.filter((l) => l.clave.startsWith("POST /reglas")).map((l) => (l.cuerpo as { day_of_week: number }).day_of_week)).toEqual([2, 2]);
@@ -328,13 +333,14 @@ describe("Disponibilidad: horarios", () => {
     poner("Hasta", "12:00");
     await u.click(boton("Listo"));
     await guardar(u);
+    await mirarComoQuedo(u);
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(NO_GUARDADO);
     expect(alerta).toHaveTextContent("Otra persona dejó ese horario en lunes 9:00 a 11:00.");
     expect(boton("9:00 a 12:00, lunes")).toBeInTheDocument();
   });
 
-  it("si no se pudo releer, lee antes de reintentar y no repite un alta que había entrado", async () => {
+  it("si no se pudo releer, no deja repetir hasta leer y no vuelve a mandar un alta que había entrado", async () => {
     let lecturas = 0;
     const { backend, u } = await enHorarios({
       "GET /reglas-disponibilidad": () => {
@@ -346,12 +352,11 @@ describe("Disponibilidad: horarios", () => {
     });
     await agregar(u, "martes", "09:00", "10:00");
     await guardar(u);
-    await screen.findByRole("alert");
-    await guardar(u);
-    // El aviso del primer intento sigue en pantalla: el segundo termina cuando el botón vuelve a estar.
-    await screen.findByRole("button", { name: "Guardar horarios" });
-    expect(await screen.findByRole("alert")).toHaveTextContent(NO_GUARDADO);
-    await guardar(u);
+    const ver = () => u.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    await ver();
+    expect(await screen.findByText("Seguimos sin conexión. Probá de nuevo en un rato.")).toBeInTheDocument();
+    await ver();
     expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(backend.cuantas("POST /reglas-disponibilidad")).toBe(1);
   });
@@ -377,7 +382,9 @@ describe("Disponibilidad: horarios", () => {
     });
     await agregar(u, "martes", "09:00", "10:00");
     await guardar(u);
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo confirmar si el cambio se guardó.");
+    await u.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByText("Seguimos sin conexión. Probá de nuevo en un rato.")).toBeInTheDocument();
+    expect(screen.queryByText(/No se guardó/)).toBeNull();
   });
 
   it("un 403 dice que falta permiso, y el aviso no sigue en otro profesional ni al seguir editando", async () => {
@@ -603,6 +610,7 @@ describe("Disponibilidad: bloqueos", () => {
     poner(DESDE, "2027-01-01T10:00");
     poner(HASTA, "2027-01-01T11:00");
     await u.click(boton("Guardar bloqueo"));
+    await mirarComoQuedo(u);
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(NO_GUARDADO);
     expect(alerta).toHaveFocus();
@@ -630,6 +638,7 @@ describe("Disponibilidad: bloqueos", () => {
       "POST /bloqueos-disponibilidad": fallar,
     });
     await altaQueFalla(u);
+    await mirarComoQuedo(u);
     expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(await screen.findByText("Lun 1 de marzo, 10:00 a 11:00")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -639,6 +648,7 @@ describe("Disponibilidad: bloqueos", () => {
   it("tras un resultado incierto que no entró, la lista se vuelve a leer y el foco no se pierde", async () => {
     const { backend, u } = await enBloqueos({ "POST /bloqueos-disponibilidad": INCIERTO });
     await altaQueFalla(u);
+    await mirarComoQuedo(u);
     expect(await screen.findByRole("alert")).toHaveTextContent(NO_GUARDADO);
     await waitFor(() => expect(backend.cuantas("GET /bloqueos-disponibilidad")).toBeGreaterThanOrEqual(3));
     expect(screen.getByLabelText(HASTA)).toHaveValue("2027-03-01T11:00");
@@ -647,7 +657,7 @@ describe("Disponibilidad: bloqueos", () => {
     expect(boton("Nuevo bloqueo")).toHaveFocus();
   });
 
-  it("si es incierto y no se puede releer, lo dice; al reintentar mira antes de volver a mandar", async () => {
+  it("si es incierto y no se puede releer, lo dice; al mirar de nuevo encuentra lo que entr, lo dice; al reintentar mira antes de volver a mandar", async () => {
     let lecturas = 0;
     const { backend, u } = await enBloqueos({
       "GET /bloqueos-disponibilidad": () => {
@@ -658,8 +668,9 @@ describe("Disponibilidad: bloqueos", () => {
       "POST /bloqueos-disponibilidad": INCIERTO,
     });
     await altaQueFalla(u);
-    expect(await screen.findByText("No se pudo confirmar si el cambio se guardó.")).toBeInTheDocument();
-    await u.click(boton("Guardar bloqueo"));
+    await u.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByText("Seguimos sin conexión. Probá de nuevo en un rato.")).toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
     expect(await screen.findByText("Guardado")).toBeInTheDocument();
     expect(backend.cuantas("POST /bloqueos-disponibilidad")).toBe(1);
   });
@@ -720,6 +731,7 @@ describe("Disponibilidad: bloqueos", () => {
     const { u } = await enBloqueos({ "DELETE /bloqueos-disponibilidad/b-2": fallar });
     await pedirBorrado(u);
     await u.click(boton("Sí, eliminar"));
+    if (mensaje === NO_GUARDADO) await mirarComoQuedo(u);
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(mensaje);
     expect(alerta).toHaveFocus();
@@ -736,7 +748,9 @@ describe("Disponibilidad: bloqueos", () => {
       "DELETE /bloqueos-disponibilidad/b-2": fallar,
     });
     await pedirBorrado(u);
+    
     await u.click(boton("Sí, eliminar"));
+    if (_n.includes("falló")) await mirarComoQuedo(u);
     await waitFor(() => expect(boton("Nuevo bloqueo")).toHaveFocus());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -749,7 +763,8 @@ describe("Disponibilidad: bloqueos", () => {
     });
     await pedirBorrado(u);
     await u.click(boton("Sí, eliminar"));
-    expect(await screen.findByText(/No se pudo confirmar si el bloqueo se quitó/)).toHaveFocus();
+    await u.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByText("Seguimos sin conexión. Probá de nuevo en un rato.")).toBeInTheDocument();
     expect(screen.queryByText(NO_GUARDADO)).not.toBeInTheDocument();
   });
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { desconectarCalendar, estadoCalendar, iniciarConexionCalendar } from "../../api/calendar";
 import type { Profesional } from "../../api/catalogo";
 import { ErrorApi } from "../../api/cliente";
-import { erroresAlGuardar } from "../../compartido/errores";
+import { erroresDeApi } from "../../compartido/errores";
 import { CargaDeSeccion } from "../../compartido/EstadosDeSeccion";
 import { ZONA_HORARIA } from "../../compartido/formato";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
@@ -11,6 +11,7 @@ import { pedirSalida } from "../../compartido/salidas";
 import { Boton } from "../../compartido/ui/Boton";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import type { AvisoCalendar } from "./resultados";
 
 const diaYMes = (iso: string) =>
@@ -40,6 +41,7 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
   const [confirmando, setConfirmando] = useState<"conectar" | "desconectar" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tarjeta, enfocar] = useFocoEnError<HTMLDivElement>();
+  const duda = useSinSaber();
   // Si la ficha se cerró mientras se pedía la dirección, la respuesta ya no lleva a nadie a Google.
   const abierta = useRef(true);
   useEffect(() => {
@@ -88,7 +90,13 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
     try {
       await desconectarCalendar(profesional.id);
     } catch (e) {
-      return erroresAlGuardar(e).general;
+      const verComoQuedo = () => {
+        recargar();
+        enfocar("h2");
+      };
+      if (!duda.preguntar(e, () => estadoCalendar(profesional.id), verComoQuedo)) return erroresDeApi(e).general;
+      setConfirmando(null);
+      return null;
     }
     setConfirmando(null);
     recargar();
@@ -149,6 +157,7 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
           {error}
         </p>
       )}
+      {duda.hoja}
       {confirmando === "conectar" && (
         <HojaDeConfirmacion
           titulo="Vas a ir a Google para dar el permiso."

@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mirarComoQuedo } from "../../test/sinSaber";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaLocal } from "./PaginaLocal";
@@ -257,7 +258,7 @@ describe("PaginaLocal", () => {
       expect(await screen.findByLabelText(ETIQUETA)).toHaveValue("90");
     });
 
-    it("un 503 al guardar sale como error general y conserva el valor escrito", async () => {
+    it("un 503 al guardar no afirma qué pasó y muestra lo guardado", async () => {
       base({ [PATCH]: () => ({ status: 503, cuerpo: { detail: { codigo: "servicio_no_disponible", mensaje: "Servicio no disponible, probá de nuevo" } } }) });
       const u = userEvent.setup();
       montarPantalla(<PaginaLocal />);
@@ -265,11 +266,11 @@ describe("PaginaLocal", () => {
       await u.clear(campo);
       await u.type(campo, "120");
       await u.click(screen.getByRole("button", { name: "Guardar" }));
-      expect(await screen.findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
-      expect(campo).toHaveValue("120");
+      await mirarComoQuedo(u);
+      expect(await screen.findByLabelText(ETIQUETA)).not.toHaveValue("120");
     });
 
-    it("con la red caída al guardar sale un error general y conserva el valor escrito", async () => {
+    it("con la red caída al guardar no afirma qué pasó y muestra lo guardado", async () => {
       base({
         [PATCH]: () => {
           throw new TypeError("Failed to fetch");
@@ -281,9 +282,8 @@ describe("PaginaLocal", () => {
       await u.clear(campo);
       await u.type(campo, "120");
       await u.click(screen.getByRole("button", { name: "Guardar" }));
-      expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(campo).toHaveValue("120");
-      expect(campo).not.toHaveAccessibleDescription(/Failed to fetch/);
+      await mirarComoQuedo(u);
+      expect(await screen.findByLabelText(ETIQUETA)).not.toHaveValue("120");
     });
 
     it("mientras el guardado está en curso el botón y el campo quedan deshabilitados y un segundo clic no envía otro PATCH", async () => {
@@ -354,17 +354,18 @@ describe("modelo formulario", () => {
     expect(screen.queryByText("Guardado")).not.toBeInTheDocument();
   });
 
-  it("si falla la red lo dice, conserva lo escrito y sigue habiendo cambios", async () => {
+  it("si falla la red no afirma qué pasó y muestra lo guardado", async () => {
     base({
       "PATCH /local/settings": () => {
         throw new TypeError("Failed to fetch");
       },
     });
-    const { u, direccion } = await escribir();
+    const { u } = await escribir();
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
-    expect(direccion).toHaveValue("Calle 2");
-    expect(pestanaPregunta()).toBe(true);
+    await mirarComoQuedo(u);
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Calle 2")).toBeNull();
+    expect(pestanaPregunta()).toBe(false);
   });
 
   it("mientras guarda dice Guardando… y no deja repetir", async () => {
@@ -466,7 +467,7 @@ describe("números, datos adicionales y foco", () => {
   });
 
   it("quitar un dato lleva el foco a Agregar, y un fallo del guardado lo lleva al mensaje", async () => {
-    base({ "PATCH /local/settings": () => ({ status: 500 }) });
+    base({ "PATCH /local/settings": () => ({ status: 409 }) });
     const u = userEvent.setup();
     montarPantalla(<PaginaLocal />);
     await u.click(await habilitado(screen.findByRole("button", { name: "Quitar dato 1" })));

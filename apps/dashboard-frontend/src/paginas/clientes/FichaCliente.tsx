@@ -250,6 +250,10 @@ export function FichaCliente({
           <FormularioCliente
             inicial={c}
             camposExtra={camposExtra}
+            alDudar={() => {
+              setEditando(false);
+              revisar();
+            }}
             alGuardar={(nuevo) => {
               if (nuevo) setGuardado({ sobre: original, datos: nuevo });
               setEditando(false);

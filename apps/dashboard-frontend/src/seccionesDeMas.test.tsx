@@ -7,6 +7,7 @@ import { PaginaServicios } from "./paginas/catalogo/PaginaServicios";
 import { PaginaStaff } from "./paginas/staff/PaginaStaff";
 import { instalarBackend, sesionDe, type RespuestaFalsa } from "./test/falsoBackend";
 import { montarPantalla } from "./test/montar";
+import { mirarComoQuedo } from "./test/sinSaber";
 
 // Todas las hojas de Servicios, Profesionales, Google Calendar y Equipo se portan igual.
 
@@ -81,15 +82,22 @@ describe.each(CASOS)("hoja de $hoja", (caso) => {
     expect(backend.cuantas(caso.pedido)).toBe(0);
   });
 
-  it("un fallo se ve en la hoja, con el foco, y no queda al volver a abrirla", async () => {
-    const { u, abre } = await montar(caso, [{ status: 500 }]);
+  it("un rechazo se ve en la hoja, con el foco, y no queda al volver a abrirla", async () => {
+    const { u, abre } = await montar(caso, [{ status: 403, cuerpo: { detail: "sin_permiso" } }]);
     await u.click(screen.getByRole("button", { name: caso.confirma }));
     const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("No se guardó. Probá de nuevo.");
+    expect(alerta).not.toHaveTextContent("No sabemos");
     expect(alerta).toHaveFocus();
     await u.click(screen.getByRole("button", { name: "Volver" }));
     await u.click(abre);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sin saber si se hizo, no ofrece repetirlo: deja ver cómo quedó", async () => {
+    const { u, backend } = await montar(caso, [{ status: 500 }]);
+    await u.click(screen.getByRole("button", { name: caso.confirma }));
+    await mirarComoQuedo(u);
+    expect(backend.cuantas(caso.pedido)).toBe(1);
   });
 
   it("mientras confirma lo dice y no se cierra", async () => {

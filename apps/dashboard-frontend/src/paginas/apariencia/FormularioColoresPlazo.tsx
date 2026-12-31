@@ -1,3 +1,4 @@
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { guardarApariencia, type CambiosApariencia, type SettingsMarca } from "../../api/marca";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
@@ -8,6 +9,8 @@ import { mensajeDeGuardarApariencia } from "./mensajes";
 import { errorDeColor, errorDePlazo, esColorValido, PLAZO_MAXIMO_HORAS, PLAZO_MINIMO_HORAS, PLAZO_POR_DEFECTO_HORAS } from "./validaciones";
 
 interface Props {
+  releer: () => Promise<unknown>;
+  alRever: () => void;
   settings: SettingsMarca;
   principal: string;
   alCambiarColor: (principal: string) => void;
@@ -37,7 +40,8 @@ function Selector({ etiqueta, valor, alCambiar }: { etiqueta: string; valor: str
  * Color del negocio y plazo de cancelación: se guardan juntos y solo se envía lo que cambió. El color secundario ya no
  * se muestra ni se envía: el que tenga guardado el negocio queda como está.
  */
-export function FormularioColoresPlazo({ settings, principal, alCambiarColor, alGuardar, logoSinSubir, children }: Props) {
+export function FormularioColoresPlazo({ settings, principal, alCambiarColor, alGuardar, logoSinSubir, children, releer, alRever }: Props) {
+  const duda = useSinSaber();
   const [plazo, setPlazo] = useState(plazoDe(settings));
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
@@ -81,8 +85,10 @@ export function FormularioColoresPlazo({ settings, principal, alCambiarColor, al
       setAviso("Guardado");
       enfocarError();
     } catch (err) {
-      setErrorGeneral(mensajeDeGuardarApariencia(err));
-      enfocarError();
+      if (!duda.preguntar(err, releer, alRever)) {
+        setErrorGeneral(mensajeDeGuardarApariencia(err));
+        enfocarError();
+      }
     } finally {
       bloqueado.current = false;
       setEnviando(false);
@@ -133,6 +139,7 @@ export function FormularioColoresPlazo({ settings, principal, alCambiarColor, al
       <button type="submit" className="ajustes-guardar" disabled={enviando}>
         {enviando ? "Guardando…" : "Guardar"}
       </button>
+      {duda.hoja}
     </form>
   );
 }
