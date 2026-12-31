@@ -832,21 +832,30 @@
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/{turno_id}/aprobar": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/cancelar-por-email": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings",
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ],
           "nota": "Cancela en bloque los turnos futuros de la ficha del negocio con ese email: solo staff con permiso, sin ruta publica; confirmar exige motivo y la cantidad de la vista previa.",
           "cuerpo": {
             "email": "ana@ejemplo.test"
@@ -857,42 +866,60 @@
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/{turno_id}/cambio/rechazar": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/{turno_id}/cancelar": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/{turno_id}/completar": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/{turno_id}/mover": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /turnos/{turno_id}/rechazar": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "PUT /local/avisos": {
           "acceso": [
