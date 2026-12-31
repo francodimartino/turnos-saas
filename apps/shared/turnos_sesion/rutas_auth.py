@@ -135,8 +135,9 @@ class ServiciosAuth:
     ante un login rechazado por Supabase (`error`) o por una cuenta sin acceso (`error=None`).
 
     `acceso_por_invitacion(identidad, tenant_user_id)` es opcional: deja entrar a una cuenta que todavía no tiene
-    acceso pero sí una invitación sin aceptar (`tenant_user_id` es el que trajo el login, o `None`). `quien_audita(request, identidad)`, también opcional, completa con datos
-    del pedido la identidad que recibe `auditar` en el login, el refresco y el logout.
+    acceso pero sí una invitación sin aceptar (`tenant_user_id` es el que trajo el login, o `None`).
+    `quien_audita(request, identidad)`, también opcional, completa con datos del pedido la identidad que recibe
+    `auditar` en el login, el refresco y el logout.
     """
 
     cliente: ClienteSupabaseAuth
