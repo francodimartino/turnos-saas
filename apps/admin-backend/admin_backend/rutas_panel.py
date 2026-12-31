@@ -39,7 +39,6 @@ Nombre y email del owner se ven siempre en la lista y la ficha de tenants (`owne
 con la invitación). Las respuestas de alta y reenvío no los repiten, y ninguno va a logs ni a `audit_log`.
 """
 
-import datetime
 import logging
 import uuid
 from collections.abc import Callable
@@ -52,6 +51,7 @@ from platform_auth import SesionAdmin
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_dominio.settings_tenant import SettingInvalido, validar_ajustes_del_alta
 from turnos_http import error_http
+from turnos_http.fechas import Dia
 from turnos_sesion import avisos
 
 from admin_backend.dependencias import cliente_auth_admin_de, pool_admin, sesion_admin, totp_reciente
@@ -117,7 +117,7 @@ class SettingIn(BaseModel):
 class FacturacionIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    paid_until: datetime.date | None = None
+    paid_until: Dia | None = None
     billing_notes: str | None = None
 
 

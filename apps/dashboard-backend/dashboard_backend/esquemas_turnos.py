@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from turnos_http.fechas import Instante
 
 MAX_SESIONES_PACK = 1000
 MAX_LARGO_EMAIL_CUERPO = 320  # cota del cuerpo; el formato lo valida el dominio con `clientes.normalizar_email`
@@ -28,7 +29,7 @@ class AltaTurno(BaseModel):
     end_customer_id: uuid.UUID
     service_id: uuid.UUID
     professional_id: uuid.UUID
-    start_at: datetime
+    start_at: Instante
     booking_pack_id: uuid.UUID | None = None
 
     @field_validator("start_at")
@@ -40,7 +41,7 @@ class AltaTurno(BaseModel):
 class MoverTurno(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    start_at: datetime
+    start_at: Instante
 
     @field_validator("start_at")
     @classmethod
@@ -55,7 +56,7 @@ class AltaPack(BaseModel):
     end_customer_id: uuid.UUID
     service_id: uuid.UUID
     total_sessions: int = Field(ge=1, le=MAX_SESIONES_PACK)
-    expires_at: datetime | None = None
+    expires_at: Instante | None = None
 
     @field_validator("expires_at")
     @classmethod
