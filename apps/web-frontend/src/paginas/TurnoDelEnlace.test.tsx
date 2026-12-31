@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { App } from "../App";
 import type { Esquemas } from "../api/tipos";
 import { asentar, errorDePrueba, huecosDePrueba, instalarBackend, negocioDePrueba, retenida, type RespuestaFalsa, type Retenida } from "../test/falsoBackend";
+import { escribirHoja } from "../test/estilos";
 
 const SLUG = "barberia-del-centro";
 const TOKEN = "tok_Abc-123";
@@ -587,9 +588,9 @@ describe("/<slug>/turno: cambiar de horario", () => {
 describe("medidas y contraste con la raíz de 17 px", () => {
   const hojaDeEstilos = document.createElement("style");
   beforeAll(() => {
-    hojaDeEstilos.textContent = ["compartido/ui/componentes.css", "estilos.css", "paginas/negocio/reserva/reserva.css", "paginas/negocio/enlace/enlace.css"]
+    escribirHoja(hojaDeEstilos, ["compartido/ui/componentes.css", "estilos.css", "paginas/negocio/reserva/reserva.css", "paginas/negocio/enlace/enlace.css"]
       .map((r) => readFileSync(join(import.meta.dirname, "..", r), "utf8"))
-      .join("\n");
+      .join("\n"));
     document.head.append(hojaDeEstilos);
   });
   afterAll(() => hojaDeEstilos.remove());

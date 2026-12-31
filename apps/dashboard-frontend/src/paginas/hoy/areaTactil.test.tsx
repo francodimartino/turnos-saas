@@ -6,14 +6,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarConSesion } from "../../test/montar";
 import { PaginaHoy } from "./PaginaHoy";
-import { calculado, pixeles } from "../../test/estilos";
+import { calculado, escribirHoja, pixeles } from "../../test/estilos";
 
 // Con las hojas de estilo de verdad, todo lo que se toca en Hoy y en sus hojas mide al menos 44 px.
 
 const HOJAS = ["compartido/ui/tokens.css", "compartido/ui/base.css", "compartido/ui/componentes.css", "compartido/turnos/turnos.css", "paginas/hoy/hoy.css", "compartido/mensajes/mensajes.css"];
 const estilo = document.createElement("style");
 beforeAll(() => {
-  estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+  escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());

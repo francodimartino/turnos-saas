@@ -12,7 +12,7 @@ import { PaginaCuenta } from "./paginas/cuenta/PaginaCuenta";
 import { PaginaLocal } from "./paginas/local/PaginaLocal";
 import { instalarBackend, sesionDe } from "./test/falsoBackend";
 import { montarPantalla } from "./test/montar";
-import { calculado, pixeles } from "./test/estilos";
+import { calculado, escribirHoja, pixeles } from "./test/estilos";
 
 // Con las hojas de las pantallas puestas sobre la base, todo lo que se toca mide al menos 44 px.
 
@@ -29,7 +29,7 @@ const HOJAS = [
 ];
 const estilo = document.createElement("style");
 beforeAll(() => {
-  estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+  escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());

@@ -6,10 +6,10 @@ import { MemoryRouter } from "react-router-dom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Logo } from "./Logo";
 import { Pestana } from "./Pestana";
-import { calculado, fondo } from "../../test/estilos";
+import { calculado, escribirHoja, fondo } from "../../test/estilos";
 
 const hoja = document.createElement("style");
-hoja.textContent = ["tokens.css", "componentes.css"].map((nombre) => readFileSync(join(import.meta.dirname, nombre), "utf8")).join("\n");
+escribirHoja(hoja, ["tokens.css", "componentes.css"].map((nombre) => readFileSync(join(import.meta.dirname, nombre), "utf8")).join("\n"));
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 

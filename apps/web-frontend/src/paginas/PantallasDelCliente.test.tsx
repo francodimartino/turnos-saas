@@ -15,7 +15,7 @@ import { asentar, errorDePrueba, huecosDePrueba, instalarBackend, negocioConEqui
 import { falloAlGuardar, mensajeAlBorrar, mensajeAlVer } from "./misDatos/mensajes";
 import { falloDeTurno, mensajeAlListar } from "./misTurnos/mensajes";
 import { MoverTurno } from "./misTurnos/MoverTurno";
-import { calculado, fondo } from "../test/estilos";
+import { calculado, escribirHoja, fondo } from "../test/estilos";
 
 /** Turno desde el enlace, Mis turnos y Mis datos: esperas, cierres, logo, área táctil y textos. */
 
@@ -163,7 +163,7 @@ describe("medidas con las hojas de estilo de la app", () => {
   const css = [primero, ...hojas.filter((h) => h !== primero)].map((h) => readFileSync(join(SRC, h), "utf8")).join("\n");
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = css;
+    escribirHoja(hoja, css);
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());

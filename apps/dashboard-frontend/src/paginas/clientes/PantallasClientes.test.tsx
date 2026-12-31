@@ -8,7 +8,7 @@ import { montarConSesion, montarPantalla } from "../../test/montar";
 import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 import { mirarComoQuedo } from "../../test/sinSaber";
-import { calculado, pixeles } from "../../test/estilos";
+import { calculado, escribirHoja, pixeles } from "../../test/estilos";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -948,9 +948,9 @@ describe("esperas, vacíos y avisos que faltaban", () => {
 describe("áreas táctiles (con el CSS cargado sobre la base)", () => {
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = ["../../compartido/ui/tokens.css", "../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "clientes.css"]
+    escribirHoja(hoja, ["../../compartido/ui/tokens.css", "../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "clientes.css"]
       .map((ruta) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
-      .join("\n");
+      .join("\n"));
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());

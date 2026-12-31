@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Hoja } from "./compartido/ui/Hoja";
 import { Talon } from "./compartido/ui/Talon";
-import { calculado } from "./test/estilos";
+import { calculado, escribirHoja } from "./test/estilos";
 
 const leer = (ruta: string) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\r\n/g, "\n");
 const tokens = leer("compartido/ui/tokens.css");
@@ -12,7 +12,7 @@ const componentes = leer("compartido/ui/componentes.css");
 const estilo = document.createElement("style");
 
 beforeAll(() => {
-  estilo.textContent = tokens + componentes;
+  escribirHoja(estilo, tokens + componentes);
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());

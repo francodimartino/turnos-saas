@@ -18,7 +18,7 @@ import {
   validarMotivo,
 } from "./reglasCancelacion";
 import { ErrorApi } from "../../api/cliente";
-import { fondo, pixeles } from "../../test/estilos";
+import { escribirHoja, fondo, pixeles } from "../../test/estilos";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -711,7 +711,7 @@ describe("medidas táctiles con las hojas de estilo reales", () => {
 
   it("todo control de cada paso mide al menos 44 px", async () => {
     const estilo = document.createElement("style");
-    estilo.textContent = hojas.map(leer).join("\n");
+    escribirHoja(estilo, hojas.map(leer).join("\n"));
     document.head.append(estilo);
     try {
       const { u } = montar(salida({ cantidad: 51 }), hecha(50, { cantidad: 51, restantes: 1 }), fallo(500, "x"));

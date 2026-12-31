@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { calculado, pixelesDeRaiz } from "../../test/estilos";
+import { calculado, escribirHoja, pixelesDeRaiz } from "../../test/estilos";
 
 // Recorre todas las hojas y componentes de la app: el foco es de tinta (amarillo sobre violeta, por `--ui-foco`) y
 // lo que se toca mide al menos 44 px.
@@ -67,7 +67,7 @@ describe("área táctil", () => {
 
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = ["compartido/ui/componentes.css", ...hojas.filter((h) => h !== "compartido/ui/componentes.css")].map(leer).join("\n");
+    escribirHoja(hoja, ["compartido/ui/componentes.css", ...hojas.filter((h) => h !== "compartido/ui/componentes.css")].map(leer).join("\n"));
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());

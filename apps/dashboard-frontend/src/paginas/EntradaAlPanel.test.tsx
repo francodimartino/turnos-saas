@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { App } from "../App";
 import { ProveedorSesion } from "../auth/SesionContext";
 import { instalarBackend, sesionDe, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../test/falsoBackend";
-import { calculado } from "../test/estilos";
+import { calculado, escribirHoja } from "../test/estilos";
 
 const FRASE = "una frase larga y unica 58";
 const INVITACION = "11111111-2222-3333-4444-555555555555";
@@ -708,7 +708,7 @@ describe("estilos de la entrada", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, "..", ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = leer("compartido/ui/tokens.css") + leer("compartido/ui/componentes.css") + leer("compartido/entrada.css");
+    escribirHoja(hoja, leer("compartido/ui/tokens.css") + leer("compartido/ui/componentes.css") + leer("compartido/entrada.css"));
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());

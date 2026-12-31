@@ -9,7 +9,7 @@ import { simularTitulos } from "../compartido/ui/medidasSimuladas";
 import type { Esquemas } from "../api/tipos";
 import { VERSION_POLITICA } from "../politica";
 import { acortarTiempoMaximo, asentar, errorDePrueba, instalarBackend, negocioDePrueba, retenida, SIN_RESPUESTA, type RespuestaFalsa } from "../test/falsoBackend";
-import { calculado } from "../test/estilos";
+import { calculado, escribirHoja } from "../test/estilos";
 
 const SLUG = "barberia-del-centro";
 const TOKEN = "hueco_Abc-123";
@@ -528,9 +528,9 @@ describe("/<slug>/hueco: carga y textos de espera", () => {
 describe("/<slug>/hueco: medidas con la raíz de 17 px", () => {
   const hojaDeEstilos = document.createElement("style");
   beforeAll(() => {
-    hojaDeEstilos.textContent = ["compartido/ui/tokens.css", "compartido/ui/componentes.css", "estilos.css", "paginas/negocio/reserva/reserva.css", "paginas/negocio/enlace/enlace.css"]
+    escribirHoja(hojaDeEstilos, ["compartido/ui/tokens.css", "compartido/ui/componentes.css", "estilos.css", "paginas/negocio/reserva/reserva.css", "paginas/negocio/enlace/enlace.css"]
       .map((r) => readFileSync(join(import.meta.dirname, "..", r), "utf8"))
-      .join("\n");
+      .join("\n"));
     document.head.append(hojaDeEstilos);
   });
   afterAll(() => hojaDeEstilos.remove());

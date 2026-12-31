@@ -9,7 +9,7 @@ import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } f
 import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaAvisos } from "./PaginaAvisos";
 import { mirarComoQuedo } from "../../test/sinSaber";
-import { calculado } from "../../test/estilos";
+import { calculado, escribirHoja } from "../../test/estilos";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -467,7 +467,7 @@ describe("interruptores", () => {
   it("la fila mide 64 px", async () => {
     const hoja = document.head.appendChild(document.createElement("style"));
     hoja.dataset["prueba"] = "";
-    hoja.textContent = readFileSync(join(import.meta.dirname, "../../compartido/interruptor.css"), "utf8");
+    escribirHoja(hoja, readFileSync(join(import.meta.dirname, "../../compartido/interruptor.css"), "utf8"));
     base();
     montarPantalla(<PaginaAvisos />);
     const fila = (await screen.findByRole("switch", { name: "Email: Ana Pérez" })).closest("label")!;

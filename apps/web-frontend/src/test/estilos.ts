@@ -35,3 +35,63 @@ export function fondo(elemento: Element): string {
   const color = calculado(elemento, "background-color");
   return color === "" || color === "rgba(0, 0, 0, 0)" ? calculado(elemento, "background") : color;
 }
+
+/** El ancho por defecto de las pruebas: un celular. */
+export const CELULAR = 390;
+
+let ancho = CELULAR;
+const hojas = new Map<Element, string>();
+
+/** Si una condición de `@media` vale con ese ancho. Lo que no se sabe resolver es un error: nunca se ignora en silencio. */
+function vale(condicion: string, anchoDePantalla: number): boolean {
+  if (condicion === "screen" || condicion === "all") return true;
+  if (condicion === "(prefers-reduced-motion: reduce)") return false;
+  if (condicion === "(prefers-reduced-motion: no-preference)") return true;
+  const medida = /^\((min|max)-width:\s*([\d.]+)(px|rem|em)\)$/.exec(condicion);
+  if (!medida) throw new Error(`No sé resolver la condición de @media "${condicion}"`);
+  // En una consulta de medios, `rem` y `em` son siempre 16 px.
+  const limite = Number(medida[2]) * (medida[3] === "px" ? 1 : 16);
+  return medida[1] === "min" ? anchoDePantalla >= limite : anchoDePantalla <= limite;
+}
+
+/** La hoja como la vería una pantalla de ese ancho: cada `@media` queda reemplazado por su contenido o se quita. */
+export function resolverMedios(css: string, anchoDePantalla: number): string {
+  const texto = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const otra = /@(container|supports|import)\b/.exec(texto);
+  if (otra) throw new Error(`No sé resolver "${otra[0]}" en una hoja de estilos de prueba`);
+  let salida = "";
+  let desde = 0;
+  for (let inicio = texto.indexOf("@media"); inicio >= 0; inicio = texto.indexOf("@media", desde)) {
+    const abre = texto.indexOf("{", inicio);
+    let cierra = abre + 1;
+    for (let nivel = 1; nivel > 0; cierra++) {
+      if (abre < 0 || cierra >= texto.length) throw new Error("Hay un @media sin cerrar");
+      if (texto[cierra] === "{") nivel++;
+      if (texto[cierra] === "}") nivel--;
+    }
+    const aplica = texto
+      .slice(inicio + "@media".length, abre)
+      .split(",")
+      // Se evalúan todas las condiciones, para que una desconocida falle aunque otra ya decida.
+      .map((grupo) => grupo.trim().split(/\s+and\s+/).map((c) => vale(c, anchoDePantalla)).every(Boolean))
+      .some(Boolean);
+    salida += texto.slice(desde, inicio) + (aplica ? resolverMedios(texto.slice(abre + 1, cierra - 1), anchoDePantalla) : "");
+    desde = cierra;
+  }
+  return salida + texto.slice(desde);
+}
+
+/**
+ * Toda prueba que carga CSS lo escribe con esto. jsdom evalúa los `@media` contra una ventana fija de 1024 px (o no los
+ * aplica, según la versión), así que se resuelven acá con el ancho de la pantalla que la prueba simula.
+ */
+export function escribirHoja(hoja: Element, css: string): void {
+  hojas.set(hoja, css);
+  hoja.textContent = resolverMedios(css, ancho);
+}
+
+/** Cambia el ancho simulado y vuelve a escribir las hojas ya cargadas. */
+export function fijarAncho(px: number): void {
+  ancho = px;
+  for (const [hoja, css] of hojas) hoja.textContent = resolverMedios(css, ancho);
+}

@@ -7,7 +7,7 @@ import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falso
 import { conAncho } from "../../test/medios";
 import { montarConSesion } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
-import { calculado, pixeles } from "../../test/estilos";
+import { calculado, escribirHoja, pixeles } from "../../test/estilos";
 
 /* Huecos libres, ofrecimiento, recordatorio, lista de espera y notas en la Agenda. Todos los datos son inventados. */
 
@@ -682,7 +682,7 @@ describe("lista de espera", () => {
   ])("con un %i lo explica y vuelve a pedir la lista", async (status, mensaje, texto) => {
     // Con los estilos de verdad: lo que recibe el foco tiene que estar a la vista.
     const estilos = document.head.appendChild(document.createElement("style"));
-    estilos.textContent = readFileSync(join(process.cwd(), "src/paginas/turnos/agenda.css"), "utf-8");
+    escribirHoja(estilos, readFileSync(join(process.cwd(), "src/paginas/turnos/agenda.css"), "utf-8"));
     const b = backend({
       "GET /lista-espera": [espera([PEDIDO]), espera([PEDIDO]), espera([])],
       "DELETE /lista-espera/w-1": [{ status, cuerpo: { detail: { codigo: "pedido_cerrado", mensaje } } }],
@@ -1093,7 +1093,7 @@ describe("área táctil, con las hojas de estilo de verdad", () => {
   it("lo nuevo mide al menos 44 px", async () => {
     conAncho(390);
     const estilo = document.createElement("style");
-    estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+    escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
     document.head.append(estilo);
     const medir = (elementos: Element[]) =>
       elementos

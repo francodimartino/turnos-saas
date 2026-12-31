@@ -6,12 +6,12 @@ import { negocioDePrueba } from "../../test/falsoBackend";
 import { temaNegocio, variablesDeNegocio } from "../../paginas/negocio/reserva/talon/temaNegocio";
 import { contraste } from "../ui/tema";
 import { EncabezadoNegocio } from "./EncabezadoNegocio";
-import { calculado } from "../../test/estilos";
+import { calculado, escribirHoja } from "../../test/estilos";
 
 // Se mide lo que pinta el encabezado de verdad en la reserva: el color que le da la cascada de `negocio.css`, con las
 // variables del tema del negocio, sobre el fondo de la página.
 const hoja = document.createElement("style");
-hoja.textContent = readFileSync(join(import.meta.dirname, "negocio.css"), "utf8");
+escribirHoja(hoja, readFileSync(join(import.meta.dirname, "negocio.css"), "utf8"));
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 

@@ -6,14 +6,14 @@ import { MemoryRouter } from "react-router-dom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EMAIL_CONTACTO } from "../contacto";
 import { Landing } from "./Landing";
-import { pixelesDeRaiz } from "../test/estilos";
+import { escribirHoja, pixelesDeRaiz } from "../test/estilos";
 
 const SRC = join(import.meta.dirname, "..");
 // `landing.css` va al final: jsdom aplica el atajo `font: inherit` del botón por orden de carga y no por selector (el
 // navegador lo resuelve por selector).
 const hojas = ["estilos.css", "compartido/ui/tokens.css", "compartido/ui/base.css", "compartido/ui/componentes.css", "compartido/sitio.css", "paginas/landing.css"].map((ruta) => {
   const hoja = document.createElement("style");
-  hoja.textContent = readFileSync(join(SRC, ruta), "utf8");
+  escribirHoja(hoja, readFileSync(join(SRC, ruta), "utf8"));
   return hoja;
 });
 beforeAll(() => document.head.append(...hojas));

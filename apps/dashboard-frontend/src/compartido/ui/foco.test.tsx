@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Chip } from "./Pastilla";
+import { escribirHoja } from "../../test/estilos";
 
 // El contorno (`outline`) es del foco: si marcara también lo elegido, un botón elegido se vería igual con y sin foco.
 // Se cargan todas las hojas de la app, en el orden en que las importa `main.tsx`, para medir la cascada real.
@@ -16,10 +17,10 @@ const PROPIAS = readdirSync(SRC, { recursive: true, encoding: "utf8" })
 
 const hoja = document.createElement("style");
 // jsdom no aplica `:focus-visible`; `:focus` tiene la misma especificidad, así que la cascada se resuelve igual.
-hoja.textContent = [...BASE, ...PROPIAS]
+escribirHoja(hoja, [...BASE, ...PROPIAS]
   .map((ruta) => readFileSync(ruta, "utf8"))
   .join("\n")
-  .replaceAll(":focus-visible", ":focus");
+  .replaceAll(":focus-visible", ":focus"));
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 

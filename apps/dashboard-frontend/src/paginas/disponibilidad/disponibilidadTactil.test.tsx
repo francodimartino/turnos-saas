@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaDisponibilidad } from "./PaginaDisponibilidad";
-import { pixeles } from "../../test/estilos";
+import { escribirHoja, pixeles } from "../../test/estilos";
 
 // Con las hojas de estilo reales, todo lo que se toca en Disponibilidad mide al menos 44 px.
 
@@ -21,7 +21,7 @@ const HOJAS = [
 ];
 const estilo = document.createElement("style");
 beforeAll(() => {
-  estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+  escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());

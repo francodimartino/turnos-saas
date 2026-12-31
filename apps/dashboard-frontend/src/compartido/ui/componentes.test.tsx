@@ -11,11 +11,11 @@ import { Chip, Pastilla } from "./Pastilla";
 import { Select } from "./Select";
 import { Tarjeta } from "./Tarjeta";
 import { contraste, temaDeMarca, variablesDeMarca } from "./tema";
-import { calculado, fondo } from "../../test/estilos";
+import { calculado, escribirHoja, fondo } from "../../test/estilos";
 
 // jsdom no calcula el diseño, pero sí la cascada: con la hoja cargada se comprueba el alto táctil de cada control.
 const hoja = document.createElement("style");
-hoja.textContent = ["tokens.css", "componentes.css"].map((nombre) => readFileSync(join(import.meta.dirname, nombre), "utf8")).join("\n");
+escribirHoja(hoja, ["tokens.css", "componentes.css"].map((nombre) => readFileSync(join(import.meta.dirname, nombre), "utf8")).join("\n"));
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 

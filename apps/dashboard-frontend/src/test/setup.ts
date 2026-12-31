@@ -4,6 +4,7 @@ import { afterEach } from "vitest";
 import { reiniciarEstadoDeRefresh } from "../api/cliente";
 import { olvidarNegocio } from "../api/negocioActivo";
 import { olvidarInvitacion } from "../auth/invitacionPendiente";
+import { CELULAR, fijarAncho } from "./estilos";
 
 // Las pruebas parten de un celular: sin `matchMedia` la app se ve así, y el ancho se simula con `conAncho` (medios.ts).
 // jsdom 31 trae el suyo, con 1024 px; se quita.
@@ -18,4 +19,5 @@ afterEach(() => {
   reiniciarEstadoDeRefresh();
   olvidarNegocio();
   olvidarInvitacion();
+  fijarAncho(CELULAR);
 });
