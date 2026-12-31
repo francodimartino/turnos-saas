@@ -17,7 +17,7 @@ const error = (status: number, codigo: string): RespuestaFalsa => ({ status, cue
 
 function backend(cambio: ManejadorFalso | RespuestaFalsa[], settings: RespuestaFalsa = { cuerpo: {} }) {
   return instalarBackend({
-    "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "f-1" })],
+    "GET /auth/sesion": [sesionDe({ aal: "aal2", factor_mfa_id: "factor-de-prueba" })],
     "GET /settings": [settings],
     "POST /auth/mfa/verificar": [{ cuerpo: { siguiente_paso: "listo" } }],
     [RUTA]: cambio,
