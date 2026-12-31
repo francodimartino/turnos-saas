@@ -27,10 +27,10 @@ export function Layout({ secciones = SECCIONES }: Props) {
       <SelectorNegocio negocios={negocios} actual={estado.sesion.tenantId} />
     ) : undefined;
   const nombre = negocios?.find((n) => n.id === estado.sesion.tenantId)?.nombre;
-  // La `key` rehace todo el panel al cambiar de negocio: ningún dato ni formulario del anterior sobrevive.
+  // La `key` rehace todo el panel al cambiar de negocio o de persona: ningún dato ni formulario anterior sobrevive.
   return (
     <Marco
-      key={estado.sesion.tenantId}
+      key={`${estado.sesion.userId}|${estado.sesion.tenantId}`}
       sesion={estado.sesion}
       secciones={secciones}
       nombre={nombre}

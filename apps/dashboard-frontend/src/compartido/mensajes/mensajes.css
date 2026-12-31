@@ -1,0 +1,95 @@
+/* La hoja de mensajes de WhatsApp: la usan Hoy y la Agenda. */
+
+.mensajes-personas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mensajes-persona {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--ui-e3);
+  width: 100%;
+  min-width: 2.75rem;
+  min-height: 4rem;
+  padding: var(--ui-e2) var(--ui-e3);
+  border: 3px solid transparent;
+  border-bottom: 1px solid var(--ui-linea);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.mensajes-persona[aria-current="true"] {
+  border: 3px solid var(--tinta);
+  border-radius: var(--ui-radio);
+}
+
+.mensajes-persona:disabled {
+  cursor: default;
+}
+
+.mensajes-persona-nombre {
+  grid-column: 1;
+  font-weight: 700;
+}
+
+.mensajes-persona-detalle {
+  grid-column: 1;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.mensajes-persona-estado {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--ui-tinta-2);
+  font-weight: 700;
+}
+
+.mensajes-texto,
+.mensajes-pregunta,
+.mensajes-fallo {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.mensajes-texto p,
+.mensajes-fallo p {
+  margin: 0;
+}
+
+.mensajes-texto label {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.mensajes-texto textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6rem;
+  padding: var(--ui-e3);
+  border: 1.5px solid var(--ui-borde-control);
+  border-radius: var(--ui-radio);
+  font: inherit;
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.mensajes-pregunta p {
+  font-family: var(--f-titulo);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.mensajes-texto .ui-boton[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}

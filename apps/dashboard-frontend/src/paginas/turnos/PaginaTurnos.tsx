@@ -4,15 +4,15 @@ import { usePermiso } from "../../compartido/usePermiso";
 import "./agenda.css";
 import { Agenda } from "./Agenda";
 import { cargarBase } from "./base";
-import type { AlCambiar } from "./cambios";
-import { ProveedorEnVuelo } from "./enVuelo";
-import { avisoDeResultado } from "./errores";
-import { EsperanTuOk } from "./EsperanTuOk";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
+import { ProveedorEnVuelo } from "../../compartido/turnos/enVuelo";
+import { avisoDeResultado } from "../../compartido/turnos/errores";
+import { EsperanTuOk } from "../../compartido/turnos/EsperanTuOk";
 import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
 import { FormularioTurno } from "./FormularioTurno";
 import { Packs } from "./Packs";
-import { usePedidos } from "./usePedidos";
-import { useAhora } from "./useAhora";
+import { usePedidos } from "../../compartido/turnos/usePedidos";
+import { useAhora } from "../../compartido/turnos/useAhora";
 
 /** La sección Agenda: el día y la semana, los pedidos que esperan el OK, el alta de turnos y los packs. */
 export function PaginaTurnos() {

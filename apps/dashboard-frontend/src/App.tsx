@@ -18,7 +18,7 @@ import { CalendarCallback } from "./paginas/CalendarCallback";
 import { AceptarInvitacion } from "./paginas/AceptarInvitacion";
 import { ElegirNegocio } from "./paginas/ElegirNegocio";
 import { InvitacionANegocio } from "./paginas/invitaciones/InvitacionANegocio";
-import { Inicio } from "./paginas/Inicio";
+import { PaginaHoy } from "./paginas/hoy/PaginaHoy";
 import { Login } from "./paginas/Login";
 import { NuevaContrasena } from "./paginas/recuperar/NuevaContrasena";
 import { Recuperar } from "./paginas/recuperar/Recuperar";
@@ -40,7 +40,7 @@ export function App() {
       <Route path="/mfa/verificar" element={<MfaVerificar />} />
       <Route element={<RutaProtegida />}>
         <Route element={<Layout />}>
-          <Route index element={<Inicio />} />
+          <Route index element={<PaginaHoy />} />
           <Route path="turnos" element={<PaginaTurnos />} />
           <Route path="cancelar-por-email" element={<CancelacionEnBloque />} />
           <Route path="clientes" element={<PaginaClientes />} />

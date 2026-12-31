@@ -24,6 +24,16 @@ export interface Llamada {
 }
 
 /**
+ * Lo que la Agenda pide de paso (los huecos del día y las notas del turno elegido): vacío, salvo que el test diga otra
+ * cosa.
+ */
+function porOmision(clave: string): RespuestaFalsa[] | undefined {
+  if (clave === "GET /agenda") return [{ cuerpo: { profesionales: [] } }];
+  if (/^GET \/turnos\/[^/]+$/.test(clave)) return [{ cuerpo: { notas: null } }];
+  return undefined;
+}
+
+/**
  * Reemplaza `fetch` por un dashboard-backend simulado. Las claves son "METODO /ruta". Un manejador puede ser una
  * función o una lista de respuestas que se consumen en orden (la última se repite).
  */
@@ -41,7 +51,7 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
     const claveIdempotencia = cabeceras.get("Idempotency-Key") ?? undefined;
     llamadas.push({ clave, url: String(entrada), cuerpo, credentials: init?.credentials, tipoContenido, claveIdempotencia });
 
-    const manejador = rutas[clave];
+    const manejador = rutas[clave] ?? porOmision(clave);
     if (!manejador) return new Response(JSON.stringify({ detail: "no existe" }), { status: 404 });
     let r: RespuestaFalsa;
     if (typeof manejador === "function") {
