@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorApi, type HorarioOcupado } from "../../../api/cliente";
 import type { MisDatos } from "../../../api/datos";
 import type { Negocio } from "../../../api/negocios";
@@ -233,7 +233,8 @@ export function FlujoDeReserva(props: Props) {
   // la hoja (el foco es de la hoja) o se haya pedido enfocar un campo con error.
   const previo = useRef<{ pantalla: string | null; enfocar: typeof enfocar }>({ pantalla: null, enfocar });
   const hayHoja = ocupado !== null;
-  useEffect(() => {
+  // Antes de pintar: el formulario que tenía el foco ya no está.
+  useLayoutEffect(() => {
     const antes = previo.current;
     previo.current = { pantalla, enfocar };
     if (antes.pantalla !== pantalla && antes.enfocar === enfocar && !hayHoja) titulo.current?.focus();

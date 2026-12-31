@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Negocio } from "../../api/negocios";
+import { useTituloAjustado } from "../ui/useTituloAjustado";
 
 /** Solo se muestra un logo que sea una dirección https: lo demás se trata como "sin logo". */
 export function urlDeLogoValida(logo: string | null): string | null {
@@ -17,11 +18,13 @@ export function urlDeLogoValida(logo: string | null): string | null {
  */
 export function EncabezadoNegocio({ negocio, derecha }: { negocio: Negocio; derecha?: ReactNode }) {
   const logo = urlDeLogoValida(negocio.logo);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(titulo);
   return (
     <header className="encabezado-negocio">
       {logo !== null && <Logo key={logo} logo={logo} nombre={negocio.nombre} />}
       <div className="encabezado-textos">
-        <h1>{negocio.nombre}</h1>
+        <h1 ref={titulo}>{negocio.nombre}</h1>
         {negocio.direccion !== null && negocio.direccion.trim() !== "" && <p className="direccion">{negocio.direccion}</p>}
       </div>
       {derecha}

@@ -87,6 +87,12 @@ export function instanteDe(texto: string): Date | null {
   return Number.isNaN(instante.getTime()) ? null : instante;
 }
 
+/** "3 de noviembre de 2026": el día del instante en el calendario del negocio, con el año. */
+export function fechaConAnio(instante: Date, zona: string): string {
+  const p = partes(instante, zona, { day: "numeric", month: "long", year: "numeric" });
+  return `${p["day"]} de ${p["month"]} de ${p["year"]}`;
+}
+
 /** "viernes 18 de diciembre, 10:00 hs": el instante en el calendario y el reloj del negocio. */
 export function describirInstante(instante: Date, zona: string): string {
   return `${fechaLarga(fechaEnZona(instante, zona))}, ${horaEnZona(instante, zona)} hs`;
