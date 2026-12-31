@@ -15,7 +15,7 @@ import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
 import { Talon } from "./talon/Talon";
 import { VERSION_POLITICA } from "../../../politica";
 import { CodigoDeReserva } from "./CodigoDeReserva";
-import { DATOS_VACIOS, normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "./datos";
+import { normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "./datos";
 import { DatosConVerificacion } from "./DatosConVerificacion";
 import { FormularioDeDatos } from "./FormularioDeDatos";
 import { HojaDeOcupado } from "./HojaDeOcupado";
@@ -24,6 +24,7 @@ import { falloAlReservar, textoDelPedido, type FalloAlReservar } from "./mensaje
 import { normalizarTelefono } from "./telefono";
 import { DetalleDelTurno, momentoDe, type Servicio } from "./turno";
 import { sesionConLoEscrito, useSesionDelNegocio } from "./useSesionDelNegocio";
+import { useDuenoDeLoEscrito, type LoEscrito } from "./useLoEscrito";
 import { useUnoALaVez } from "./useUnoALaVez";
 
 /** Lo que el servidor confirmó, con lo necesario para el talón final. */
@@ -43,8 +44,8 @@ interface Props {
   /** Profesionales entre los que se está eligiendo (todos con "cualquiera"). */
   candidatos: readonly string[];
   zona: string;
-  datos: DatosDelFormulario;
-  onDatos: (datos: DatosDelFormulario) => void;
+  /** Lo escrito y de quién es; lo guarda quien monta este componente. */
+  persona: LoEscrito;
   /** Paso 2 (datos o confirmación) o 3 (código); lo dice el historial del navegador. */
   nivel: 2 | 3;
   /** El código salió: paso 3. */
@@ -75,7 +76,8 @@ const nombreDePila = (nombre: string | null | undefined) => nombre?.trim().split
  * componente) y la sesión es una cookie `HttpOnly` que nunca se lee acá.
  */
 export function FlujoDeReserva(props: Props) {
-  const { slug, negocio, servicio, horario, candidatos, zona, datos, onDatos, nivel, intento } = props;
+  const { slug, negocio, servicio, horario, candidatos, zona, persona, nivel, intento } = props;
+  const { datos, setDatos: onDatos, emailApartado } = persona;
   const { sesion, setSesion, recargar } = useSesionDelNegocio(slug);
   const [ficha, setFicha] = useState<"datos" | "consentimiento" | null>(null);
   const [falla, setFalla] = useState<FalloAlReservar | null>(null);
@@ -89,6 +91,7 @@ export function FlujoDeReserva(props: Props) {
   // El acceso por código (pedir el código y canjearlo) es el mismo de otras pantallas; al abrir la sesión sigue con la reserva.
   const reservarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => reservarAlTenerSesion.current(senal) });
+  useDuenoDeLoEscrito(persona, sesion);
   const conErrores = (campos: ErroresDelFormulario, texto: string | null = null) => {
     setErrores(campos);
     setMensaje(texto);
@@ -110,8 +113,7 @@ export function FlujoDeReserva(props: Props) {
       return;
     }
     if (senal.aborted) return;
-    intento.olvidar();
-    onDatos(DATOS_VACIOS);
+    persona.olvidar();
     acceso.pedirOtro();
     limpiar();
     setFicha(null);
@@ -119,11 +121,11 @@ export function FlujoDeReserva(props: Props) {
   };
 
   /** `persona` es la que se tocó en la hoja; sin ella va el profesional elegido o, con "cualquiera", ninguno y lo asigna el servidor. */
-  const hacerReserva = async (senal: AbortSignal, elegido: Horario = horario, persona?: string) => {
+  const hacerReserva = async (senal: AbortSignal, elegido: Horario = horario, conQuien?: string, escritos: DatosDelFormulario = datos) => {
     limpiar();
     // Con el código recién canjeado ya hay sesión: si algo falla, la pantalla pasa a la de confirmar.
     const quedarConfirmando = () => {
-      setSesion((s) => sesionConLoEscrito(s, datos));
+      setSesion((s) => sesionConLoEscrito(s, escritos));
       acceso.pedirOtro();
     };
     const instante = instanteDe(elegido.inicio);
@@ -132,12 +134,12 @@ export function FlujoDeReserva(props: Props) {
       setFalla({ tipo: "vencido", mensaje: "Ese horario ya pasó. Elegí otro." });
       return;
     }
-    const nombre = normalizarNombre(datos.nombre);
-    const telefono = normalizarTelefono(datos.telefono);
-    const pedido = persona ?? (candidatos.length === 1 ? candidatos[0]! : null);
+    const nombre = normalizarNombre(escritos.nombre);
+    const telefono = normalizarTelefono(escritos.telefono);
+    const pedido = conQuien ?? (candidatos.length === 1 ? candidatos[0]! : null);
     // Un reintento tras un corte repite la misma clave y el mismo cuerpo; otro pedido lleva otra clave.
     const clave = intento.para(
-      huellaDelPedido({ servicioId: servicio.id, inicio: elegido.inicio, profesional: pedido, nombre, telefono, aceptaPolitica: datos.aceptaPolitica }),
+      huellaDelPedido({ servicioId: servicio.id, inicio: elegido.inicio, profesional: pedido, nombre, telefono, aceptaPolitica: escritos.aceptaPolitica }),
     );
     try {
       const reserva = await reservar(
@@ -148,8 +150,8 @@ export function FlujoDeReserva(props: Props) {
           inicio: elegido.inicio,
           nombre,
           telefono,
-          acepta_politica: datos.aceptaPolitica,
-          version_politica: datos.aceptaPolitica ? VERSION_POLITICA : null,
+          acepta_politica: escritos.aceptaPolitica,
+          version_politica: escritos.aceptaPolitica ? VERSION_POLITICA : null,
         },
         clave,
         senal,
@@ -191,7 +193,12 @@ export function FlujoDeReserva(props: Props) {
   };
 
   useEffect(() => {
-    reservarAlTenerSesion.current = (senal) => hacerReserva(senal);
+    reservarAlTenerSesion.current = (senal) => {
+      // Recién con el código confirmado vuelve lo que había quedado apartado.
+      const escritos = persona.recuperar() ?? datos;
+      persona.ingreso(normalizarEmail(escritos.email));
+      return hacerReserva(senal, horario, undefined, escritos);
+    };
   });
   const trabajando = enviando || acceso.enviando;
 
@@ -241,6 +248,11 @@ export function FlujoDeReserva(props: Props) {
     const email = normalizarEmail(datos.email) ?? "";
     setErrores({});
     setMensaje(null);
+    if (emailApartado !== null && email !== emailApartado) {
+      persona.esOtro(email);
+      setMensaje("Para seguir, completá tus datos.");
+      return "sin_enviar";
+    }
     const fallo = await acceso.pedir(email, token);
     if (fallo === null) {
       props.onCodigoEnviado();
@@ -367,7 +379,13 @@ export function FlujoDeReserva(props: Props) {
     }
     return (
       <>
+        {emailApartado !== null && (
+          <p role="status" className="reserva-texto">
+            Tu sesión venció. Ingresá tu email para seguir.
+          </p>
+        )}
         <DatosConVerificacion
+          soloEmail={emailApartado !== null}
           datos={datos}
           onDatos={onDatos}
           errores={errores}

@@ -117,6 +117,15 @@ const CAMPO_CODIGO = "Código de 6 números";
 /** Al sexto número se envía solo. */
 const escribirCodigo = async (codigo: string) => userEvent.type(await screen.findByLabelText(CAMPO_CODIGO), codigo);
 const confirmarTurno = async () => userEvent.click(await screen.findByRole("button", { name: "Confirmar turno" }));
+const VENCIO = "Tu sesión venció. Ingresá tu email para seguir.";
+/** Nada de quien tenía la sesión: ni nombre, ni teléfono, ni email, ni la política aceptada. */
+function soloPideElEmail() {
+  expect(screen.getByLabelText("Email")).toHaveValue("");
+  expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("WhatsApp")).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/Ana Pérez|5550-?0101|ana@ejemplo|Ana@Ejemplo/);
+}
 const reservaHecha = () => screen.findByRole("heading", { name: /^(Listo|Falta el OK del local)/ });
 
 function cuerpos(b: ReturnType<typeof instalarBackend>, clave: string) {
@@ -691,7 +700,7 @@ describe("reservar: errores del pedido de reserva", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Ese horario ya pasó. Elegí otro.");
   });
 
-  it("401 sesion_invalida tras el código: vuelve a los datos, sin mensaje de error y con lo escrito", async () => {
+  it("401 sesion_invalida tras el código: pide solo el email, sin mostrar lo escrito ni dar error", async () => {
     backend({
       [SESION]: [SIN_SESION],
       [CODIGOS]: [CODIGO_ENVIADO],
@@ -702,10 +711,9 @@ describe("reservar: errores del pedido de reserva", () => {
     await escribirDatos();
     await enviarDatos();
     await escribirCodigo("123456");
-    expect(await screen.findByRole("button", { name: "Mandame el código" })).toBeInTheDocument();
+    expect(await screen.findByText(VENCIO)).toHaveAttribute("role", "status");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Nombre")).toHaveValue("Ana Pérez");
-    expect(screen.getByLabelText("Email")).toHaveValue("Ana@Ejemplo.com");
+    soloPideElEmail();
   });
 
   it("409 politica_desactualizada: pide recargar la página", async () => {
@@ -919,9 +927,10 @@ describe("Volver y Atrás después del código", () => {
   const esLaFrase = () => screen.findByRole("button", { name: "Dale, reservar" });
   const esDatos = () => screen.findByRole("button", { name: "Mandame el código" });
 
-  it("sesión vencida: quedan los datos, y del código nuevo se vuelve a los datos y después a la frase", async () => {
+  it("sesión vencida: del código nuevo se vuelve a pedir el email y después a la frase", async () => {
     await hastaDespuesDelCodigo({ [RESERVAS]: [errorDePrueba(401, "sesion_invalida")] });
     await esDatos();
+    await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
     await enviarDatos();
     await screen.findByLabelText(CAMPO_CODIGO);
     act(() => atras());
@@ -1658,5 +1667,101 @@ describe("el foco y las hojas de la reserva", () => {
     await screen.findByRole("button", { name: "Confirmar turno" });
     await accion();
     await waitFor(() => expect(screen.getByRole("heading", { name: "¿A nombre de quién?" })).toHaveFocus());
+  });
+});
+
+describe("vence la sesión: lo escrito es de quien la tenía", () => {
+  const SESION_VENCIDA = errorDePrueba(401, "sesion_invalida");
+  const claves = (b: ReturnType<typeof instalarBackend>) =>
+    b.llamadas.filter((l) => l.clave === RESERVAS).map((l) => l.headers.get("Idempotency-Key"));
+
+  /** Ana reserva con su código; el alta no responde bien (según `reservas`) hasta que la sesión vence. */
+  async function anaYVence(reservas: Rutas[string], extra: Rutas = {}) {
+    const b = backend({ [SESION]: [SIN_SESION], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA], [RESERVAS]: reservas, ...extra });
+    await llegarAlFormulario();
+    await escribirDatos();
+    await enviarDatos();
+    await escribirCodigo("123456");
+    return b;
+  }
+
+  async function ingresarCon(email: string) {
+    await userEvent.type(screen.getByLabelText("Email"), email);
+    await enviarDatos();
+  }
+
+  it("entra otra persona: se borra todo, y su reserva sale con sus datos y otra clave", async () => {
+    const alta = retenida();
+    let n = 0;
+    const b = await anaYVence(() => (n++ === 0 ? SESION_VENCIDA : alta.manejar()));
+    await screen.findByText(VENCIO);
+    soloPideElEmail();
+    await ingresarCon("beto@ejemplo.com");
+    expect(await screen.findByText("Para seguir, completá tus datos.")).toBeInTheDocument();
+    expect(b.cuantas(CODIGOS)).toBe(1);
+    expect(screen.getByLabelText("Email")).toHaveValue("beto@ejemplo.com");
+    expect(screen.getByLabelText("Nombre")).toHaveValue("");
+    expect(screen.getByLabelText("WhatsApp")).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: /política de privacidad/ })).not.toBeChecked();
+
+    await userEvent.type(screen.getByLabelText("Nombre"), "Beto Gómez");
+    await userEvent.type(screen.getByLabelText("WhatsApp"), "11 5550-0202");
+    await userEvent.click(screen.getByRole("checkbox", { name: /política de privacidad/ }));
+    await enviarDatos();
+    await escribirCodigo("123456");
+    await alta.llego;
+    expect(cuerpos(b, RESERVAS)[1]).toMatchObject({ nombre: "Beto Gómez" });
+    expect(claves(b)[1]).not.toBe(claves(b)[0]);
+    await alta.soltar(errorDePrueba(500, "error_interno"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Ana Pérez|ana@ejemplo/i);
+  });
+
+  it("vuelve la misma persona: tras el código reserva con lo suyo y la misma clave", async () => {
+    const alta = retenida();
+    let n = 0;
+    // El primer intento se corta (pudo haberse creado) y el reintento encuentra la sesión vencida.
+    const b = await anaYVence(() => (n++ === 0 ? { status: 500, cuerpo: {} } : n === 2 ? SESION_VENCIDA : alta.manejar()));
+    await userEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await screen.findByText(VENCIO);
+    soloPideElEmail();
+    await ingresarCon("Ana@Ejemplo.com");
+    await screen.findByLabelText(CAMPO_CODIGO);
+    // Hasta confirmar el código no vuelve a verse nada.
+    expect(document.body.textContent).not.toMatch(/Ana Pérez|5550-?0101/);
+    await escribirCodigo("123456");
+    await alta.llego;
+    expect(cuerpos(b, RESERVAS)[2]).toEqual(cuerpos(b, RESERVAS)[0]);
+    expect(claves(b)[2]).toBe(claves(b)[0]);
+    await alta.soltar(errorDePrueba(500, "error_interno"));
+    await userEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(b.cuantas(RESERVAS)).toBe(4));
+    expect(claves(b)[3]).toBe(claves(b)[0]);
+  });
+
+  it("después de «Hacer otra reserva», con la sesión vencida no se ve lo de la anterior", async () => {
+    let sesiones = 0;
+    await anaYVence([reservaOut()], {
+      // Antes del código no hay sesión; después de reservar se consulta por el email; al volver ya venció.
+      [SESION]: () => (sesiones++ === 1 ? CON_SESION : SIN_SESION),
+    });
+    await reservaHecha();
+    await userEvent.click(screen.getByRole("button", { name: "Hacer otra reserva" }));
+    await reservarLaFrase();
+    await screen.findByText(VENCIO);
+    soloPideElEmail();
+  });
+
+  it("la lista de espera abierta con la sesión vencida tampoco muestra lo de la anterior", async () => {
+    let sesiones = 0;
+    await anaYVence([reservaOut()], { [SESION]: () => (sesiones++ === 1 ? CON_SESION : SIN_SESION) });
+    await reservaHecha();
+    await userEvent.click(screen.getByRole("button", { name: "Hacer otra reserva" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Anotate en la lista de espera/ }));
+    const hoja = screen.getByRole("dialog");
+    expect(await within(hoja).findByLabelText("Nombre")).toHaveValue("");
+    expect(within(hoja).getByLabelText("WhatsApp")).toHaveValue("");
+    expect(within(hoja).getByLabelText("Email")).toHaveValue("");
+    expect(within(hoja).getByRole("checkbox")).not.toBeChecked();
   });
 });

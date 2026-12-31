@@ -105,6 +105,10 @@ Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque 
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
 cookie de sesión (`HttpOnly`).
 
+## Si la sesión vence
+
+Lo escrito es de quien había ingresado (`reserva/useLoEscrito.ts`). Al vencer la sesión sale de la pantalla y la reserva pide solo el email: con el mismo, tras confirmar el código vuelven los datos y la clave del intento (un reintento no duplica el turno); con otro, o si no se puede saber de quién era, se borra todo. La lista de espera descarta además los pedidos, el resultado y las respuestas que lleguen tarde.
+
 ## Lista de espera
 
 Con los horarios ya consultados, debajo de la frase está "¿No te sirve ninguno? Anotate en la lista de espera", que abre una

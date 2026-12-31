@@ -7,7 +7,7 @@ import type { EstadoDeHorarios, Horario } from "../../compartido/horarios/tipos"
 import { Sello } from "./reserva/talon/Sello";
 import { Talon } from "./reserva/talon/Talon";
 import { HorariosDelServicio, type AccionesDeHorarios } from "./HorariosDelServicio";
-import { DATOS_VACIOS, type DatosDelFormulario } from "./reserva/datos";
+import { useLoEscrito } from "./reserva/useLoEscrito";
 import { AlmacenDeIntento } from "./reserva/intento";
 import { HojaDeEspera } from "./reserva/espera/HojaDeEspera";
 import { FlujoDeReserva, type ReservaHecha } from "./reserva/FlujoDeReserva";
@@ -83,9 +83,9 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
 
   const [abierta, setAbierta] = useState<Palabra | null>(null);
   const [enEspera, setEnEspera] = useState(false);
-  const [datos, setDatos] = useState<DatosDelFormulario>(DATOS_VACIOS);
   // La clave del intento de reserva sobrevive a volver a la frase: un reintento tras un corte no duplica el turno.
   const [intento] = useState(() => new AlmacenDeIntento());
+  const persona = useLoEscrito(intento);
   const [hecha, setHecha] = useState<ReservaHecha | null>(null);
 
   const ubicacion = useLocation();
@@ -151,8 +151,7 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
         horario={horario}
         candidatos={candidatos}
         zona={zona}
-        datos={datos}
-        onDatos={setDatos}
+        persona={persona}
         intento={intento}
         nivel={nivel as 2 | 3}
         onCodigoEnviado={() => void irA(3)}
@@ -282,8 +281,7 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
           diaInicial={fechaEnZona(instanteDe(horario?.inicio ?? "") ?? ahoraDelServidor(), zona)}
           ultimaFecha={estado.tipo === "listo" ? (estado.masFechas?.ultimaFecha ?? null) : null}
           sinLugar={sinLugarEse}
-          datos={datos}
-          onDatos={setDatos}
+          lo={persona}
           onCerrar={() => setEnEspera(false)}
         />
       )}

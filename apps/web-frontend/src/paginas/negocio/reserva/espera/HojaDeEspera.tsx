@@ -13,11 +13,12 @@ import { mensajeAlCerrarSesion } from "../../../../compartido/mensajesDeError";
 import { VERSION_POLITICA } from "../../../../politica";
 import { CodigoDeReserva } from "../CodigoDeReserva";
 import { DatosConVerificacion } from "../DatosConVerificacion";
-import { DATOS_VACIOS, normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "../datos";
+import { normalizarNombre, validarDatos, type CampoDelFormulario, type ErroresDelFormulario } from "../datos";
 import { FormularioDeDatos } from "../FormularioDeDatos";
 import { textoDelPedido } from "../mensajes";
 import { Hoja } from "../talon/Hoja";
 import { normalizarTelefono } from "../telefono";
+import { useDuenoDeLoEscrito, type LoEscrito } from "../useLoEscrito";
 import { sesionConLoEscrito, useSesionDelNegocio } from "../useSesionDelNegocio";
 import { useUnoALaVez } from "../useUnoALaVez";
 import { Cargando } from "./Cargando";
@@ -43,8 +44,8 @@ interface Props {
   /** Se sabe que ese día no tiene ningún horario libre. */
   sinLugar: (dia: string) => boolean;
   /** Lo escrito lo comparte con la reserva y vive en memoria, en quien monta esto. */
-  datos: DatosDelFormulario;
-  onDatos: (datos: DatosDelFormulario) => void;
+  /** Lo escrito y de quién es, compartido con la reserva. */
+  lo: LoEscrito;
   onCerrar: () => void;
 }
 
@@ -53,7 +54,8 @@ interface Props {
  * reserva, y con sesión los pedidos propios con su baja. La app no avisa sola cuando se libera un lugar: los textos no lo
  * prometen.
  */
-export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ultimaFecha, sinLugar, datos, onDatos, onCerrar }: Props) {
+export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ultimaFecha, sinLugar, lo, onCerrar }: Props) {
+  const { datos, setDatos: onDatos } = lo;
   const { sesion, setSesion, recargar } = useSesionDelNegocio(slug);
   const { enviando, ejecutar } = useUnoALaVez();
   const [franja, setFranja] = useState<Franja>("manana");
@@ -76,7 +78,8 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
   const anotarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => anotarAlTenerSesion.current(senal) });
   // Cambia cada vez que se deja de ser quien se era: lo que responda un pedido de antes se descarta.
-  const persona = useRef(0);
+  const vuelta = useRef(0);
+  useDuenoDeLoEscrito(lo, sesion);
   const trabajando = enviando || acceso.enviando || ingresoEnVuelo;
 
   const errorDelDia = (): string | null => {
@@ -112,9 +115,9 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
    * lo escrito. Los pedidos los descarta `usePedidosEnEspera` al cambiar la sesión.
    */
   const olvidarPersona = () => {
-    persona.current += 1;
+    vuelta.current += 1;
     limpiar();
-    onDatos(DATOS_VACIOS);
+    lo.olvidar();
     acceso.pedirOtro();
     setFicha(null);
     setHecho(null);
@@ -128,7 +131,7 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
 
   const anotar = async (senal: AbortSignal) => {
     limpiar();
-    const deQuien = persona.current;
+    const deQuien = vuelta.current;
     // Con el código recién canjeado ya hay sesión: si algo falla, la pantalla pasa a la de confirmar.
     const quedarConfirmando = () => setSesion((s) => sesionConLoEscrito(s, datos));
     try {
@@ -146,14 +149,14 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
         },
         senal,
       );
-      if (senal.aborted || persona.current !== deQuien) return;
+      if (senal.aborted || vuelta.current !== deQuien) return;
       quedarConfirmando();
       acceso.pedirOtro();
       setFicha(null);
       setHecho(pedido);
       pedidos.agregar(pedido);
     } catch (e) {
-      if (senal.aborted || persona.current !== deQuien) return;
+      if (senal.aborted || vuelta.current !== deQuien) return;
       const fallo = falloAlAnotar(e);
       if (fallo.tipo === "sesion") return alVencerLaSesion(fallo.mensaje);
       quedarConfirmando();
@@ -187,8 +190,8 @@ export function HojaDeEspera({ slug, zona, servicio, profesional, diaInicial, ul
       setBaja(null);
       setFalla(null);
       setBorrando(pedido.id);
-      const deQuien = persona.current;
-      const yaNoEs = () => senal.aborted || persona.current !== deQuien;
+      const deQuien = vuelta.current;
+      const yaNoEs = () => senal.aborted || vuelta.current !== deQuien;
       const alCerrarPedido = (resultado: { tipo: "hecho" | "error"; mensaje: string }) => {
         setBaja(resultado);
         setHecho((h) => (h?.id === pedido.id ? null : h));

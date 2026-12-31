@@ -16,6 +16,7 @@ export function DatosConVerificacion({
   textoEnviando,
   onErrores,
   onEnviar,
+  soloEmail = false,
 }: {
   datos: DatosDelFormulario;
   onDatos: (d: DatosDelFormulario) => void;
@@ -27,11 +28,14 @@ export function DatosConVerificacion({
   textoEnviando: string;
   onErrores: (errores: ErroresDelFormulario, texto?: string | null) => void;
   onEnviar: (token: string | null) => Promise<ResultadoDeEnvio>;
+  /** Solo se pide el email: quien vuelve a ingresar tras vencer su sesión no ve lo que había escrito. */
+  soloEmail?: boolean;
 }) {
   const turnstile = useTurnstile("pedir_codigo", FALLA_DE_VERIFICACION);
   const [falta, setFalta] = useState(false);
   const enviar = async () => {
-    const encontrados = validarDatos(datos, { email: true });
+    let encontrados = validarDatos(datos, { email: true });
+    if (soloEmail) encontrados = encontrados.email === undefined ? {} : { email: encontrados.email };
     if (Object.keys(encontrados).length > 0) {
       setFalta(false);
       onErrores(encontrados);
@@ -52,6 +56,8 @@ export function DatosConVerificacion({
       onDatos={onDatos}
       errores={errores}
       conEmail
+      conDatos={!soloEmail}
+      conPolitica={!soloEmail}
       mensaje={mensaje}
       enviando={enviando}
       textoBoton={textoBoton}
