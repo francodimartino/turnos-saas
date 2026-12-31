@@ -43,6 +43,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   booking_moved_by_customer: "Turno movido por el cliente",
   booking_pack_granted: "Pack asignado",
   booking_pending_released_on_move: "Turno pendiente liberado al mover otro",
+  booking_reassigned: "Turno pasado a otra persona",
   booking_rejected: "Turno rechazado",
   bookings_cancelled_in_bulk: "Cancelación de varios turnos",
   calendar_scrub_discarded: "Limpieza de Calendar descartada",
