@@ -337,7 +337,10 @@ async def _tanda(
     avisadas = {f["end_customer_id"]: f["enviado_at"] for f in filas if f["enviado_at"] is not None}
     faltan = [i for i in fichas if i not in avisadas]
     ya = sorted(avisadas, key=lambda i: avisadas[i])
-    return (faltan + ya)[:TANDA_DE_AVISOS], max(0, len(faltan) - TANDA_DE_AVISOS)
+    # Si todos entran en una tanda van juntos; si no, no se mezcla a quienes faltan con quienes ya lo recibieron, para
+    # que la pantalla sepa cuándo se terminó.
+    tanda = faltan if faltan and len(fichas) > TANDA_DE_AVISOS else faltan + ya
+    return tanda[:TANDA_DE_AVISOS], max(0, len(faltan) - TANDA_DE_AVISOS)
 
 
 async def borradores_de_hueco(
@@ -350,7 +353,8 @@ async def borradores_de_hueco(
     vuelven aparte en `sin_telefono`, sin aviso.
 
     Se preparan de a `TANDA_DE_AVISOS`: primero quienes todavía no recibieron el aviso de este espacio (en el orden en
-    que se anotaron) y después, si sobra lugar, quienes lo recibieron hace más tiempo. `restantes` cuenta a quienes
+    que se anotaron) y después quienes lo recibieron hace más tiempo; si no entran todos en una tanda, estos vuelven
+    recién cuando no falta nadie. `restantes` cuenta a quienes
     faltan avisar y quedaron fuera de la tanda: con los envíos de esta confirmados, el pedido siguiente sigue por ellos.
     El cupo de todos los enlaces de la tanda se toma antes de emitir el primero: si no alcanza, no se emite ninguno
     ni se gasta cupo. No revoca los avisos anteriores: uno deja de servir cuando empieza su horario o su pedido se
