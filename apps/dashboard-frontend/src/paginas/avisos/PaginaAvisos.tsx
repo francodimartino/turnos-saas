@@ -1,7 +1,8 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { guardarAvisos, leerAvisos, type AvisosNegocio, type CambioAvisos, type DestinatarioAvisos } from "../../api/avisos";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
+import { Interruptor } from "../../compartido/Interruptor";
 import { EstadoVacio } from "../../compartido/ui/Estados";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
@@ -16,40 +17,6 @@ const borradorDe = (datos: AvisosNegocio): Record<string, Preferencia> =>
   Object.fromEntries(datos.staff.map((p) => [p.id, { recibe: p.recibe_avisos, email: p.canal_email }]));
 
 const etiquetaDe = (p: DestinatarioAvisos, i: number) => p.nombre ?? p.email ?? `Persona ${i + 1}`;
-
-/** Un interruptor: nombre y explicación a la izquierda; el estado, escrito (Sí o No), a la derecha. */
-function Interruptor({ nombre, explicacion, etiqueta, activo, deshabilitado, alCambiar }: {
-  nombre: string;
-  explicacion: string;
-  /** Nombre accesible: el visible más la persona. */
-  etiqueta: string;
-  activo: boolean;
-  deshabilitado: boolean;
-  alCambiar?: (activo: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <label className="ui-casilla avisos-interruptor">
-      <span className="avisos-textos">
-        <strong>{nombre}</strong>
-        <small id={id}>{explicacion}</small>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={etiqueta}
-        aria-describedby={id}
-        checked={activo}
-        disabled={deshabilitado}
-        readOnly={alCambiar === undefined}
-        onChange={alCambiar === undefined ? undefined : (e) => alCambiar(e.target.checked)}
-      />
-      <span className="avisos-estado" aria-hidden="true">
-        {activo ? "Sí" : "No"}
-      </span>
-    </label>
-  );
-}
 
 function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
   const [datos, setDatos] = useState(inicial);

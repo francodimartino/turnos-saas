@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { completarCallbackCalendar } from "../api/calendar";
 import { ErrorApi } from "../api/cliente";
 import { esResultadoConocido } from "./calendar/resultados";
+import "../compartido/ajustes.css";
 
 /**
  * Vuelta de Google cuando `GOOGLE_OAUTH_REDIRECT_URI` apunta al dashboard: lee `code`, `state` y `error` de la
@@ -34,5 +35,12 @@ export function CalendarCallback() {
     );
   }, [consulta, navegar]);
 
-  return <p role="status">Conectando con Google Calendar…</p>;
+  return (
+    <section className="ajustes">
+      <h1>Google Calendar</h1>
+      <p role="status" aria-busy="true" className="ajustes-tarjeta">
+        Conectando con Google Calendar…
+      </p>
+    </section>
+  );
 }
