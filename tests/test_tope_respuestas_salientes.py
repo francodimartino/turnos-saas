@@ -240,6 +240,30 @@ def test_una_respuesta_comprimida_y_cortada_es_un_error(red, sobran):
         _pedir()
 
 
+class _EnPartes(_Partes):
+    """Cuerpo que llega en las partes dadas."""
+
+    def __init__(self, *partes: bytes) -> None:
+        super().__init__(b"", len(partes))
+        self.partes = partes
+
+    async def __aiter__(self):
+        for parte in self.partes:
+            yield parte
+
+
+@pytest.mark.parametrize("juntas", [True, False])
+@pytest.mark.parametrize("sobran", [0, 8])
+def test_lo_que_sigue_al_final_del_gzip_es_un_error(red, juntas, sobran):
+    """Un gzip de varios miembros se leería solo hasta el primero: lo que sigue, entero o cortado, no se ignora."""
+    primera, segunda = gzip.compress(b'{"ok": true}'), gzip.compress(b'{"resto": "0123456789"}')
+    segunda = segunda[: len(segunda) - sobran]
+    red["cuerpo"] = primera + segunda if juntas else _EnPartes(primera, segunda)
+    red["cabeceras"] = {"content-encoding": "gzip"}
+    with pytest.raises(httpx.DecodingError):
+        _pedir()
+
+
 def test_una_respuesta_sin_cuerpo_que_se_declara_comprimida_no_es_un_error(red):
     red["cuerpo"] = b""
     red["cabeceras"] = {"content-encoding": "gzip"}
