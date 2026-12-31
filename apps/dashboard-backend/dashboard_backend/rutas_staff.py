@@ -33,12 +33,14 @@ Invitaciones: quien pide tiene que ser owner vivo (403 `no_es_owner`, que no gas
 pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día (`staff`);
 agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Toda persona invitada
 queda como invitación pendiente, tenga o no cuenta el email, y nada de lo que ve quien invita distingue los dos casos:
-un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Supabase y queda aceptado al confirmar;
-uno con cuenta confirmada recibe, después de la respuesta, un email con el nombre de este negocio y el enlace para
-aceptar. La respuesta es la misma en los dos casos (201 `creado: true`) y tarda al menos
-`staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros negocios. Reinvitar a quien está pendiente es 200
-`creado: false`, y también a quien aceptó sin haber confirmado su cuenta. Desactivado, o aceptado con la cuenta
-confirmada, es 409 `staff_ya_en_este_negocio`. Un rechazo
+un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Supabase, y al confirmar queda aceptado solo
+si es la única pertenencia vigente de la cuenta (si no, la acepta con su sesión); uno con cuenta confirmada recibe,
+después de la respuesta, un email con el nombre de este negocio y el enlace para aceptar. La respuesta es la misma en los
+dos casos (201 `creado: true`) y tarda al menos `staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros
+negocios. Reinvitar a quien está pendiente es 200 `creado: false`, y también a quien aceptó sin haber confirmado su
+cuenta. Un email que el equipo muestra en una fila desactivada, o de quien aceptó con la cuenta confirmada, es 409
+`staff_ya_en_este_negocio`. Un email que el negocio no conoce, de alguien que ya tiene una fila con otro, crea una
+invitación sin cuenta: responde y se lista igual, no se puede aceptar y el email queda hasta la purga del negocio. Un rechazo
 definitivo de la API es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
 
 Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los topes de la

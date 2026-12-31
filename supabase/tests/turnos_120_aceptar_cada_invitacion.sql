@@ -3,7 +3,7 @@
 -- demás las encuentra y acepta la propia cuenta. Un negocio con la invitación pendiente sigue viendo solo el email con
 -- el que invitó.
 begin;
-select plan(19);
+select plan(24);
 
 -- d1: invitada por A y B sin confirmar. d2: invitada solo por A. d3: con A ya aceptada y B pendiente.
 insert into auth.users (id, email) values
@@ -92,6 +92,47 @@ select ok(pg_temp.aceptada('d3') and not pg_temp.aceptada('d4'),
 select is(pg_temp.aceptada('d5'), false, 'una invitación dada de baja no se acepta sola');  -- 18
 select ok(not pg_temp.aceptada('d6') and not pg_temp.aceptada('d7'),
   'un negocio suspendido no está dado de baja: con dos no se acepta ninguna');  -- 19
+
+-- La policy de la invitación sin cuenta, con el rol del panel en el contexto de A
+do $$
+begin
+  execute 'grant dashboard_service to current_user with inherit false, set true';
+end
+$$;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000120c8', 'policy-120@ejemplo.invalid');
+create function pg_temp.alta(p_columnas text, p_valores text) returns text language plpgsql as $$
+declare
+  v_res text := 'ok';
+begin
+  perform set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000120a1', true);
+  set role dashboard_service;
+  begin
+    execute format('insert into public.tenant_users (%s) values (%s)', p_columnas, p_valores);
+  exception when others then
+    v_res := 'err ' || sqlstate;
+  end;
+  reset role;
+  return v_res;
+end
+$$;
+select is(pg_temp.alta('tenant_id, pending_invite_email',
+  $v$'00000000-0000-0000-0000-0000000120a1', 'sin-cuenta-120@ejemplo.invalid'$v$), 'ok',
+  'sin cuenta, sin rol de owner y pendiente: entra');  -- 20
+select is(pg_temp.alta('tenant_id, is_owner, pending_invite_email',
+  $v$'00000000-0000-0000-0000-0000000120a1', true, 'owner-120@ejemplo.invalid'$v$), 'err 42501',
+  'con is_owner no entra');  -- 21
+select is(pg_temp.alta('tenant_id, aceptada_at, pending_invite_email',
+  $v$'00000000-0000-0000-0000-0000000120a1', now(), 'ya-120@ejemplo.invalid'$v$), 'err 42501',
+  'con aceptada_at no entra');  -- 22
+select is(pg_temp.alta('tenant_id, pending_invite_email',
+  $v$'00000000-0000-0000-0000-0000000120a2', 'ajeno-120@ejemplo.invalid'$v$), 'err 42501',
+  'en otro negocio no entra');  -- 23
+-- Con cuenta la fila es un alta común: el disparador anula el email antes de que la policy lo evalúe
+select pg_temp.alta('tenant_id, auth_user_id, pending_invite_email',
+  $v$'00000000-0000-0000-0000-0000000120a1', '00000000-0000-0000-0000-0000000120c8', 'con-cuenta-120@ejemplo.invalid'$v$);
+select ok((select pending_invite_email is null from public.tenant_users
+            where auth_user_id = '00000000-0000-0000-0000-0000000120c8'),
+  'con auth_user_id el email no se guarda');  -- 24
 
 select * from finish();
 rollback;
