@@ -345,7 +345,7 @@ Las reglas y el SQL están en `agenda.py` y `lista_espera.py`, sin FastAPI; el d
 
 ## Mensajes de WhatsApp a mano (`rutas_mensajes.py`)
 
-Todas exigen `approve_bookings`. El sistema no manda nada; un borrador no registra ningún envío (`ARCHITECTURE.md` §7.1).
+Todas exigen `approve_bookings` **y** `view_bookings`; sin alguno de los dos, 403. El sistema no manda nada; un borrador no registra ningún envío (`ARCHITECTURE.md` §7.1).
 
 | Método y ruta | Cuerpo | Resultado |
 |---|---|---|

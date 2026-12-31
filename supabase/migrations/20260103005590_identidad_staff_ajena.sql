@@ -2,30 +2,34 @@
 -- de quien aceptó la pertenencia y sigue activo. De una invitación sin aceptar o de una persona dada de baja ve lo que
 -- él mismo cargó o ya conocía, aunque la persona haya cambiado después sus datos desde otro negocio.
 --
+--   * tenant_users.identidad_congelada: la baja congela la identidad. Desde ahí el negocio ve solo lo conocido, aunque
+--     la reactive; se descongela únicamente con una aceptación nueva de la persona (aceptada_at cambia a otro valor).
 --   * tenant_users.email_conocido y nombre_conocido (text, null): lo que este negocio conoce de la persona. Sin grants:
 --     las apps no las leen ni las escriben. Las completa el disparador tenant_users_conocer_identidad (SECURITY
 --     DEFINER, porque lee auth.users y el rol del panel no puede): al vincular la cuenta, el email (la cuenta se buscó
 --     o se creó con el que cargó el negocio); al dar de baja a quien había aceptado, el email y el nombre que el
---     negocio estaba viendo.
+--     negocio estaba viendo. Congelada, no los pisa.
 --   * identidad_staff_de_tenant (la vista de un negocio) devuelve los datos de la cuenta solo con la pertenencia
---     aceptada y activa; si no, display_name, lo conocido o lo guardado en la invitación. Nunca raw_user_meta_data.
+--     aceptada, activa y sin congelar; si no, display_name, lo conocido o lo guardado en la invitación. Nunca raw_user_meta_data.
 --   * get_tenant_staff_identity: igual para dashboard_service; platform_admin (soporte de la plataforma) sigue viendo
 --     los datos actuales de la cuenta.
 --   * purge_tenant_data anula además las dos columnas (dato personal). El resto es igual a la versión de
 --     20260103005430.
 --
--- Filas que ya existen: solo se completa el email de las cuentas que nunca confirmaron (no pudieron entrar, así que no
+-- Filas que ya existen: las dadas de baja quedan congeladas. Solo se completa el email de las cuentas que nunca confirmaron (no pudieron entrar, así que no
 -- cambiaron el que se cargó). De las demás sin aceptar o dadas de baja no se sabe qué conocía el negocio: quedan en
 -- null y el panel las muestra sin email.
 --
 -- No es destructiva. Cómo volver atrás: drop trigger tenant_users_conocer_identidad on public.tenant_users; drop
 -- function public.tenant_users_conocer_identidad(); volver a crear con `create or replace`
 -- identidad_staff_de_tenant y get_tenant_staff_identity como en 20260103005420 y purge_tenant_data como en
--- 20260103005430; alter table public.tenant_users drop column email_conocido, drop column nombre_conocido.
+-- 20260103005430; alter table public.tenant_users drop column email_conocido, drop column nombre_conocido,
+-- drop column identidad_congelada.
 
 alter table public.tenant_users
   add column email_conocido text null,
-  add column nombre_conocido text null;
+  add column nombre_conocido text null,
+  add column identidad_congelada boolean not null default false;
 
 create function public.tenant_users_conocer_identidad()
 returns trigger
@@ -38,22 +42,29 @@ declare
   v_email text;
   v_nombre text;
 begin
-  if new.auth_user_id is null then
-    return new;
-  end if;
-  -- Anidados: en un insert no hay `old` que mirar
   if tg_op = 'UPDATE' then
-    if old.auth_user_id is not distinct from new.auth_user_id then
-      if old.is_active and not new.is_active and old.aceptada_at is not null then
+    -- La baja congela. Lo que se ve se guarda solo si no estaba ya congelada: reactivar y volver a dar de baja no lo pisa
+    if old.is_active and not new.is_active then
+      if not old.identidad_congelada and old.aceptada_at is not null and new.auth_user_id is not null then
         select au.email::text, au.raw_user_meta_data ->> 'full_name' into v_email, v_nombre
           from auth.users au where au.id = new.auth_user_id;
         new.email_conocido := v_email;
         new.nombre_conocido := v_nombre;
       end if;
+      new.identidad_congelada := true;
+    end if;
+    -- Solo una aceptación nueva de la persona descongela
+    if new.aceptada_at is not null and new.aceptada_at is distinct from old.aceptada_at then
+      new.identidad_congelada := false;
+    end if;
+    if old.auth_user_id is not distinct from new.auth_user_id then
       return new;
     end if;
   end if;
-  select au.email::text into new.email_conocido from auth.users au where au.id = new.auth_user_id;
+  -- al vincular la cuenta, salvo congelada
+  if new.auth_user_id is not null and not new.identidad_congelada then
+    select au.email::text into new.email_conocido from auth.users au where au.id = new.auth_user_id;
+  end if;
   return new;
 end
 $$;
@@ -62,7 +73,7 @@ revoke all on function public.tenant_users_conocer_identidad()
   from public, anon, authenticated, service_role;
 
 create trigger tenant_users_conocer_identidad
-  before insert or update of auth_user_id, is_active on public.tenant_users
+  before insert or update of auth_user_id, is_active, aceptada_at on public.tenant_users
   for each row execute function public.tenant_users_conocer_identidad();
 
 -- Toca las filas de todos los negocios sin contexto: capacidad `purga` del dueño de la tabla (docs/force-rls.md).
@@ -72,6 +83,7 @@ update public.tenant_users tu
   from auth.users au
  where au.id = tu.auth_user_id
    and au.email_confirmed_at is null;
+update public.tenant_users set identidad_congelada = true where not is_active;
 select set_config('application_name', '', true);
 
 create or replace function public.identidad_staff_de_tenant(p_tenant_id uuid)
@@ -86,6 +98,7 @@ as $$
     from public.tenant_users tu
     -- sin pertenencia vigente no se lee la cuenta
     left join auth.users au on au.id = tu.auth_user_id and tu.is_active and tu.aceptada_at is not null
+      and not tu.identidad_congelada
    where tu.tenant_id = p_tenant_id
    order by tu.created_at, tu.id
 $$;

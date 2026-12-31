@@ -19,7 +19,8 @@ de la cuenta viven en `auth.users`, que este rol no lee: el listado los pide a `
 (SECURITY DEFINER; solo responde por el tenant del contexto). El nombre y el email no van a `audit_log` ni a logs:
 cada cambio queda con ids y claves de permiso.
 La base entrega el email y el nombre actuales de la cuenta solo de quien aceptó y sigue activo; de una invitación sin
-aceptar o de una baja, lo que este negocio ya conocía (`email_conocido`, `display_name`), o nada.
+aceptar o de una baja, lo que este negocio ya conocía (`email_conocido`, `display_name`), o nada. La baja congela eso:
+reactivar no lo descongela, solo una aceptación nueva de la persona.
 
 Invitar (`invitar`) es la única operación que no cabe en una sola transacción, a propósito: llama a la Auth Admin
 API (red, sin límite corto de tiempo) y no debe retener una conexión del pool mientras espera. Por eso `invitar_staff`

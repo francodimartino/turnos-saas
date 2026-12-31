@@ -172,6 +172,15 @@ async def test_el_negocio_no_ve_los_datos_nuevos_y_soporte_si(conectar_como, db_
         assert vista["email"] == viejo
         assert vista["nombre"] == ("Viejo" if estado == "dada_de_baja" else None)
 
+        if estado == "dada_de_baja":
+            # Reactivar y volver a dar de baja desde el panel no descongela lo conocido.
+            for activo in (True, False, True):
+                async with panel.transaction():
+                    await panel.execute("select set_config('app.current_tenant_id', $1, true)", str(escenario["a"]))
+                    await panel.execute("update public.tenant_users set is_active = $2 where id = $1", fila, activo)
+                vista = {f["tenant_user_id"]: f for f in await _llamar(panel, escenario["a"], escenario["a"])}[fila]
+                assert (vista["email"], vista["nombre"]) == (viejo, "Viejo")
+
         soporte = await conectar_como("platform_admin")
         vista = {f["tenant_user_id"]: f for f in await _llamar(soporte, escenario["a"])}[fila]
         assert (vista["email"], vista["nombre"]) == (nuevo, "Nuevo")
