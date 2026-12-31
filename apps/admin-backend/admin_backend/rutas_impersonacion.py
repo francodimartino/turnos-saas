@@ -28,7 +28,6 @@ Router de módulo (`router`, registrado con `include_router`): la sesión y los 
 `platform_admin_readonly` para leer) se toman con `Depends` de `app.state` (`dependencias`); `_vista` los recibe.
 """
 
-import datetime
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -40,6 +39,7 @@ from platform_admin import TenantNoEncontrado
 from platform_audit import registrar
 from platform_auth import SesionAdmin
 from platform_tenancy import admin_tx, readonly_tx
+from turnos_http.fechas import Instante
 
 from admin_backend import eventos
 from admin_backend.acceso_datos import validar_motivo_de_acceso
@@ -114,8 +114,8 @@ async def bookings(
     admin: Admin,
     motivo: Motivo,
     pools: PoolsDeps,
-    desde: datetime.datetime,
-    hasta: datetime.datetime,
+    desde: Instante,
+    hasta: Instante,
     estados: Annotated[list[str] | None, Query()] = None,
     professional_id: uuid.UUID | None = None,
     limite: Limite = tq.consultas.LIMITE_POR_DEFECTO,
