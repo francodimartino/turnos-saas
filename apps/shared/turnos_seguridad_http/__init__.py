@@ -1,4 +1,5 @@
-"""Seguridad HTTP compartida por los tres backends: headers de seguridad y tope de tamaño del body.
+"""Seguridad HTTP compartida por los tres backends: headers de seguridad, tope de tamaño del body y, en los clientes
+salientes, destinos permitidos y tope de tamaño de la respuesta.
 
 Orden recomendado en cada app (el último `add_middleware` es el más externo):
 logs > `MiddlewareHeadersSeguridad` > `MiddlewareOrigenVerificado` > CORS > `MiddlewareLimiteBody` >
@@ -25,8 +26,12 @@ from .middleware import (
     limite_body_desde_entorno,
 )
 from .origen import ConfigOrigen, MiddlewareOrigenVerificado
+from .tope_respuesta import MAXIMO_BYTES_RESPUESTA, RespuestaDemasiadoGrande, TransporteConTope
 
 __all__ = [
+    "MAXIMO_BYTES_RESPUESTA",
+    "RespuestaDemasiadoGrande",
+    "TransporteConTope",
     "HOSTS_EXTERNOS_FIJOS",
     "DestinoProhibido",
     "TransporteSeguro",

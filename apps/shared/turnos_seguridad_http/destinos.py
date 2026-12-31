@@ -29,6 +29,8 @@ from urllib.parse import urlsplit
 import httpx
 from turnos_config import ConfigInvalida, es_produccion
 
+from .tope_respuesta import TransporteConTope
+
 HOSTS_EXTERNOS_FIJOS = frozenset(
     {
         "api.resend.com",
@@ -210,12 +212,13 @@ def transporte_seguro_para(
     pedido sale al host permitido y el 3xx llega al llamador como una respuesta más.
 
     Única excepción: si alguna URL base es `http` hacia una máquina local (loopback, `host.docker.internal` o el
-    simulador `telegram-sim` del entorno local), fuera de producción se devuelve el transporte real sin validar.
+    simulador `telegram-sim` del entorno local), fuera de producción se devuelve el transporte real sin validar
+    el destino. En los dos casos las respuestas tienen tope de tamaño (`tope_respuesta.py`).
     En producción (`es_produccion` sobre `entorno`, por defecto el del proceso) esa URL se rechaza con
     `ConfigInvalida`, igual que una URL `https` hacia `localhost` o una IP literal privada, de loopback o link-local
     (`host_no_publico`): fallaría en cada pedido y es mejor que el arranque lo diga. La URL no va en el mensaje.
     """
-    real = interno if interno is not None else httpx.AsyncHTTPTransport()
+    real = TransporteConTope(interno if interno is not None else httpx.AsyncHTTPTransport())
     produccion = es_produccion(os.environ if entorno is None else entorno)
     if any(_es_http_local(u) for u in urls_base):
         if produccion:
