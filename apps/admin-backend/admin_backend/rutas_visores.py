@@ -27,7 +27,6 @@ El `secret` entra por el body, viaja hasta Vault y no vuelve: la respuesta es so
 integration_type, webhook_key}`. Nunca se loguea (el log de requests no incluye cuerpos) ni se repite en errores.
 """
 
-import datetime
 import logging
 import re
 import uuid
@@ -39,6 +38,7 @@ from fastapi import APIRouter, Depends, Query
 from platform_auth import SesionAdmin
 from platform_secrets import Secreto
 from pydantic import BaseModel, ConfigDict
+from turnos_http.fechas import Instante
 
 from admin_backend import eventos
 from admin_backend.dependencias import pool_admin, sesion_admin, totp_reciente
@@ -95,8 +95,8 @@ async def audit_log(
     obtener_pool: Pool,
     action: str | None = None,
     actor_type: str | None = None,
-    desde: datetime.datetime | None = None,
-    hasta: datetime.datetime | None = None,
+    desde: Instante | None = None,
+    hasta: Instante | None = None,
     limit: int = Query(100, ge=1, le=pa.auditoria.LIMITE_MAXIMO),
     offset: int = Query(0, ge=0, le=2_147_483_647),
 ) -> list[pa.EntradaAudit]:
