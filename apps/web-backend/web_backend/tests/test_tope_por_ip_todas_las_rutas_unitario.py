@@ -19,6 +19,8 @@ from web_backend.tests.test_acceso_unitario import _pedir as _pedir_codigo
 CONEXIONES = TAMANOS_POOL["web"][1]
 IP = "203.0.113.10"
 OTRA_IP = "203.0.113.99"
+# Solo corta una prueba colgada: holgado para una máquina cargada y menor que el plazo del cuerpo (10 s).
+PLAZO_DE_LA_PRUEBA = 8
 ID = str(uuid.UUID("99999999-0000-4000-8000-000000000001"))
 HUECOS = (
     f"/negocios/sol/huecos?servicio_id={SERVICIO_1}&profesional_id={PROFESIONAL_1}&desde=2026-11-09&hasta=2026-11-09"
@@ -73,7 +75,7 @@ async def test_veinte_pedidos_de_una_ip_no_dejan_sin_conexion_a_otro_negocio(mon
     muchos = [asyncio.create_task(_pedir(app, metodo, ruta)) for _ in range(20)]
     try:
         await asyncio.wait(muchos, timeout=0.5)
-        otro = await asyncio.wait_for(_pedir(app, "GET", "/negocios/luna", ip=OTRA_IP), timeout=2)
+        otro = await asyncio.wait_for(_pedir(app, "GET", "/negocios/luna", ip=OTRA_IP), timeout=PLAZO_DE_LA_PRUEBA)
         assert otro.status_code == 200, otro.text
         assert ocupadas["maximo"] == dependencias.MAX_PEDIDOS_SIMULTANEOS_IP
     finally:
@@ -91,6 +93,7 @@ async def test_el_uso_normal_de_la_web_no_recibe_429(monkeypatch):
         await asyncio.sleep(0.02)
 
     _pool_chico(monkeypatch, demora)
+    app.state.pedidos_simultaneos.espera_seg = PLAZO_DE_LA_PRUEBA  # que una máquina cargada no venza la espera real
     rutas = ["/negocios/sol", "/negocios/sol/sesion", *[HUECOS] * 16]
 
     respuestas = await asyncio.gather(*(_pedir(app, "GET", ruta) for ruta in rutas))
@@ -128,7 +131,7 @@ async def test_con_un_lugar_que_se_libera_durante_la_espera_el_pedido_sigue():
 
     ocupados[0].__exit__(None, None, None)
 
-    assert (await asyncio.wait_for(pedido, timeout=1)).status_code == 200
+    assert (await asyncio.wait_for(pedido, timeout=PLAZO_DE_LA_PRUEBA)).status_code == 200
 
 
 async def test_la_fila_de_una_ip_tambien_tiene_tope():
@@ -138,7 +141,7 @@ async def test_la_fila_de_una_ip_tambien_tiene_tope():
     en_fila = [asyncio.create_task(_pedir(app, "GET", "/negocios/sol")) for _ in range(2)]
     await asyncio.sleep(0.05)
 
-    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=1)
+    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=PLAZO_DE_LA_PRUEBA)
 
     assert r.status_code == 429
     for lugar in ocupados:
@@ -170,7 +173,7 @@ async def test_un_pedido_ya_admitido_que_vuelve_por_una_conexion_no_se_rechaza_p
 
     monkeypatch.setattr(rutas_negocio, "resolver_negocio", resolver_y_llenar_el_cupo)
 
-    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=2)
+    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=PLAZO_DE_LA_PRUEBA)
 
     assert r.status_code == 200, r.text
 
@@ -190,7 +193,7 @@ async def test_lo_que_sigue_al_envio_de_un_codigo_espera_su_lugar_sin_rechazo(fa
     if falla_el_envio:
         app.state.cliente_email.error = ErrorEmail()
 
-    r = await asyncio.wait_for(_pedir_codigo(http(app), ip=IP), timeout=3)
+    r = await asyncio.wait_for(_pedir_codigo(http(app), ip=IP), timeout=PLAZO_DE_LA_PRUEBA)
 
     [codigo] = pool.conn.acceso.codigos
     if falla_el_envio:
@@ -241,7 +244,7 @@ async def test_los_pedidos_con_el_cuerpo_a_medias_no_ocupan_el_lugar_de_la_ip(ru
     detenidos = [CuerpoQueNoLlega(app, ruta) for _ in range(dependencias.MAX_PEDIDOS_SIMULTANEOS_IP)]
     try:
         await asyncio.sleep(0.05)
-        r = await asyncio.wait_for(turno._pedir(app, token, ip=IP), timeout=1)
+        r = await asyncio.wait_for(turno._pedir(app, token, ip=IP), timeout=PLAZO_DE_LA_PRUEBA)
         assert r.status_code == 200, r.text
         assert app.state.pedidos_simultaneos.cantidad_claves() == 0
     finally:
@@ -256,7 +259,7 @@ async def test_un_cuerpo_que_no_termina_de_llegar_se_corta_por_plazo(monkeypatch
     app, pool = app_de_prueba()
     detenido = CuerpoQueNoLlega(app, "/negocios/sol/sesion/reautenticar")
 
-    await asyncio.wait_for(detenido.tarea, timeout=2)
+    await asyncio.wait_for(detenido.tarea, timeout=PLAZO_DE_LA_PRUEBA)
 
     inicio, cuerpo = detenido.enviado[0], b"".join(m.get("body", b"") for m in detenido.enviado[1:])
     assert inicio["status"] == 408

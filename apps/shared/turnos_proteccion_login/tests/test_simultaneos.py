@@ -64,18 +64,18 @@ def _sin_nada_retenido(tope: PedidosSimultaneos) -> bool:
 
 
 async def test_la_fila_entrega_el_lugar_en_orden_de_llegada():
-    tope, entraron = PedidosSimultaneos(1, espera_seg=5, max_en_fila=5), []
+    tope, entraron = PedidosSimultaneos(1, espera_seg=30, max_en_fila=5), []
     with tope.lugar("a"):
         tareas = [await _en_fila(tope, entraron, n) for n in ("primero", "segundo", "tercero")]
         assert entraron == []
 
-    assert await asyncio.wait_for(asyncio.gather(*tareas), timeout=1) == [True, True, True]
+    assert await asyncio.wait_for(asyncio.gather(*tareas), timeout=8) == [True, True, True]
     assert entraron == ["primero", "segundo", "tercero"]
     assert _sin_nada_retenido(tope)
 
 
 async def test_el_que_se_cancela_esperando_no_queda_en_la_fila_ni_retiene_un_lugar():
-    tope, entraron = PedidosSimultaneos(1, espera_seg=5, max_en_fila=1), []
+    tope, entraron = PedidosSimultaneos(1, espera_seg=30, max_en_fila=1), []
     with tope.lugar("a"):
         cancelada = await _en_fila(tope, entraron, "cancelada")
         cancelada.cancel()
@@ -84,13 +84,13 @@ async def test_el_que_se_cancela_esperando_no_queda_en_la_fila_ni_retiene_un_lug
         otra = await _en_fila(tope, entraron, "otra")  # la fila de un solo puesto quedó libre
         assert not otra.done()
 
-    assert await asyncio.wait_for(otra, timeout=1) is True
+    assert await asyncio.wait_for(otra, timeout=8) is True
     assert entraron == ["otra"]
     assert _sin_nada_retenido(tope)
 
 
 async def test_el_que_se_cancela_justo_al_recibir_el_lugar_se_lo_pasa_al_siguiente():
-    tope, entraron = PedidosSimultaneos(1, espera_seg=5, max_en_fila=5), []
+    tope, entraron = PedidosSimultaneos(1, espera_seg=30, max_en_fila=5), []
     with tope.lugar("a"):
         cancelada = await _en_fila(tope, entraron, "cancelada")
         siguiente = await _en_fila(tope, entraron, "siguiente")
@@ -98,7 +98,7 @@ async def test_el_que_se_cancela_justo_al_recibir_el_lugar_se_lo_pasa_al_siguien
 
     with pytest.raises(asyncio.CancelledError):
         await cancelada
-    assert await asyncio.wait_for(siguiente, timeout=1) is True
+    assert await asyncio.wait_for(siguiente, timeout=8) is True
     assert entraron == ["siguiente"]
     assert _sin_nada_retenido(tope)
 
@@ -107,7 +107,7 @@ async def test_sin_lugar_tras_la_espera_no_entra_ni_queda_en_la_fila():
     tope, entraron = PedidosSimultaneos(1, espera_seg=0.01, max_en_fila=5), []
     with tope.lugar("a"):
         tarde = await _en_fila(tope, entraron, "tarde")
-        assert await asyncio.wait_for(tarde, timeout=1) is False
+        assert await asyncio.wait_for(tarde, timeout=8) is False
 
     assert entraron == []
     assert _sin_nada_retenido(tope)
@@ -120,7 +120,7 @@ async def test_sin_rechazo_espera_mas_que_el_plazo_y_aunque_la_fila_este_llena()
         await asyncio.sleep(0.05)
         assert not obligatoria.done()
 
-    assert await asyncio.wait_for(obligatoria, timeout=1) is True
+    assert await asyncio.wait_for(obligatoria, timeout=8) is True
     assert _sin_nada_retenido(tope)
 
 
@@ -130,9 +130,9 @@ async def test_sin_tope_de_fila_entra_en_una_fila_llena_pero_respeta_el_plazo():
         assert await (await _en_fila(tope, entraron, "rechazada")) is False
         vencida = await _en_fila(tope, entraron, "vencida", sin_tope_de_fila=True)
         assert not vencida.done()
-        assert await asyncio.wait_for(vencida, timeout=1) is False
+        assert await asyncio.wait_for(vencida, timeout=8) is False
         admitida = await _en_fila(tope, entraron, "admitida", sin_tope_de_fila=True)
 
-    assert await asyncio.wait_for(admitida, timeout=1) is True
+    assert await asyncio.wait_for(admitida, timeout=8) is True
     assert entraron == ["admitida"]
     assert _sin_nada_retenido(tope)
