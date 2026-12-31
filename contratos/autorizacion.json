@@ -719,35 +719,50 @@
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /mensajes/borradores/hueco": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /mensajes/borradores/recordatorio": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /mensajes/borradores/recuperacion": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /mensajes/envios": {
           "acceso": [
             "staff",
             "owner"
           ],
-          "permiso": "approve_bookings"
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
         },
         "POST /packs": {
           "acceso": [

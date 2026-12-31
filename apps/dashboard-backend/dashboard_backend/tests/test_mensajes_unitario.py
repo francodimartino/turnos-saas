@@ -225,17 +225,37 @@ async def test_entregar_telefonos_cuenta_para_la_alerta_de_lectura_masiva(monkey
 # --- permisos, topes ------------------------------------------------------------------------------------------------
 
 
-async def test_todo_exige_approve_bookings():
+RUTAS_DE_MENSAJES = (
+    "/mensajes/borradores/recordatorio",
+    "/mensajes/borradores/cambio",
+    "/mensajes/borradores/recuperacion",
+    "/mensajes/borradores/hueco",
+    "/mensajes/envios",
+)
+
+
+@pytest.mark.parametrize("ruta", RUTAS_DE_MENSAJES)
+@pytest.mark.parametrize(
+    "permisos",
+    [("approve_bookings", "manage_customers"), ("view_bookings", "manage_customers"), ()],
+    ids=["sin_ver", "sin_aprobar", "sin_nada"],
+)
+async def test_sin_ver_y_aprobar_turnos_no_hay_datos_enlaces_ni_cupo(ruta, permisos):
     conn = ConnMensajes()
-    rutas = _rutas_de_borrador(conn)
-    app, headers = armar(conn, permisos=("view_bookings", "manage_customers"))
-    rutas.append(("/mensajes/envios", {"tipo": "recuperacion", "end_customer_id": str(uuid.uuid4())}))
+    cuerpos = dict(_rutas_de_borrador(conn))
+    cuerpos["/mensajes/envios"] = {"tipo": "recuperacion", "end_customer_id": next(iter(map(str, conn.fichas)))}
+    app, headers = armar(conn, permisos=permisos)
+    app.state.tope_mensajes = m.TopeMensajes(borradores=1, envios=1)
 
-    for ruta, cuerpo in rutas:
-        r = await _pedir(app, headers, ruta, cuerpo, **{"Idempotency-Key": str(uuid.uuid4())})
-        assert r.status_code == 403, ruta
+    r = await _pedir(app, headers, ruta, cuerpos[ruta], **{"Idempotency-Key": str(uuid.uuid4())})
 
-    assert conn.enlaces == conn.avisos == conn.envios == []
+    assert r.status_code == 403
+    assert "Juana" not in r.text and "+549" not in r.text
+    assert conn.enlaces == conn.avisos == conn.envios == conn.auditoria == []
+    assert conn.claves == {}
+    # El cupo del negocio sigue entero.
+    app.state.tope_mensajes.borrador(conn.tenant)
+    app.state.tope_mensajes.envio(conn.tenant)
 
 
 async def test_tope_de_borradores_por_negocio():

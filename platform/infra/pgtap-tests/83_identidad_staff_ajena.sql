@@ -1,0 +1,80 @@
+-- Un negocio ve el email y el nombre actuales de la cuenta solo de quien aceptó y sigue activo; si no, lo que él ya
+-- conocía. Se prueba sobre identidad_staff_de_tenant, la consulta que get_tenant_staff_identity entrega al panel.
+begin;
+select plan(13);
+
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000083a1', 'viejo-pend-83@prueba.invalid', '{"full_name": "Nombre Viejo"}'::jsonb),
+  ('00000000-0000-0000-0000-0000000083a2', 'viejo-baja-83@prueba.invalid', '{"full_name": "Nombre Viejo"}'::jsonb),
+  ('00000000-0000-0000-0000-0000000083a3', 'viejo-activo-83@prueba.invalid', '{"full_name": "Nombre Viejo"}'::jsonb);
+insert into public.tenants (id, name, slug) values
+  ('00000000-0000-0000-0000-0000000083f1', 'Ajeno', 'identidad-ajena-83');
+insert into public.tenant_users (id, tenant_id, auth_user_id, display_name, aceptada_at) values
+  ('00000000-0000-0000-0000-0000000083b1', '00000000-0000-0000-0000-0000000083f1',
+   '00000000-0000-0000-0000-0000000083a1', null, null),
+  ('00000000-0000-0000-0000-0000000083b2', '00000000-0000-0000-0000-0000000083f1',
+   '00000000-0000-0000-0000-0000000083a2', null, now()),
+  ('00000000-0000-0000-0000-0000000083b3', '00000000-0000-0000-0000-0000000083f1',
+   '00000000-0000-0000-0000-0000000083a3', null, now());
+update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000083b2';
+
+-- Cada persona cambia sus datos desde otro lado
+update auth.users
+   set email = replace(email, 'viejo-', 'nuevo-'), raw_user_meta_data = '{"full_name": "Nombre Nuevo"}'::jsonb
+ where id in ('00000000-0000-0000-0000-0000000083a1', '00000000-0000-0000-0000-0000000083a2',
+              '00000000-0000-0000-0000-0000000083a3');
+
+create temp view vista as
+  select * from public.identidad_staff_de_tenant('00000000-0000-0000-0000-0000000083f1');
+
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b1'),
+  'viejo-pend-83@prueba.invalid', 'sin aceptar: el email con el que se invitó');
+select is((select nombre from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b1'),
+  null, 'sin aceptar y sin nombre cargado: nunca el de la cuenta');
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b2'),
+  'viejo-baja-83@prueba.invalid', 'dada de baja: el email que se veía al darla de baja');
+select is((select nombre from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b2'),
+  'Nombre Viejo', 'dada de baja: el nombre que se veía al darla de baja');
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b3'),
+  'nuevo-activo-83@prueba.invalid', 'aceptada y activa: el email actual');
+select is((select nombre from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b3'),
+  'Nombre Nuevo', 'aceptada y activa: el nombre actual');
+
+-- Reactivada vuelve a ver lo actual, y una segunda baja conserva eso
+update public.tenant_users set is_active = true where id = '00000000-0000-0000-0000-0000000083b2';
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b2'),
+  'nuevo-baja-83@prueba.invalid', 'reactivada: el email actual');
+update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000083b2';
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b2'),
+  'nuevo-baja-83@prueba.invalid', 'segunda baja: el último que se vio');
+
+-- Dar de baja a quien nunca aceptó no guarda nada nuevo
+update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000083b1';
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b1'),
+  'viejo-pend-83@prueba.invalid', 'baja sin haber aceptado: sigue el de la invitación');
+
+-- Fila anterior sin dato conocido: sin email, no el actual
+update public.tenant_users set email_conocido = null where id = '00000000-0000-0000-0000-0000000083b1';
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b1'),
+  null, 'sin dato conocido no se completa con el actual');
+
+select is_empty(
+  $$select r || '.' || c from unnest(array['bot_service', 'dashboard_service', 'platform_admin_readonly',
+                                           'web_reservas', 'enviador', 'anon', 'authenticated']) r,
+                              unnest(array['email_conocido', 'nombre_conocido']) c
+     where has_column_privilege(r, 'public.tenant_users', c, 'SELECT, INSERT, UPDATE')$$,
+  'las apps no leen ni escriben lo conocido');
+select ok(not has_function_privilege('dashboard_service', 'public.tenant_users_conocer_identidad()', 'EXECUTE'),
+  'el disparador no se llama a mano');
+
+-- La purga lo anula
+update public.tenants set status = 'inactive', deactivated_at = now() - interval '100 days'
+ where id = '00000000-0000-0000-0000-0000000083f1';
+do $$ begin perform public.purge_tenant_data('00000000-0000-0000-0000-0000000083f1'); end $$;
+select is_empty(
+  $$select id from public.tenant_users where tenant_id = '00000000-0000-0000-0000-0000000083f1'
+     and (email_conocido is not null or nombre_conocido is not null)$$,
+  'la purga anula lo conocido');
+
+select * from finish();
+rollback;
