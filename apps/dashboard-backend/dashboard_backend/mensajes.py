@@ -342,7 +342,7 @@ async def _tanda(
 
 async def borradores_de_hueco(
     c: Contexto, profesional_id: uuid.UUID, inicio: datetime, fin: datetime
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Any]:
     """Un aviso con su enlace y su mensaje por cada persona de la lista de espera a la que le sirve el espacio libre
     [inicio, fin) de ese profesional: mismo día, su franja, su servicio y el profesional que pidió (o cualquiera).
 
@@ -383,8 +383,8 @@ async def borradores_de_hueco(
     }
     if not elegidos:
         raise SinPersonasEnEspera
-    telefonos = {ficha_id: _telefono(fichas[ficha_id]["phone"]) for ficha_id in elegidos}
-    tanda, restantes = await _tanda(c, profesional_id, ventana, [i for i in elegidos if telefonos[i] is not None])
+    telefonos = {i: telefono for i in elegidos if (telefono := _telefono(fichas[i]["phone"])) is not None}
+    tanda, restantes = await _tanda(c, profesional_id, ventana, list(telefonos))
     pedidos = [elegidos[ficha_id][0]["id"] for ficha_id in tanda]
     servicios = {f["id"]: f["service_name"] for f in await c.conn.fetch(SQL_SERVICIOS_DE_PEDIDOS, c.tenant_id, pedidos)}
 
@@ -393,7 +393,7 @@ async def borradores_de_hueco(
     sin_telefono = [
         {"end_customer_id": ficha_id, "customer_name": fichas[ficha_id]["name"]}
         for ficha_id in elegidos
-        if telefonos[ficha_id] is None
+        if ficha_id not in telefonos
     ]
     borradores: list[dict[str, Any]] = []
     for ficha_id in tanda:
