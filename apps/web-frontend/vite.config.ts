@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // Los navegadores que soporta el build publicado, fijos: el valor por defecto de Vite sube con cada versión mayor.
+    build: { target: ["chrome107", "edge107", "firefox104", "safari16"] },
     server: { port: 5175 },
     test: {
       environment: "jsdom",
