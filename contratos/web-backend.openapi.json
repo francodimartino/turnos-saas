@@ -2005,6 +2005,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -2096,6 +2114,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "413": {
             "content": {
@@ -2262,6 +2290,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "409": {
             "content": {
@@ -2439,6 +2477,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -2587,6 +2635,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -2734,6 +2792,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "409": {
             "content": {
@@ -2901,6 +2969,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3058,6 +3136,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "409": {
             "content": {
@@ -3224,6 +3312,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "409": {
             "content": {
@@ -3485,6 +3583,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -3613,6 +3729,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -3730,6 +3864,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "409": {
             "content": {
@@ -3899,6 +4043,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -3936,6 +4090,24 @@
               }
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -4038,6 +4210,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -4075,6 +4257,24 @@
               }
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -4212,6 +4412,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -4319,6 +4537,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "413": {
             "content": {
@@ -4493,6 +4721,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "409": {
             "content": {
@@ -4680,6 +4918,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -4864,6 +5112,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -4955,6 +5221,16 @@
               }
             },
             "description": "El origen del pedido no es el de la web, o hace falta verificar un código reciente."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "413": {
             "content": {
@@ -5143,6 +5419,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -5326,6 +5612,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -5381,6 +5677,24 @@
               }
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5537,6 +5851,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -5656,6 +5988,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -5714,6 +6056,24 @@
               }
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5843,6 +6203,24 @@
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "500": {
             "content": {
               "application/json": {
@@ -5950,6 +6328,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "413": {
             "content": {
@@ -6115,6 +6503,16 @@
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
           },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
+          },
           "413": {
             "content": {
               "application/json": {
@@ -6152,6 +6550,24 @@
               }
             },
             "description": "Un parámetro o el cuerpo no es válido; el cuerpo trae los nombres de los campos, nunca lo recibido."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Demasiados pedidos o intentos: esperar lo que indica `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos que hay que esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -6262,6 +6678,16 @@
               }
             },
             "description": "El negocio, el turno o el recurso pedido no existe o no es de esta persona."
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "El cuerpo no terminó de llegar dentro del plazo (`pedido_incompleto`)."
           },
           "413": {
             "content": {

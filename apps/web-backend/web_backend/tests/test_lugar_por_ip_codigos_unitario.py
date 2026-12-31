@@ -12,6 +12,7 @@ OTRA_IP = "203.0.113.99"
 
 async def test_con_el_cupo_de_la_ip_lleno_pedir_un_codigo_no_llega_al_candado_y_otra_red_si_puede():
     app, pool = app_de_prueba()
+    app.state.pedidos_simultaneos.espera_seg = 0.05
     lugares = [app.state.pedidos_simultaneos.lugar(IP) for _ in range(MAX_PEDIDOS_SIMULTANEOS_IP)]
     for lugar in lugares:
         assert lugar.__enter__()

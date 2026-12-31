@@ -1,0 +1,218 @@
+"""El máximo de pedidos en curso por IP vale para toda ruta que toma una conexión, con una espera corta antes del 429,
+y el cuerpo se lee (con plazo) antes de ocupar un lugar. El pool es el doble en memoria, limitado a las conexiones
+reales de la web."""
+
+import asyncio
+import json
+import uuid
+from contextlib import asynccontextmanager
+
+import pytest
+from platform_tenancy.pool import TAMANOS_POOL
+
+from web_backend import dependencias, entrada
+from web_backend.tests import test_enlace_turno_unitario as turno
+from web_backend.tests.soporte import ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
+
+CONEXIONES = TAMANOS_POOL["web"][1]
+IP = "203.0.113.10"
+OTRA_IP = "203.0.113.99"
+ID = str(uuid.UUID("99999999-0000-4000-8000-000000000001"))
+HUECOS = (
+    f"/negocios/sol/huecos?servicio_id={SERVICIO_1}&profesional_id={PROFESIONAL_1}&desde=2026-11-09&hasta=2026-11-09"
+)
+RUTAS_QUE_HACIAN_FILA = [
+    ("GET", HUECOS),
+    ("GET", "/negocios/sol/mis-datos"),
+    ("PATCH", "/negocios/sol/mis-datos"),
+    ("POST", f"/negocios/sol/reservas/{ID}/mover"),
+    ("POST", f"/negocios/sol/reservas/{ID}/cancelar"),
+    ("POST", "/negocios/sol/lista-espera"),
+]
+
+
+def _pedir(app, metodo, ruta, ip=IP):
+    cuerpo = None if metodo == "GET" else {}
+    return http(app).request(metodo, ruta, json=cuerpo, headers={"Origin": ORIGEN, "CF-Connecting-IP": ip})
+
+
+def _pool_chico(monkeypatch, demora):
+    """Cada transacción ocupa una de las conexiones del pool; `demora` corre con la conexión tomada."""
+    conexiones, ocupadas = asyncio.Semaphore(CONEXIONES), {"ahora": 0, "maximo": 0}
+    original = dependencias.tenant_tx
+
+    @asynccontextmanager
+    async def chica(pool, tenant_id):
+        async with conexiones:
+            es_de_a = tenant_id == TENANT_A
+            ocupadas["ahora"] += es_de_a
+            ocupadas["maximo"] = max(ocupadas["maximo"], ocupadas["ahora"])
+            try:
+                await demora(tenant_id)
+                async with original(pool, tenant_id) as conn:
+                    yield conn
+            finally:
+                ocupadas["ahora"] -= es_de_a
+
+    monkeypatch.setattr(dependencias, "tenant_tx", chica)
+    return ocupadas
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), RUTAS_QUE_HACIAN_FILA)
+async def test_veinte_pedidos_de_una_ip_no_dejan_sin_conexion_a_otro_negocio(monkeypatch, metodo, ruta):
+    app, _ = app_de_prueba()
+    soltar = asyncio.Event()
+
+    async def demora(tenant_id):
+        if tenant_id == TENANT_A:
+            await soltar.wait()
+
+    ocupadas = _pool_chico(monkeypatch, demora)
+    muchos = [asyncio.create_task(_pedir(app, metodo, ruta)) for _ in range(20)]
+    try:
+        await asyncio.wait(muchos, timeout=0.5)
+        otro = await asyncio.wait_for(_pedir(app, "GET", "/negocios/luna", ip=OTRA_IP), timeout=2)
+        assert otro.status_code == 200, otro.text
+        assert ocupadas["maximo"] == dependencias.MAX_PEDIDOS_SIMULTANEOS_IP
+    finally:
+        soltar.set()
+        await asyncio.gather(*muchos)
+    assert app.state.pedidos_simultaneos.cantidad_claves() == 0
+
+
+async def test_el_uso_normal_de_la_web_no_recibe_429(monkeypatch):
+    """La página pide el negocio, la sesión y de a 3 horarios; al cambiar rápido de semana o de servicio, los pedidos
+    que el navegador ya canceló siguen en curso en el servidor."""
+    app, _ = app_de_prueba()
+
+    async def demora(_tenant_id):
+        await asyncio.sleep(0.02)
+
+    _pool_chico(monkeypatch, demora)
+    rutas = ["/negocios/sol", "/negocios/sol/sesion", *[HUECOS] * 16]
+
+    respuestas = await asyncio.gather(*(_pedir(app, "GET", ruta) for ruta in rutas))
+
+    assert [r.status_code for r in respuestas] == [200, 401, *[200] * 16]
+
+
+async def _con_el_cupo_lleno(app):
+    ocupados = [app.state.pedidos_simultaneos.lugar(IP) for _ in range(dependencias.MAX_PEDIDOS_SIMULTANEOS_IP)]
+    for lugar in ocupados:
+        assert lugar.__enter__()
+    return ocupados
+
+
+@pytest.mark.parametrize("ruta", ["/negocios/sol", HUECOS, "/negocios/sol/mis-datos"])
+async def test_sin_lugar_tras_la_espera_es_429_sin_tomar_una_conexion(ruta):
+    app, pool = app_de_prueba()
+    app.state.pedidos_simultaneos.espera_seg = 0.05
+    ocupados = await _con_el_cupo_lleno(app)
+
+    r = await _pedir(app, "GET", ruta)
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (429, "demasiados_intentos"), r.text
+    assert r.headers["retry-after"] == "1"
+    assert pool.adquisiciones == 0
+    assert len(ocupados) == dependencias.MAX_PEDIDOS_SIMULTANEOS_IP
+
+
+async def test_con_un_lugar_que_se_libera_durante_la_espera_el_pedido_sigue():
+    app, _ = app_de_prueba()
+    ocupados = await _con_el_cupo_lleno(app)
+    pedido = asyncio.create_task(_pedir(app, "GET", "/negocios/sol"))
+    await asyncio.sleep(0.05)
+    assert not pedido.done()
+
+    ocupados[0].__exit__(None, None, None)
+
+    assert (await asyncio.wait_for(pedido, timeout=1)).status_code == 200
+
+
+async def test_la_fila_de_una_ip_tambien_tiene_tope():
+    app, pool = app_de_prueba()
+    app.state.pedidos_simultaneos.max_en_fila = 2
+    ocupados = await _con_el_cupo_lleno(app)
+    en_fila = [asyncio.create_task(_pedir(app, "GET", "/negocios/sol")) for _ in range(2)]
+    await asyncio.sleep(0.05)
+
+    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=1)
+
+    assert r.status_code == 429
+    for lugar in ocupados:
+        lugar.__exit__(None, None, None)
+    assert [x.status_code for x in await asyncio.gather(*en_fila)] == [200, 200]
+    assert app.state.pedidos_simultaneos.cantidad_claves() == 0
+
+
+async def test_un_pedido_que_toma_varias_conexiones_seguidas_ocupa_un_solo_lugar():
+    app, _ = app_de_prueba()
+    app.state.pedidos_simultaneos = type(app.state.pedidos_simultaneos)(1, espera_seg=0.05, max_en_fila=0)
+
+    r = await _pedir(app, "GET", "/negocios/sol")  # resuelve el slug y después abre la transacción del negocio
+
+    assert r.status_code == 200, r.text
+
+
+class CuerpoQueNoLlega:
+    """Un cliente que declara un cuerpo y no lo manda, por ASGI directo."""
+
+    def __init__(self, app, ruta, ip=IP):
+        self.enviado: list[dict] = []
+        encabezados = [
+            (b"origin", ORIGEN.encode()),
+            (b"cf-connecting-ip", ip.encode()),
+            (b"content-type", b"application/json"),
+            (b"content-length", b"100"),
+        ]
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "path": ruta,
+            "raw_path": ruta.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": encabezados,
+            "client": (ip, 40000),
+            "server": ("reservas-api.ejemplo.test", 443),
+        }
+        self.tarea = asyncio.create_task(app(scope, self._recibir, self._enviar))
+
+    async def _recibir(self):
+        await asyncio.Event().wait()
+
+    async def _enviar(self, mensaje):
+        self.enviado.append(mensaje)
+
+
+@pytest.mark.parametrize("ruta", ["/negocios/sol/sesion/reautenticar", "/negocios/sol/mis-datos/email"])
+async def test_los_pedidos_con_el_cuerpo_a_medias_no_ocupan_el_lugar_de_la_ip(ruta):
+    app, _, _, token = turno._con_enlace()
+    detenidos = [CuerpoQueNoLlega(app, ruta) for _ in range(dependencias.MAX_PEDIDOS_SIMULTANEOS_IP)]
+    try:
+        await asyncio.sleep(0.05)
+        r = await asyncio.wait_for(turno._pedir(app, token, ip=IP), timeout=1)
+        assert r.status_code == 200, r.text
+        assert app.state.pedidos_simultaneos.cantidad_claves() == 0
+    finally:
+        for detenido in detenidos:
+            detenido.tarea.cancel()
+        await asyncio.gather(*(d.tarea for d in detenidos), return_exceptions=True)
+
+
+async def test_un_cuerpo_que_no_termina_de_llegar_se_corta_por_plazo(monkeypatch):
+    assert entrada.PLAZO_CUERPO_SEG == 10
+    monkeypatch.setattr(entrada, "PLAZO_CUERPO_SEG", 0.05)
+    app, pool = app_de_prueba()
+    detenido = CuerpoQueNoLlega(app, "/negocios/sol/sesion/reautenticar")
+
+    await asyncio.wait_for(detenido.tarea, timeout=2)
+
+    inicio, cuerpo = detenido.enviado[0], b"".join(m.get("body", b"") for m in detenido.enviado[1:])
+    assert inicio["status"] == 408
+    assert json.loads(cuerpo)["detail"]["codigo"] == "pedido_incompleto"
+    assert dict(inicio["headers"])[b"access-control-allow-origin"] == ORIGEN.encode()
+    assert pool.adquisiciones == 0

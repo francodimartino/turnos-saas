@@ -19,7 +19,6 @@ pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se 
 `DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
 
 `PATCH` admite `datos_propios.MAX_CAMBIOS_DE_DATOS_HORA` cambios por ficha y por hora (429 `demasiados_intentos`).
-Confirmar el email tiene además el máximo de pedidos en curso por IP (`dependencias.lugar_por_ip`).
 """
 
 import logging
@@ -35,7 +34,6 @@ from turnos_proteccion_login import ip_real
 
 from web_backend import acceso, cambio_email, cookie_sesion, datos_propios, eventos, externos, reservas
 from web_backend.dependencias import (
-    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     correo_actual,
@@ -252,7 +250,6 @@ async def _avisar_al_anterior(correo: Any, resuelto: Any, anterior: str | None, 
 
 @router.post(
     "/negocios/{slug}/mis-datos/email",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=MisDatosOut,
     responses={**errores(401, 409, 429, escribe=True), 200: {"headers": COOKIE_DE_SESION}},
     openapi_extra=cuerpo_json(ConfirmarCambioEmailIn),

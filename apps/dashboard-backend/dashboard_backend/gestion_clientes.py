@@ -67,6 +67,10 @@ class ErrorCampoNulo(ErrorCliente):
     """`phone` o `name` vinieron explícitamente en `null` en una edición."""
 
 
+class ErrorSinCambios(ErrorCliente):
+    """Una edición que no manda ningún dato: no puede servir para leer la ficha."""
+
+
 class ErrorClienteInexistente(ErrorCliente):
     """No existe en este tenant (otro tenant e inexistente son indistinguibles)."""
 
@@ -283,6 +287,9 @@ async def editar(
 ) -> dict[str, Any]:
     if ("name" in enviados and name is None) or ("phone" in enviados and phone is None):
         raise ErrorCampoNulo
+    # En `email` y `notas` el null es un cambio (borra); en el resto, null es no mandar el campo.
+    if phone is None and name is None and extra_data is None and not enviados & {"email", "notas"}:
+        raise ErrorSinCambios
     telefono = normalizar_e164(phone) if phone is not None else None
     nombre = _nombre(name) if name is not None else None
     # `email` enviado en null borra el email de la ficha; sin enviar, no se toca.
