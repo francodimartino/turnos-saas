@@ -9,7 +9,7 @@ Reglas comunes:
 """
 
 import uuid
-from datetime import datetime, time
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, ClassVar, Literal
 
@@ -25,6 +25,7 @@ from pydantic import (
 )
 from turnos_dominio.settings_tenant import CLAVE_ANTICIPACION_MAXIMA, validar_settings
 from turnos_dominio.valores_json import contiene_no_finito
+from turnos_http.fechas import HoraLocal, Instante
 from turnos_negocio import Articulo
 
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -121,14 +122,14 @@ class ServicioDeProfesionalIn(_Entrada):
 class ReglaIn(_Entrada):
     professional_id: uuid.UUID
     day_of_week: DiaDeSemana
-    start_time: time
-    end_time: time
+    start_time: HoraLocal
+    end_time: HoraLocal
 
 
 class ReglaParche(_Parche):
     day_of_week: DiaDeSemana | None = None
-    start_time: time | None = None
-    end_time: time | None = None
+    start_time: HoraLocal | None = None
+    end_time: HoraLocal | None = None
 
 
 def _con_zona(v: datetime) -> datetime:
@@ -141,8 +142,8 @@ class BloqueoIn(_Entrada):
     """Con `professional_id` null el bloqueo es de todo el local."""
 
     professional_id: uuid.UUID | None = None
-    start_at: datetime
-    end_at: datetime
+    start_at: Instante
+    end_at: Instante
     reason: Motivo | None = None
 
     @field_validator("start_at", "end_at")
@@ -161,8 +162,8 @@ class BloqueoIn(_Entrada):
 class BloqueoParche(_Parche):
     NULEABLES: ClassVar[frozenset[str]] = frozenset({"reason"})
 
-    start_at: datetime | None = None
-    end_at: datetime | None = None
+    start_at: Instante | None = None
+    end_at: Instante | None = None
     reason: Motivo | None = None
 
     @field_validator("start_at", "end_at")

@@ -43,12 +43,12 @@ avisos (`app.state.opciones_avisos`) se resuelven con `Depends` en cada request.
 
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from platform_auth import ErrorAuth, IdentidadDashboard
 from turnos_http import error_http, http_desde_error_auth
+from turnos_http.fechas import Instante
 from turnos_observabilidad import contexto_log
 
 from dashboard_backend import eventos, idempotencia
@@ -159,8 +159,8 @@ async def _cambiar(
 @router.get("/turnos", response_model=ListaTurnosOut)
 async def listar(
     tx: Ver,
-    desde: Annotated[datetime | None, Query()] = None,
-    hasta: Annotated[datetime | None, Query()] = None,
+    desde: Annotated[Instante | None, Query()] = None,
+    hasta: Annotated[Instante | None, Query()] = None,
     estado: Annotated[list[str] | None, Query()] = None,
     professional_id: uuid.UUID | None = None,
     cambio_pendiente: bool = False,
