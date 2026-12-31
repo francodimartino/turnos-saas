@@ -19,7 +19,8 @@ Permisos (§2.4), chequeados en vivo dentro de la misma transacción del endpoin
   POST /packs                                     `approve_bookings`  (siempre `origin='manual_grant'`)
 
 El listado y el detalle dicen si hay recordatorio enviado y si el cliente confirmó; solo el detalle trae las notas de
-la ficha.
+la ficha, y por eso cada detalle cuenta para la alerta de lectura masiva de clientes (§6.3). El listado, que trae solo
+nombres y la agenda pide todo el tiempo, no cuenta.
 
 No hay DELETE: los turnos se cancelan. Un turno o cliente de otro tenant es indistinguible de uno inexistente (404).
 
@@ -50,8 +51,8 @@ from platform_auth import ErrorAuth, IdentidadDashboard
 from turnos_http import error_http, http_desde_error_auth
 from turnos_observabilidad import contexto_log
 
+from dashboard_backend import eventos, idempotencia
 from dashboard_backend import gestion_turnos as g
-from dashboard_backend import idempotencia
 from dashboard_backend.avisos_turnos import OpcionesAvisos, abrir_tx
 from dashboard_backend.cierre_turnos import CambioConfirmado, cerrar
 from dashboard_backend.dependencias import (
@@ -177,9 +178,12 @@ async def listar(
 @router.get("/turnos/{turno_id}", response_model=TurnoDetalleOut)
 async def detalle(turno_id: uuid.UUID, tx: Ver) -> Any:
     try:
-        return await g.detalle(tx.conn, tx.sesion.tenant_id, turno_id)
+        turno = await g.detalle(tx.conn, tx.sesion.tenant_id, turno_id)
     except g.ErrorTurno as e:
         raise error_http(e.estado, e.codigo, e.texto) from None
+    # Trae el teléfono y las notas de la ficha: cuenta como abrirla. El listado trae solo nombres y no cuenta.
+    eventos.lectura_cliente(tx.sesion, turno["end_customer_id"])
+    return turno
 
 
 @router.post("/turnos", status_code=201, response_model=TurnoCambiadoOut)
