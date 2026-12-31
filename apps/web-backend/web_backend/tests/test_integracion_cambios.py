@@ -6,6 +6,7 @@ actor `web`, la RLS con dos negocios y el cálculo de horarios sin contar el pro
 """
 
 import asyncio
+import uuid
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -14,6 +15,8 @@ pytestmark = pytest.mark.integracion
 
 pytest.importorskip("asyncpg")
 
+from turnos_dominio.alta import SQL_APLICAR_CAMBIO_PENDIENTE  # noqa: E402
+from turnos_dominio.cambios import SQL_DESCARTAR_CAMBIO  # noqa: E402
 from turnos_negocio import ZONA_HORARIA  # noqa: E402
 
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
@@ -536,3 +539,103 @@ async def test_si_el_servicio_ahora_dura_menos_el_turno_largo_no_se_mueve_sobre_
 
 def _hora_de(texto: str):
     return datetime.fromisoformat(texto)
+
+
+# --- Qué pasó con el pedido de cambio: lo escribe la base y lo lee la web -------------------------------------
+
+
+async def _mis(app, escenario, token, *, tenant=None, slug=None) -> list[dict]:
+    r = await http(app).get(
+        f"/negocios/{slug or escenario['slug_a']}/mis-turnos", headers=_cookie(token, tenant or escenario["a"])
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["turnos"]
+
+
+async def _pedir_cambio(app, escenario, db, token, hhmm="10:00", nuevo="11:00", **cambios) -> str:
+    turno = await _reservar_turno(app, escenario, token, hhmm, **cambios)
+    await _modo_aprobacion(db, escenario["a"])
+    r = await _mover(app, escenario, token, turno, nuevo)
+    assert r.status_code == 200 and r.json()["resultado"] == "pendiente_de_aprobacion", r.text
+    return turno
+
+
+async def _resolver(db, tenant, turno, sentencia):
+    # las mismas sentencias con las que el panel aprueba y rechaza
+    assert await db.fetchrow(sentencia, tenant, uuid.UUID(turno)) is not None
+
+
+@pytest.mark.parametrize(
+    ("como", "resultado", "horario"),
+    [("aprobar", "aprobado", "11:00"), ("rechazar", "rechazado", "10:00"), ("vencer", "vencido", "10:00")],
+)
+async def test_mis_turnos_informa_como_se_resolvio_el_pedido_de_cambio(
+    servicio, escenario, db_superuser, como, resultado, horario
+):
+    ana = await _sesion(servicio, escenario)
+    turno = await _pedir_cambio(servicio, escenario, db_superuser, ana)
+    [antes] = await _mis(servicio, escenario, ana)
+    assert antes["resultado_cambio"] is None
+    if como == "aprobar":
+        await _resolver(db_superuser, escenario["a"], turno, SQL_APLICAR_CAMBIO_PENDIENTE)
+    elif como == "rechazar":
+        await _resolver(db_superuser, escenario["a"], turno, SQL_DESCARTAR_CAMBIO)
+    else:
+        await db_superuser.execute(
+            "update public.bookings set cambio_pendiente_expira_at = now() - interval '1 minute' where id = $1::uuid",
+            turno,
+        )
+        await db_superuser.fetch("select * from public.revert_expired_booking_changes($1)", escenario["a"])
+    [propio] = await _mis(servicio, escenario, ana)
+    assert (propio["resultado_cambio"], propio["inicio"][11:16]) == (resultado, horario)
+
+
+async def test_el_resultado_se_quita_con_otro_pedido_y_se_deja_de_ver_a_los_siete_dias(
+    servicio, escenario, db_superuser
+):
+    ana = await _sesion(servicio, escenario)
+    turno = await _pedir_cambio(servicio, escenario, db_superuser, ana)
+    await _resolver(db_superuser, escenario["a"], turno, SQL_DESCARTAR_CAMBIO)
+    # nadie puede fechar un resultado a mano: para envejecerlo hay que apagar los disparadores en esta transacción
+    async with db_superuser.transaction():
+        await db_superuser.execute("set local session_replication_role = replica")
+        await db_superuser.execute(
+            "update public.bookings set cambio_resuelto_at = now() - interval '7 days 1 minute' where id = $1::uuid",
+            turno,
+        )
+    [propio] = await _mis(servicio, escenario, ana)
+    assert propio["resultado_cambio"] is None
+
+    assert (await _mover(servicio, escenario, ana, turno, "11:30")).status_code == 200
+    assert (
+        await db_superuser.fetchval("select cambio_resultado from public.bookings where id = $1::uuid", turno) is None
+    )
+
+
+async def test_el_resultado_solo_lo_ve_su_duenia_en_su_negocio(servicio, escenario, db_superuser):
+    ana = await _sesion(servicio, escenario)
+    beto = await _sesion(servicio, escenario, EMAIL_BETO)
+    turno = await _pedir_cambio(servicio, escenario, db_superuser, ana)
+    await _reservar_turno(servicio, escenario, beto, "09:00", nombre="Beto", telefono="11 4444-0001")
+    await _resolver(db_superuser, escenario["a"], turno, SQL_DESCARTAR_CAMBIO)
+
+    [de_beto] = await _mis(servicio, escenario, beto)
+    assert de_beto["resultado_cambio"] is None and de_beto["id"] != turno
+    ajena = await http(servicio).get(
+        f"/negocios/{escenario['slug_b']}/mis-turnos", headers=_cookie(ana, escenario["a"])
+    )
+    assert ajena.status_code == 401
+
+
+async def test_anonimizar_a_la_persona_borra_el_resultado_del_cambio(servicio, escenario, db_superuser):
+    ana = await _sesion(servicio, escenario)
+    turno = await _pedir_cambio(servicio, escenario, db_superuser, ana)
+    await _resolver(db_superuser, escenario["a"], turno, SQL_DESCARTAR_CAMBIO)
+    ficha = await _ficha_id(db_superuser, escenario["a"], EMAIL_ANA)
+    async with db_superuser.transaction():
+        await db_superuser.execute("select set_config('app.current_tenant_id', $1, true)", str(escenario["a"]))
+        await db_superuser.execute("select public.anonymize_end_customer_core($1, 'system', null)", ficha)
+    fila = await db_superuser.fetchrow(
+        "select status, cambio_resultado, cambio_resuelto_at from public.bookings where id = $1::uuid", turno
+    )
+    assert (fila["status"], fila["cambio_resultado"], fila["cambio_resuelto_at"]) == ("confirmed", None, None)

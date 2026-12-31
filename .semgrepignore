@@ -1,0 +1,9 @@
+# Qué NO mira el análisis estático (Semgrep): solo dependencias y artefactos generados.
+# Sin este archivo, Semgrep saltea además las carpetas de tests.
+node_modules/
+dist/
+dist-ssr/
+build/
+.venv/
+venv/
+.local/

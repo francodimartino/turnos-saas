@@ -725,9 +725,9 @@ def test_pgtap_branch_protection_y_backup_de_supabase_se_declaran_como_son():
     amenazas = _leer("modelo-amenazas.md")
     fila = next(x for x in amenazas.splitlines() if x.startswith("| I | Un negocio lee los clientes de otro"))
     assert "cuando la PR toca la base, Python o los tests" in fila and "cada PR del CI" not in fila
-    assert "no tiene branch protection" in fila and "riesgo aceptado" in fila and "a confirmar" not in fila
-    assert "Sin branch protection en `main`" in amenazas
-    assert "Sin branch protection en `main`" in (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert "se cumplen por proceso" in fila and "riesgo aceptado" in fila and "a confirmar" not in fila
+    assert "Protección de `main` incompleta" in amenazas
+    assert "**Protección de `main`**" in (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "cuando la PR toca la base, Python o los tests" in _leer("diagrama.md")
     assert "pgTAP en cada cambio" not in _leer("diagrama.md")
     fila_d = next(x for x in amenazas.splitlines() if x.startswith("| D | Perder la clave privada o el bucket"))
@@ -1108,3 +1108,50 @@ def test_la_lista_de_espera_y_el_cambio_de_email_estan_documentados_contra_el_co
     assert "email_no_disponible" in amenazas
     rutas = (RAIZ / "apps/web-backend/web_backend/rutas_datos.py").read_text(encoding="utf-8")
     assert "email_no_disponible" in rutas
+
+
+def test_las_comprobaciones_de_https_usan_get_porque_health_no_acepta_head():
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    seccion = deploy.split("### Cloudflare: HTTPS y TLS", 1)[1].split("\n### ", 1)[0]
+    pedidos = [x for x in seccion.splitlines() if x.startswith("- `curl")]
+    assert len(pedidos) == 3
+    assert all("-w '%{http_code}" in x and "-sI" not in x for x in pedidos)
+
+
+def test_ningun_documento_manda_restaurar_datos_reales_en_una_maquina_local():
+    for ruta in ("docs/seguridad/mapa-datos.md", "docs/restaurar-backup.md", "docs/deploy.md"):
+        texto = (RAIZ / ruta).read_text(encoding="utf-8")
+        for viejo in ("restaurado en una máquina de trabajo", "y el volcado sin cifrar.", "o una local"):
+            assert viejo not in texto, f"{ruta}: {viejo}"
+
+
+def test_ningun_documento_contradice_el_bloqueo_de_borrado_de_los_backups():
+    restaurar = (RAIZ / "docs/restaurar-backup.md").read_text(encoding="utf-8")
+    fila = next(x for x in restaurar.splitlines() if x.startswith("| Backup externo (R2)"))
+    assert "No se puede borrar un objeto antes de que venza el bloqueo" in fila
+    for nombre in ("inventario-activos.md", "modelo-amenazas.md", "claves.md", "mapa-datos.md"):
+        texto = _leer(nombre)
+        for viejo in ("Control pendiente: bucket lock", "puede escribir y borrar en él", "se puede borrar un objeto"):
+            assert viejo not in texto, f"{nombre}: {viejo}"
+    deploy = (RAIZ / "docs/deploy.md").read_text(encoding="utf-8")
+    checklist = deploy.split("**Backup externo**", 1)[1].split("## Primer deploy", 1)[0]
+    paso = deploy.split("16. **Backup externo", 1)[1].split("\n## ", 1)[0]
+    assert "Bucket lock" in checklist and "bloqueo" in paso
+    mapa = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Backup externo nocturno"))
+    arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    backups = next(x for x in arquitectura.splitlines() if x.startswith("- **Backups**"))
+    for texto in (fila, mapa, backups):
+        assert "30 días" in texto
+        assert "bloqueo" in texto or "bucket lock" in texto
+
+
+def test_las_claves_de_resend_nombran_los_mismos_servicios_que_render_yaml():
+    blueprint = yaml.safe_load((RAIZ / "render.yaml").read_text(encoding="utf-8"))
+    declaran = {s["name"] for s in blueprint["services"] if any(v["key"] == "RESEND_API_KEY" for v in s["envVars"])}
+    deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
+    seccion = deploy.split("#### Claves de Resend: solo de envío", 1)[1].split("\n### ", 1)[0]
+    checklist = deploy.split("**Email (Resend)**", 1)[1].split("**Bot de Telegram**", 1)[0]
+    rotacion = next(x for x in deploy.splitlines() if x.startswith("| `RESEND_API_KEY` de "))
+    for texto in (seccion, checklist, rotacion.split("|")[1]):
+        assert set(re.findall(r"`(turnos-[a-z-]+)`", texto)) == declaran
+    assert "SMTP de Supabase" in seccion

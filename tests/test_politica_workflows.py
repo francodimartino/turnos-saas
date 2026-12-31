@@ -194,5 +194,13 @@ def test_un_env_de_nivel_de_workflow_con_secrets_del_backup_se_rechaza():
 
 
 def test_un_workflow_sin_secrets_del_backup_pasa_aunque_use_otros_secrets():
-    texto = _wf("on: push", BASE.replace("- run: echo", "- run: echo ${{ secrets.OTRO }}"))
+    texto = _wf("on: push", BASE.replace("- run: echo", "- run: echo\n        env:\n          X: ${{ secrets.OTRO }}"))
     assert pol.revisar(texto, "ci.yml") == []
+
+
+def test_interpolar_en_un_run_se_rechaza_y_por_env_no():
+    paso = "permissions:\n  contents: read\njobs:\n  a:\n    runs-on: x\n    steps:\n"
+    malo = paso + "      - run: echo ${{ github.base_ref }}\n"
+    bueno = paso + '      - env:\n          B: ${{ github.base_ref }}\n        run: echo "$B"\n'
+    assert _codigos(_wf("on: push", malo)) == ["interpolacion_en_run"]
+    assert _codigos(_wf("on: push", bueno)) == []
