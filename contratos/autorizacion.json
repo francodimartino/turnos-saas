@@ -354,6 +354,14 @@
           ],
           "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
         },
+        "GET /hoy": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
         "GET /lista-espera": {
           "acceso": [
             "staff",
