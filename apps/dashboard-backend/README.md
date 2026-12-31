@@ -104,7 +104,7 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 Un valor inválido (por ejemplo un límite 0) hace que el servicio no arranque.
 
 El mail de invitación de Supabase tiene que apuntar a una página del dashboard-frontend con
-`?token_hash={{ .TokenHash }}` (plantilla "Invite user"); esa página manda `token_hash` y la contraseña elegida a
+`#token_hash={{ .TokenHash }}` (plantilla "Invite user"; en el fragmento, para que el token no llegue a los logs del hosting); esa página manda `token_hash` y la contraseña elegida a
 `/auth/invitacion/aceptar`.
 
 ## La propia cuenta (`rutas_cuenta.py`, `reautenticacion.py`)
