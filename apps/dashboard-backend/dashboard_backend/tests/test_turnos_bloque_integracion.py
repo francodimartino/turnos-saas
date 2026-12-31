@@ -102,7 +102,7 @@ async def escenario(db_superuser):
     b = await _negocio(db_superuser, sufijo, "b", email)
     permisos = {
         "owner": (a, None),
-        "aprobador": (a, ("approve_bookings",)),
+        "aprobador": (a, ("approve_bookings", "view_bookings")),
         "lectura": (a, ("view_bookings",)),
         "sin": (a, ()),
         "b_owner": (b, None),

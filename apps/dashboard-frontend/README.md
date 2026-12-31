@@ -49,7 +49,8 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 
 - `/turnos` (pestaña "Agenda"): el día en una grilla por profesional (uno por vez en celular) o la semana, el talón de
   cada turno (panel al costado desde 1200 px; hoja debajo de ese ancho), el alta y los packs. Gestionar turnos (aprobar,
-  rechazar, mover, cancelar, completar, crear) requiere `approve_bookings`; sin ese permiso la pantalla es de solo lectura.
+  rechazar, mover, cancelar, completar, crear) requiere `approve_bookings` y `view_bookings`; sin `approve_bookings` la
+  pantalla es de solo lectura.
   La vista elegida (Día o Semana) se recuerda en el dispositivo.
 - Los horarios de atención, los días cerrados y la ocupación salen de las reglas y los bloqueos de disponibilidad
   (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
@@ -97,7 +98,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   `error`, `sin_integracion`, `cliente_anonimizado` y `sin_canal` tienen su propio texto. Los textos salen de
   `avisoDeResultado` (`compartido/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
 
-- `/cancelar-por-email` (`approve_bookings`): cancelación en bloque de los turnos futuros de un cliente por su email, en
+- `/cancelar-por-email` (`approve_bookings` y `view_bookings`): cancelación en bloque de los turnos futuros de un cliente por su email, en
   tres pasos ("Paso n de 3"): buscar el email, ver cuántos turnos hay y confirmar con un motivo.
   - La cuenta sale de `POST /turnos/cancelar-por-email` sin `confirmar`; al confirmar se manda esa
     `cantidad_esperada`. Ante un 409 `cantidad_distinta` vuelve a contar y muestra la cantidad nueva.

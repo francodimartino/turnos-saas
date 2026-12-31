@@ -22,7 +22,8 @@ import { ErrorApi } from "../../api/cliente";
 afterEach(() => vi.unstubAllGlobals());
 
 const OWNER = sesionDe({ is_owner: true, aal: "aal2" });
-const CON_PERMISO = sesionDe({ is_owner: false, aal: "aal1", permisos: ["approve_bookings"] });
+const CON_PERMISO = sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings", "approve_bookings"] });
+const SOLO_APRUEBA = sesionDe({ is_owner: false, aal: "aal1", permisos: ["approve_bookings"] });
 const SIN_PERMISO = sesionDe({ is_owner: false, aal: "aal1", permisos: ["view_bookings"] });
 const RUTA = "POST /turnos/cancelar-por-email";
 
@@ -434,16 +435,25 @@ describe("permiso", () => {
     expect(backend.cuantas(RUTA)).toBe(0);
   });
 
-  it("con approve_bookings (no owner) la pantalla funciona", async () => {
+  it("con approve_bookings pero sin view_bookings muestra el aviso y no llama al servidor", async () => {
+    const backend = instalarBackend({ "GET /auth/sesion": [SOLO_APRUEBA], [RUTA]: [salida({})] });
+    montarConSesion(<CancelacionEnBloque />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(MENSAJE_SIN_PERMISO);
+    expect(screen.queryByLabelText("Email del cliente")).toBeNull();
+    expect(backend.cuantas(RUTA)).toBe(0);
+  });
+
+  it("con approve_bookings y view_bookings (no owner) la pantalla funciona", async () => {
     instalarBackend({ "GET /auth/sesion": [CON_PERMISO], [RUTA]: [salida({})] });
     montarConSesion(<CancelacionEnBloque />);
     expect(await screen.findByLabelText("Email del cliente")).toBeInTheDocument();
   });
 
-  it("el enlace de la sección solo aparece con approve_bookings", () => {
+  it("el enlace de la sección solo aparece con view_bookings y approve_bookings", () => {
     const sesion = (permisos: string[], isOwner = false) => ({ userId: "u", tenantId: "t", isOwner, aal: "aal1" as const, factorMfaId: null, permisos });
     const etiquetas = (s: ReturnType<typeof sesion>) => seccionesVisibles(SECCIONES, s).map((x) => x.etiqueta);
-    expect(etiquetas(sesion(["approve_bookings"]))).toContain("Cancelar por email");
+    expect(etiquetas(sesion(["view_bookings", "approve_bookings"]))).toContain("Cancelar por email");
+    expect(etiquetas(sesion(["approve_bookings"]))).not.toContain("Cancelar por email");
     expect(etiquetas(sesion([], true))).toContain("Cancelar por email");
     expect(etiquetas(sesion(["view_bookings"]))).not.toContain("Cancelar por email");
   });
