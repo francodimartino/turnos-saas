@@ -69,3 +69,12 @@ def test_el_generador_detecta_un_archivo_desactualizado(tmp_path):
     assert generador.desactualizados(tmp_path) == NOMBRES
     generador.escribir(tmp_path)
     assert generador.desactualizados(tmp_path) == []
+
+
+@pytest.mark.parametrize("nombre", ["admin-backend", "dashboard-backend", "web-backend"])
+def test_dos_modelos_no_comparten_nombre(nombre):
+    """Con dos modelos del mismo nombre, FastAPI antepone el módulo a los dos y cambian los tipos que ya se usaban."""
+    esquemas = json.loads((RAIZ / "contratos" / f"{nombre}.openapi.json").read_text(encoding="utf-8"))
+    repetidos = [clave for clave in esquemas["components"]["schemas"] if "__" in clave]
+
+    assert not repetidos, repetidos
