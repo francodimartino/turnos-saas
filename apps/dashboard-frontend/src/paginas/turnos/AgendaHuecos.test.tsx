@@ -389,7 +389,7 @@ describe("ofrecer un hueco", () => {
     const { usuario, dialogo } = await ofrecer();
 
     expect(dialogo).toHaveTextContent("Cargando");
-    await borradores.soltar({ cuerpo: { borradores: [BORRADOR], sin_telefono: [] } });
+    await borradores.soltar({ cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 0 } });
     expect(b.llamadas.find((l) => l.clave === "POST /mensajes/borradores/hueco")?.cuerpo).toEqual({
       professional_id: "p-1",
       start_at: `${DIA}T14:00:00+00:00`,
@@ -419,6 +419,33 @@ describe("ofrecer un hueco", () => {
     expect(document.activeElement).not.toBe(document.body);
     await usuario.click(avisada);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("con personas para la tanda siguiente no queda avisada y se puede volver a ofrecer; con la última, sí", async () => {
+    const siguiente = { ...BORRADOR, end_customer_id: "c-10", customer_name: "Lucía Inventada", aviso_hueco_id: "av-2" };
+    backend({
+      "POST /mensajes/borradores/hueco": [
+        { cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 1 } },
+        { cuerpo: { borradores: [siguiente], sin_telefono: [], restantes: 0 } },
+      ],
+      "POST /mensajes/envios": () => ({ status: 201, cuerpo: { id: "e-1" } }),
+    });
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const { usuario, dialogo } = await ofrecer();
+    await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
+    expect(await within(dialogo).findByText(/Queda 1 persona más en espera\./)).toBeInTheDocument();
+    expect(within(dialogo).queryByText("Listo, marcaste todos como enviados.")).toBeNull();
+    await usuario.keyboard("{Escape}");
+
+    await usuario.click(screen.getByRole("button", { name: "Ofrecer este hueco" }));
+    const segunda = screen.getByRole("dialog", { name: "Ofrecer este hueco" });
+    expect(await within(segunda).findByRole("textbox", { name: "Mensaje para Lucía Inventada" })).toBeInTheDocument();
+    await usuario.click(within(segunda).getByRole("button", { name: "Abrir WhatsApp" }));
+    await usuario.click(within(segunda).getByRole("button", { name: "Sí, lo envié" }));
+    expect(await within(segunda).findByText("Listo, marcaste todos como enviados.")).toBeInTheDocument();
+    await usuario.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Lista de espera avisada" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it.each(["hueco_ocupado", "hueco_no_ofrecible"])("409 %s: lo explica, no ofrece reintentar y vuelve a pedir la agenda", async (codigo) => {
@@ -461,7 +488,7 @@ describe("ofrecer un hueco", () => {
   it("a quien no tiene teléfono lo marca 'Sin teléfono' y, sin nadie a quien escribir, lo dice", async () => {
     backend({
       "POST /mensajes/borradores/hueco": [
-        { cuerpo: { borradores: [], sin_telefono: [{ end_customer_id: "c-8", customer_name: "Nora Inventada" }] } },
+        { cuerpo: { borradores: [], sin_telefono: [{ end_customer_id: "c-8", customer_name: "Nora Inventada" }], restantes: 0 } },
       ],
     });
     const { dialogo } = await ofrecer();
@@ -473,7 +500,7 @@ describe("ofrecer un hueco", () => {
 
   it("al reintentar el borrador, decir que no y confirmar, el foco no se pierde", async () => {
     backend({
-      "POST /mensajes/borradores/hueco": [{ status: 503 }, { cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
+      "POST /mensajes/borradores/hueco": [{ status: 503 }, { cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 0 } }],
       "POST /mensajes/envios": [{ status: 201, cuerpo: { id: "e-1" } }],
     });
     vi.spyOn(window, "open").mockReturnValue(null);
@@ -494,7 +521,7 @@ describe("ofrecer un hueco", () => {
   it("ante un 500 al registrar no afirma nada y, al ver cómo quedó, cierra la hoja del mensaje", async () => {
     backend({
       "GET /hoy": [{ cuerpo: {} }],
-      "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [BORRADOR], sin_telefono: [] } }],
+      "POST /mensajes/borradores/hueco": [{ cuerpo: { borradores: [BORRADOR], sin_telefono: [], restantes: 0 } }],
       "POST /mensajes/envios": [{ status: 500 }],
     });
     vi.spyOn(window, "open").mockReturnValue(null);

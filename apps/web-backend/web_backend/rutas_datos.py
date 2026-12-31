@@ -18,8 +18,8 @@ si es simultáneo, es un 401, porque la sesión desapareció con la ficha. Si la
 pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se toca nada.
 `DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
 
-`PATCH` admite `datos_propios.MAX_CAMBIOS_DE_DATOS_HORA` cambios por ficha y por hora (429 `demasiados_intentos`).
-Confirmar el email tiene además el máximo de pedidos en curso por IP (`dependencias.lugar_por_ip`).
+`PATCH` admite `datos_propios.MAX_CAMBIOS_DE_DATOS_HORA` pedidos de cambio por ficha y por hora, cambien algo o no
+(429 `demasiados_intentos`).
 """
 
 import logging
@@ -35,7 +35,6 @@ from turnos_proteccion_login import ip_real
 
 from web_backend import acceso, cambio_email, cookie_sesion, datos_propios, eventos, externos, reservas
 from web_backend.dependencias import (
-    CON_LUGAR_POR_IP,
     abrir_negocio,
     config_actual,
     correo_actual,
@@ -73,14 +72,20 @@ def _sin_verificacion_reciente() -> HTTPException:
     )
 
 
-async def _sesion_con_verificacion_reciente(conn: Any, request: Request, tenant_id: uuid.UUID) -> acceso.SesionVigente:
-    """La sesión de la cookie, siempre que haya verificado un código hace menos de 10 minutos."""
+async def _sesion_con_verificacion_reciente(
+    conn: Any, request: Request, tenant_id: uuid.UUID, *, sondeo: bool = False
+) -> acceso.SesionVigente:
+    """La sesión de la cookie, siempre que haya verificado un código hace menos de 10 minutos. Con `sondeo` (la web
+    pregunta si todavía puede leer los datos), que la verificación haya vencido es un 403 pero no un acceso denegado;
+    una sesión que no vale lo sigue siendo."""
     token = request.cookies.get(cookie_sesion.nombre(tenant_id))
     sesion = await acceso.sesion_vigente(conn, tenant_id, token)
     if sesion is None:
         raise sin_sesion(tenant_id)
     request.scope[eventos.CLAVE_ACTOR_EN_SCOPE] = sesion.end_customer_id
     if not acceso.verificacion_reciente(sesion):
+        if sondeo:
+            request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True
         raise _sin_verificacion_reciente()
     return sesion
 
@@ -96,7 +101,7 @@ async def ver_mis_datos(slug: Slug, request: Request, pool: Pool):
     resuelto = await resolver_negocio(pool, slug)
     with fijar_tenant_para_logs(request, resuelto.tenant_id):
         async with abrir_negocio(pool, resuelto.tenant_id) as conn:
-            sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id)
+            sesion = await _sesion_con_verificacion_reciente(conn, request, resuelto.tenant_id, sondeo=True)
             datos = await datos_propios.leer(conn, resuelto.tenant_id, sesion.end_customer_id)
     return _salida(datos)
 
@@ -246,7 +251,6 @@ async def _avisar_al_anterior(correo: Any, resuelto: Any, anterior: str | None, 
 
 @router.post(
     "/negocios/{slug}/mis-datos/email",
-    dependencies=CON_LUGAR_POR_IP,
     response_model=MisDatosOut,
     responses={**errores(401, 409, 429, escribe=True), 200: {"headers": COOKIE_DE_SESION}},
     openapi_extra=cuerpo_json(ConfirmarCambioEmailIn),

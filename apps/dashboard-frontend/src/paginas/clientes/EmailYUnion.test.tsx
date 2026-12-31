@@ -235,6 +235,7 @@ describe("unir dos fichas", () => {
 
   it.each([
     [409, "canal_en_conflicto", /cuenta distinta del mismo canal/],
+    [409, "notas_demasiado_largas", /no entran juntas.*todavía no se unió nada/],
     [409, "cliente_anonimizado", /ya fue anonimizada/],
     [422, "union_misma_ficha", /consigo misma/],
     [404, "cliente_no_encontrado", /No encontramos una de las fichas/],

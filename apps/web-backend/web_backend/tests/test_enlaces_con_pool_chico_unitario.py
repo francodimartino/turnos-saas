@@ -9,7 +9,7 @@ import pytest
 from platform_tenancy.pool import TAMANOS_POOL
 from turnos_dominio import enlace_turno as dominio
 
-from web_backend import consultas_acceso, enlace_turno, reservas, rutas_enlace, rutas_espera, tope_enlaces
+from web_backend import consultas_acceso, dependencias, enlace_turno, reservas, tope_enlaces
 from web_backend.tests import test_aviso_hueco_unitario as hueco
 from web_backend.tests.soporte import CLAVE_HMAC, TENANT_A, app_de_prueba
 from web_backend.tests.test_enlace_turno_unitario import _pedir
@@ -67,7 +67,7 @@ async def test_muchos_pedidos_de_una_ip_con_su_enlace_no_dejan_sin_conexion_a_ot
     soltar = asyncio.Event()
 
     @asynccontextmanager
-    async def abrir_negocio(_pool, _tenant_id):
+    async def transaccion(_pool, _tenant_id):
         async with conexiones, base.transaccion() as conn:
             yield conn
 
@@ -76,7 +76,7 @@ async def test_muchos_pedidos_de_una_ip_con_su_enlace_no_dejan_sin_conexion_a_ot
             await soltar.wait()  # el pedido sigue en curso, con su conexión
         raise enlace_turno.EnlaceNoDisponible
 
-    monkeypatch.setattr(rutas_enlace, "abrir_negocio", abrir_negocio)
+    monkeypatch.setattr(dependencias, "tenant_tx", transaccion)
     monkeypatch.setattr(enlace_turno, "ver", ver)
     muchos = [asyncio.create_task(_pedir(app, TOKEN)) for _ in range(4 * CONEXIONES)]
     try:
@@ -147,7 +147,7 @@ async def test_con_los_candados_de_la_red_ocupados_las_rutas_de_hueco_no_retiene
         await candados[clave].acquire()
 
     @asynccontextmanager
-    async def abrir_negocio(_pool, tenant_id):
+    async def transaccion(_pool, tenant_id):
         async with conexiones:
             pool.conn.acceso.tenant_del_contexto = str(tenant_id)
             conn = ConnConCandados(pool.conn, candados)
@@ -157,7 +157,7 @@ async def test_con_los_candados_de_la_red_ocupados_las_rutas_de_hueco_no_retiene
                 for candado in conn.tomados:
                     candado.release()
 
-    monkeypatch.setattr(rutas_espera, "abrir_negocio", abrir_negocio)
+    monkeypatch.setattr(dependencias, "tenant_tx", transaccion)
 
     def pedir():
         return hueco._leer(app, token, ip=IP) if accion == "leer" else hueco._confirmar(app, cookie, token)
