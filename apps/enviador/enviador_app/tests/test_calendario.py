@@ -656,6 +656,16 @@ async def test_si_otra_instancia_guarda_el_mismo_id_determinístico_no_se_retira
     assert "DELETE" not in g.metodos() and list(g.eventos) == [propio]
 
 
+async def test_si_el_turno_se_relee_vacio_despues_de_aplicar_no_se_toca_mas_google():
+    f, m, t, g, proc = _escenario(evento_id="evento-guardado")
+    g.eventos["evento-guardado"] = {}
+    m.cambios_al_estado.append(lambda mundo: mundo.filas_cerradas.add(f["id"]))  # tras comprobar el reclamo
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("cerrada", "turno_inexistente")
+    assert list(g.eventos) == ["evento-guardado"] and "DELETE" not in g.metodos()
+    assert m.cierres == [] and m.sobrantes == []
+
+
 # --- Datos de la persona: anonimización con la creación en curso o con la fila pendiente ----------------------------
 
 
