@@ -357,6 +357,28 @@ describe("sin sesión: código por email", () => {
     const [primero, segundo] = cuerpos(b, ANOTAR);
     expect(segundo).toEqual(primero);
   });
+
+  it("al reabrirla sin poder leer sus datos, el pedido sale con lo que había escrito", async () => {
+    let sesiones = 0;
+    const b = backend({
+      [SESION]: () => (sesiones++ === 0 ? SIN_SESION : CON_SESION),
+      [MIS_DATOS]: [errorDePrueba(500, "error_interno")],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+      [ANOTAR]: [errorDePrueba(503, "no_disponible_temporal"), { cuerpo: pedido() }],
+    });
+    await abrirHoja();
+    await escribirDatos();
+    await tocar(BOTON);
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
+    await screen.findByRole("button", { name: "Reintentar" });
+    await tocar("Cerrar");
+    await tocar(ENTRADA);
+    await tocar(BOTON);
+    await screen.findByText("Listo. Quedaste en la lista de espera.");
+    const [primero, segundo] = cuerpos(b, ANOTAR);
+    expect(segundo).toEqual(primero);
+  });
 });
 
 describe("con sesión", () => {
