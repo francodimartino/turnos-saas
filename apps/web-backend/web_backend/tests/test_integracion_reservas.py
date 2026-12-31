@@ -484,7 +484,10 @@ async def test_reservas_simultaneas_del_mismo_horario_terminan_en_un_turno_y_los
     tokens = [await _sesion(apps[0], escenario, f"p{n}@ejemplo.test") for n in range(5)]
     respuestas = await asyncio.gather(
         *[
-            _reservar(app, escenario, token, nombre=f"Persona {n}", telefono=f"11 5555-010{n}")
+            # Cada persona desde su red: desde una sola, la que no consigue el candado de la IP es 429, no 409.
+            _reservar(
+                app, escenario, token, ip=f"198.51.100.{n + 1}", nombre=f"Persona {n}", telefono=f"11 5555-010{n}"
+            )
             for n, (app, token) in enumerate(zip(apps, tokens, strict=True))
         ]
     )
@@ -497,14 +500,19 @@ async def test_reservas_simultaneas_desde_una_ip_no_superan_el_tope_por_ip(conec
     apps = await _apps_concurrentes(conectar_como, 6, limite_reservas_por_ip=3)
     tokens = [await _sesion(apps[0], escenario, f"q{n}@ejemplo.test") for n in range(6)]
     horas = ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"]
-    respuestas = await asyncio.gather(
-        *[
-            _reservar(app, escenario, token, inicio=_inicio(hora), nombre=f"Persona {n}", telefono=f"11 5555-020{n}")
-            for n, (app, token, hora) in enumerate(zip(apps, tokens, horas, strict=True))
-        ]
-    )
-    assert sorted(r.status_code for r in respuestas) == [201] * 3 + [429] * 3
+
+    def pedir(n):
+        datos = {"inicio": _inicio(horas[n]), "nombre": f"Persona {n}", "telefono": f"11 5555-020{n}"}
+        return _reservar(apps[n], escenario, tokens[n], **datos)
+
+    respuestas = await asyncio.gather(*[pedir(n) for n in range(6)])
+    # Sin esperar el candado de la IP: a la vez entran como mucho las del tope y las demás piden reintentar.
+    assert {r.status_code for r in respuestas} <= {201, 429}
+    assert 1 <= sum(r.status_code == 201 for r in respuestas) <= 3
     assert all("retry-after" in r.headers for r in respuestas if r.status_code == 429)
+    finales = [r if r.status_code == 201 else await pedir(n) for n, r in enumerate(respuestas)]
+    assert sorted(r.status_code for r in finales) == [201] * 3 + [429] * 3
+    assert {r.json()["detail"]["codigo"] for r in finales if r.status_code == 429} == {"demasiadas_reservas"}
     assert await _contar(db_superuser, "bookings", escenario["a"]) == 3
     assert await _contar(db_superuser, "reservas_web_ip", escenario["a"]) == 3
 

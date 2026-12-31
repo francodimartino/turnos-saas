@@ -28,6 +28,8 @@ VENTANA_EMAIL = "15 minutes"
 # se sueltan solos al terminar la transacción; el orden fijo evita el deadlock. Las claves llevan el prefijo
 # `email:` o `ip:`.
 SQL_BLOQUEAR_PEDIDOS = "select pg_advisory_xact_lock(hashtextextended($1, 0))"
+# Como el anterior, sin esperar: `false` si otra transacción lo tiene.
+SQL_INTENTAR_BLOQUEO = "select pg_try_advisory_xact_lock(hashtextextended($1, 0))"
 
 # Segundos que faltan (la ventana es `VENTANA_EMAIL`) para que el pedido que deja el conteo por debajo del tope salga de
 # la ventana, o ninguna fila si todavía hay lugar. `$3` es el tope: de los pedidos de la ventana, del más nuevo al más
