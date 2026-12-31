@@ -1838,6 +1838,22 @@
             "title": "Profesional",
             "type": "string"
           },
+          "resultado_cambio": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aprobado",
+                  "rechazado",
+                  "vencido"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultado Cambio"
+          },
           "servicio": {
             "title": "Servicio",
             "type": "string"
@@ -1853,7 +1869,8 @@
           "estado",
           "inicio_propuesto",
           "fin_propuesto",
-          "cambio_vence_en"
+          "cambio_vence_en",
+          "resultado_cambio"
         ],
         "title": "TurnoPropioOut",
         "type": "object"
