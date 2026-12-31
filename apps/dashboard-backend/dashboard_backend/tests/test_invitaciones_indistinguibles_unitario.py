@@ -136,3 +136,42 @@ async def test_su_email_nuevo_se_ve_igual_que_el_de_una_persona_sin_relacion(ant
         ]
 
     assert await _vista(True) == await _vista(False)
+
+
+# --- un email que en el equipo figura en la fila de otra cuenta -----------------------------------------------------
+
+
+def _con_fila_de_otra_cuenta(hoy, *, aceptada):
+    """El equipo muestra `EMAIL` en la fila de una cuenta que ya no lo usa; hoy lo usa otra cuenta, o ninguna."""
+    app, conn, _ = _app(hoy)
+    # Para la búsqueda por email, la fila de otra cuenta se ve como cualquier fila que no es la suya.
+    vieja = conn.agregar(pendiente=not aceptada)
+    conn.identidades[vieja] = {"email": EMAIL, "nombre": "Ana"}
+    return app, conn, vieja
+
+
+async def _desactivar(app, fila):
+    assert (await http(app).post(f"/staff/{fila}/desactivar", headers=_h())).status_code == 200
+
+
+@pytest.mark.parametrize("hoy", CASOS)
+async def test_retirar_la_invitacion_permite_invitar_ese_email_a_quien_lo_usa_hoy(hoy):
+    app, _, vieja = _con_fila_de_otra_cuenta(hoy, aceptada=False)
+    mientras = await _invitar(app)
+    assert (mientras.status_code, mientras.json()["creado"]) == (200, False)
+
+    await _desactivar(app, vieja)
+    alta = await _invitar(app)
+
+    assert (alta.status_code, alta.json()["creado"]) == (201, True)
+    assert alta.json()["tenant_user_id"] != str(vieja)
+
+
+@pytest.mark.parametrize("hoy", CASOS)
+async def test_limite_conocido_quien_fue_parte_del_equipo_sigue_ocupando_su_email(hoy):
+    app, _, vieja = _con_fila_de_otra_cuenta(hoy, aceptada=True)
+    await _desactivar(app, vieja)
+
+    r = await _invitar(app)
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "staff_ya_en_este_negocio")

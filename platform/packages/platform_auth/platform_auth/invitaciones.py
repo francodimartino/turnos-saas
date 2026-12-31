@@ -17,7 +17,8 @@ se guarda en toda alta para que un negocio nunca vea el nombre que cargó otro):
 La pertenencia nace siempre pendiente (`aceptada_at` nulo, sin acceso), tenga o no cuenta el email: quien invita no
 puede distinguir los dos casos. Lo que cambia es cómo se entera la persona y cómo se acepta:
   - cuenta nueva, o que nunca confirmó: la API manda (o reenvía) la invitación de Supabase y la base acepta la
-    pertenencia cuando la cuenta confirma su email (disparador sobre `auth.users`);
+    pertenencia cuando la cuenta confirma su email, solo si es la única vigente que tiene (disparador sobre
+    `auth.users`); con varias las acepta la propia cuenta, una por una;
   - cuenta ya confirmada: la API no manda nada; quien llama le avisa por email
     (`ResultadoInvitacion.avisar_por_email`) y la propia cuenta la acepta.
 Reactivar a quien estaba de baja también deja la pertenencia pendiente (lo hace la base) y se acepta igual.
@@ -27,7 +28,8 @@ Lo único que se rechaza es volver a sumar a quien en ESTE negocio está desacti
 "Ya está en este negocio" se decide por el email que el negocio CONOCE (el que muestra su listado), nunca solo por la
 cuenta: si no, invitar un email nuevo confirmaría que es de alguien de su equipo que lo cambió desde otro negocio.
   - El email pedido figura en el equipo en la fila de otra cuenta, o en una invitación sin cuenta: se responde por esa
-    fila, sin llamar a la API.
+    fila, sin llamar a la API. Salvo que sea una invitación retirada (desactivada sin haberse aceptado): no impide
+    invitar ese email a quien lo usa hoy.
   - La cuenta del email ya tiene una fila en el negocio, pero con otro email: se crea una invitación sin cuenta (solo el
     email y el nombre), que responde y se lista como la de cualquier email nuevo. No se puede aceptar; si la persona
     tiene la suya pendiente, el aviso la lleva a esa (`enlace_id`).
@@ -162,12 +164,13 @@ def normalizar_nombre(nombre: Any) -> str:
 
 async def _lo_conocido(conn: Any, tenant_id: uuid.UUID, email: str, cuenta: uuid.UUID | None) -> tuple[bool, Any]:
     """`(es_de_la_cuenta, fila_ajena)`: si el negocio ya ve ese email en la fila de `cuenta`; si no, la fila de otra
-    cuenta o sin cuenta que lo muestra, o `None`."""
+    cuenta o sin cuenta que lo muestra, o `None`. Una invitación retirada de otra cuenta no cuenta."""
     filas = await conn.fetch(_SQL_CONOCIDAS, tenant_id, email, cuenta)
     if cuenta is not None and any(f["auth_user_id"] == cuenta for f in filas):
         return True, None
     # el owner sin cuenta que dejó un alta fallida desde administración no es una invitación de este equipo
-    return False, next((f for f in filas if f["auth_user_id"] is not None or not f["is_owner"]), None)
+    vivas = (f for f in filas if f["is_active"] or f["aceptada"])
+    return False, next((f for f in vivas if f["auth_user_id"] is not None or not f["is_owner"]), None)
 
 
 async def _por_la_fila_conocida(conn: Any, tenant_id: uuid.UUID, fila: Any, cuenta: uuid.UUID | None) -> Any:

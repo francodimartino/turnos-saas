@@ -1,8 +1,9 @@
--- Cada invitación se acepta por separado (§2.9): confirmar el email solo acepta cuando no hay otra pertenencia, y las
+-- Cada invitación se acepta por separado (§2.9): confirmar el email solo acepta cuando hay una sola pertenencia
+-- vigente, y las
 -- demás las encuentra y acepta la propia cuenta. Un negocio con la invitación pendiente sigue viendo solo el email con
 -- el que invitó.
 begin;
-select plan(15);
+select plan(19);
 
 -- d1: invitada por A y B sin confirmar. d2: invitada solo por A. d3: con A ya aceptada y B pendiente.
 insert into auth.users (id, email) values
@@ -67,6 +68,30 @@ select is_empty(
   'ningún otro rol la ejecuta');  -- 14
 select ok(has_column_privilege('dashboard_service', 'public.tenant_users', 'pending_invite_email', 'INSERT'),
   'el panel puede guardar el email de una invitación sin cuenta');  -- 15
+
+-- Lo dado de baja no cuenta. d4: pendiente en A y desactivada en B. d5: pendiente en A y en un negocio dado de baja.
+-- d6: solo una desactivada. d7: pendiente en A y en un negocio suspendido.
+insert into auth.users (id, email)
+  select ('00000000-0000-0000-0000-0000000120c' || n)::uuid, 'baja' || n || '-120@ejemplo.invalid'
+    from generate_series(4, 7) n;
+insert into public.tenants (id, name, slug, status, deactivated_at) values
+  ('00000000-0000-0000-0000-0000000120a3', 'C', 'cada-invitacion-c', 'inactive', now()),
+  ('00000000-0000-0000-0000-0000000120a4', 'D', 'cada-invitacion-d', 'suspended', null);
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_active)
+  select ('00000000-0000-0000-0000-0000000120' || f)::uuid, ('00000000-0000-0000-0000-0000000120' || t)::uuid,
+         ('00000000-0000-0000-0000-0000000120' || c)::uuid, activa
+    from (values ('d1', 'a1', 'c4', true), ('d2', 'a2', 'c4', false), ('d3', 'a1', 'c5', true), ('d4', 'a3', 'c5', true),
+                 ('d5', 'a1', 'c6', false), ('d6', 'a1', 'c7', true), ('d7', 'a4', 'c7', true)) v(f, t, c, activa);
+update auth.users set email_confirmed_at = now() where id in
+  ('00000000-0000-0000-0000-0000000120c4', '00000000-0000-0000-0000-0000000120c5',
+   '00000000-0000-0000-0000-0000000120c6', '00000000-0000-0000-0000-0000000120c7');
+select ok(pg_temp.aceptada('d1') and not pg_temp.aceptada('d2'),
+  'con una vigente y una desactivada se acepta la vigente, y la desactivada no');  -- 16
+select ok(pg_temp.aceptada('d3') and not pg_temp.aceptada('d4'),
+  'un negocio dado de baja tampoco cuenta');  -- 17
+select is(pg_temp.aceptada('d5'), false, 'una invitación dada de baja no se acepta sola');  -- 18
+select ok(not pg_temp.aceptada('d6') and not pg_temp.aceptada('d7'),
+  'un negocio suspendido no está dado de baja: con dos no se acepta ninguna');  -- 19
 
 select * from finish();
 rollback;

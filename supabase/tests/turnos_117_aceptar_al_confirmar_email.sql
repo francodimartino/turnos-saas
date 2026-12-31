@@ -1,4 +1,4 @@
--- Al confirmar su email, una cuenta nueva con una sola pertenencia la acepta (§2.9); con más de una no se acepta ninguna.
+-- Al confirmar su email, una cuenta nueva con una sola pertenencia vigente la acepta (§2.9); con más no acepta ninguna.
 -- Una cuenta ya confirmada tampoco: las acepta ella misma.
 begin;
 select plan(8);

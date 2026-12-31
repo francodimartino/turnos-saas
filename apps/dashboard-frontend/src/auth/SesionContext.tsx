@@ -102,14 +102,17 @@ function sinRespuesta(e: unknown): Resultado | null {
 }
 
 /**
- * Una cuenta con sesión y sin ningún negocio (`/auth/sesion` la rechaza) que tiene invitaciones por aceptar: no está
- * afuera, tiene que poder verlas. Sin sesión el backend rechaza el pedido.
+ * Lo que corresponde cuando `/auth/sesion` rechaza: sin sesión, o una cuenta sin ningún negocio. Esta última, si tiene
+ * invitaciones por aceptar, no está afuera. Si no se las puede pedir por un tope, por la red o por un fallo del
+ * servidor, tampoco se la trata como sin sesión: se avisa y puede reintentar.
  */
-async function esperaAceptar(): Promise<boolean> {
+async function sinSesionOSinNegocio(): Promise<Resultado> {
+  const anonima: Resultado = { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+  const conInvitaciones: Resultado = { ...anonima, estado: { estado: "sin_acceso" } };
   try {
-    return (await listarInvitaciones()).length > 0;
-  } catch {
-    return false;
+    return (await listarInvitaciones()).length > 0 ? conInvitaciones : anonima;
+  } catch (e) {
+    return sinRespuesta(e) ?? (e instanceof ErrorApi && e.estado >= 500 ? conInvitaciones : anonima);
   }
 }
 
@@ -132,8 +135,10 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     }
     // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
     // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
-    const sinNada: Resultado = { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
-    return sinRespuesta(e) ?? ((await esperaAceptar()) ? { ...sinNada, estado: { estado: "sin_acceso" } } : sinNada);
+    const limitada = sinRespuesta(e);
+    if (limitada !== null) return limitada;
+    if (e instanceof ErrorApi && (e.estado === 401 || e.estado === 403)) return sinSesionOSinNegocio();
+    return { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
   }
 
   let limite: Resultado | null = null;

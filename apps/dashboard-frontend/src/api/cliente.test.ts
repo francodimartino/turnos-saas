@@ -202,3 +202,13 @@ describe("solicitar: cabeceras extra", () => {
     }
   });
 });
+
+it("con el token vencido, la lista de invitaciones renueva la sesión y se vuelve a pedir", async () => {
+  const backend = instalarBackend({
+    "GET /auth/invitaciones": [SIN_SESION, OK],
+    "POST /auth/refrescar": [{}],
+  });
+  await expect(solicitar("/auth/invitaciones")).resolves.toEqual({ dato: 1 });
+  expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
+  expect(backend.cuantas("GET /auth/invitaciones")).toBe(2);
+});

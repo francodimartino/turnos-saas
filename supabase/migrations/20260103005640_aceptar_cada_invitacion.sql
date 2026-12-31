@@ -1,9 +1,10 @@
 -- Cada negocio es ajeno a los otros: cada invitación se acepta por separado (ARCHITECTURE.md §2.9).
 --
 --   * aceptar_pertenencias_al_confirmar_email: al confirmar el email solo se acepta la pertenencia de la cuenta que
---     tiene UNA sola pertenencia en total (cualquier estado): no hay otra desde la que se la haya podido invitar. Con
---     más de una no se puede saber desde la base qué enlace se usó (Auth no lo informa y el de recuperar la
---     contraseña también confirma): no se acepta ninguna y la persona acepta cada una con su sesión.
+--     tiene UNA sola vigente (activa y de un negocio que no está dado de baja). Con más de una no se sabe qué enlace
+--     se usó: el del email no nombra el negocio, el disparador solo ve la fila de auth.users y el de recuperar la
+--     contraseña también confirma. No se acepta ninguna y la persona acepta cada una con su sesión. Las dadas de baja
+--     no cuentan ni se aceptan.
 --   * listar_invitaciones_de_cuenta(): las invitaciones que la cuenta del actor puede aceptar (pendiente, activa y de
 --     un negocio activo), con el nombre del negocio. Es como la persona las encuentra sin el enlace del email.
 --   * dashboard_service puede insertar pending_invite_email: invitar un email que el negocio no conoce, de alguien que
@@ -29,20 +30,24 @@ declare
   v_total bigint;
   v_tenant uuid;
 begin
-  select pg_catalog.count(*) into v_total from public.tenant_users tu where tu.auth_user_id = new.id;
+  select pg_catalog.count(*) into v_total
+    from public.tenant_users tu
+    join public.tenants t on t.id = tu.tenant_id
+   where tu.auth_user_id = new.id and tu.is_active and t.status in ('active', 'suspended');
   if v_total <> 1 then
     return new;
   end if;
   select tu.tenant_id into v_tenant
     from public.tenant_users tu
-   where tu.auth_user_id = new.id and tu.aceptada_at is null;
+    join public.tenants t on t.id = tu.tenant_id
+   where tu.auth_user_id = new.id and tu.is_active and t.status in ('active', 'suspended') and tu.aceptada_at is null;
   if v_tenant is null then
     return new;
   end if;
   perform pg_catalog.set_config('app.current_tenant_id', v_tenant::text, true);
   update public.tenant_users tu
      set aceptada_at = pg_catalog.now()
-   where tu.tenant_id = v_tenant and tu.auth_user_id = new.id and tu.aceptada_at is null;
+   where tu.tenant_id = v_tenant and tu.auth_user_id = new.id and tu.is_active and tu.aceptada_at is null;
   perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
   return new;
 end
