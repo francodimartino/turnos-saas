@@ -42,7 +42,7 @@ Variables:
   PANEL_LIMITE_PEDIDOS_SESION
                            pedidos por minuto de una misma sesión a la API autenticada (defecto 300; entero >= 1).
   PANEL_LIMITE_PEDIDOS_NEGOCIO
-                           pedidos por minuto de un negocio, sumando todas sus sesiones (defecto 300; entero >= 1).
+                           pedidos por minuto de un negocio, sumando todas sus sesiones (defecto 900; entero >= 1).
   RESEND_API_KEY           clave de Resend con la que se envían los emails de la cuenta (el enlace para confirmar el
                            email nuevo y el aviso al viejo). Obligatoria en producción; en desarrollo, sin ella ni el
                            remitente, el cambio de email responde 503 `email_no_disponible`.
