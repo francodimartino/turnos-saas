@@ -1153,6 +1153,8 @@ export interface components {
             inicio_propuesto: string | null;
             /** Profesional */
             profesional: string;
+            /** Resultado Cambio */
+            resultado_cambio: ("aprobado" | "rechazado" | "vencido") | null;
             /** Servicio */
             servicio: string;
         };

@@ -35,6 +35,23 @@ export function NotasDelTurno({ turno, zona }: { turno: TurnoPropio; zona: strin
   );
 }
 
+const RESULTADOS_DEL_CAMBIO: Record<NonNullable<TurnoPropio["resultado_cambio"]>, { titulo: string; detalle: string }> = {
+  aprobado: { titulo: "Cambio aprobado.", detalle: "Este es tu horario nuevo." },
+  rechazado: { titulo: "No pudieron cambiarlo.", detalle: "Tu turno sigue en este horario." },
+  vencido: { titulo: "Tu pedido de cambio venció.", detalle: "Tu turno sigue en este horario." },
+};
+
+/** Qué pasó con el último pedido de cambio. El servidor decide hasta cuándo se informa. */
+function ResultadoDelCambio({ resultado }: { resultado: TurnoPropio["resultado_cambio"] }) {
+  if (!resultado) return null;
+  const { titulo, detalle } = RESULTADOS_DEL_CAMBIO[resultado];
+  return (
+    <p className={`resultado-cambio resultado-cambio-${resultado}`}>
+      <strong>{titulo}</strong> <span>{detalle}</span>
+    </p>
+  );
+}
+
 /** Un turno por venir: cuándo, qué y con quién, en qué estado está y el botón que abre su talón. */
 export function TarjetaDeTurno({ turno, zona, ocupado, onVer }: { turno: TurnoPropio; zona: string; ocupado: boolean; onVer: () => void }) {
   return (
@@ -58,6 +75,7 @@ export function TarjetaDeTurno({ turno, zona, ocupado, onVer }: { turno: TurnoPr
           {turno.servicio} con {turno.profesional}
         </p>
         <NotasDelTurno turno={turno} zona={zona} />
+        <ResultadoDelCambio resultado={turno.resultado_cambio} />
       </Talon>
     </li>
   );

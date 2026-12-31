@@ -49,6 +49,7 @@ CAMPOS_DE_TURNO_PROPIO = {
     "fin",
     "estado",
     "inicio_propuesto",
+    "resultado_cambio",
     "fin_propuesto",
     "cambio_vence_en",
 }
