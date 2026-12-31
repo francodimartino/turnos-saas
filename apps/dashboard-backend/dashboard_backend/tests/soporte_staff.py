@@ -77,7 +77,32 @@ class ConnStaff(ConnFalsa):
             return self.pertenencias.get(args[1])
         return await super().fetchrow(sql, *args)
 
+    def _conocidas(self, email, cuenta):
+        """Las filas del equipo cuyo email, como lo ve el negocio, es `email`."""
+        filas = []
+        for c, p in self.pertenencias.items():
+            visto = self.identidades.get(p["id"], {}).get("email")
+            if c == cuenta and (visto is None or visto.lower() == email):
+                filas.append({**p, "auth_user_id": c, "is_owner": False})
+        vinculadas = {p["id"] for p in self.pertenencias.values()}
+        for i, d in self.identidades.items():
+            if i not in vinculadas and i in self.staff and (d.get("email") or "").lower() == email:
+                f = self.staff[i]
+                filas.append(
+                    {
+                        "id": i,
+                        "auth_user_id": None,
+                        "is_owner": f["is_owner"],
+                        "is_active": f["is_active"],
+                        "aceptada": not f["invitacion_pendiente"],
+                    }
+                )
+        return filas
+
     async def fetch(self, sql, *args):
+        if "get_tenant_staff_identity" in sql and sql != s.SQL_IDENTIDAD:
+            self.ejecutado.append((sql, args))
+            return self._conocidas(args[1], args[2])
         if sql == s.SQL_LISTAR:
             self.ejecutado.append((sql, args))
             return list(self.staff.values())

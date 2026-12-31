@@ -36,7 +36,7 @@ from dashboard_backend.staff import SQL_IDENTIDAD, ErrorInvitacionPendiente
 
 # Activos que aceptaron la invitación, con lo que rige para cada uno: su fila o, si no tiene, el default por rol.
 SQL_LISTAR = """
-select u.id, u.is_owner, (u.auth_user_id = $2) as es_yo, (c.tenant_user_id is null) as es_default,
+select u.id, u.is_owner, coalesce(u.auth_user_id = $2, false) as es_yo, (c.tenant_user_id is null) as es_default,
   coalesce(c.recibe_avisos, d.por_defecto) as recibe_avisos,
   coalesce(c.canal_email, d.por_defecto) as canal_email,
   coalesce(c.canal_whatsapp, false) as canal_whatsapp

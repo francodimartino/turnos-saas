@@ -25,6 +25,12 @@ class _Equipo(ConnStaff):
     """El alta queda como una fila real del equipo: el listado sale de lo que escribió la invitación."""
 
     async def fetchrow(self, sql, *args):
+        if "insert into public.tenant_users" in sql and "pending_invite_email" in sql:
+            self.ejecutado.append((sql, args))
+            fila_id = self.agregar(pendiente=True)
+            self.staff[fila_id]["created_at"] = datetime(2026, 3, 1, tzinfo=timezone.utc)  # noqa: UP017
+            self.identidades[fila_id] = {"email": args[2], "nombre": args[1]}
+            return {"id": fila_id}
         if "insert into public.tenant_users" in sql and args[1] not in self.pertenencias:
             self.ejecutado.append((sql, args))
             fila_id = self.agregar(pendiente="null" in sql)
@@ -104,3 +110,29 @@ async def test_los_dos_figuran_como_invitacion_pendiente(caso):
     assert vistas["reinvitar"] == (200, {"tenant_user_id": "<fila>", "creado": False})
     assert vistas["owner"][0] == 409 and vistas["owner"][1]["detail"]["codigo"] == "invitacion_pendiente"
     assert vistas["reinvitar_desactivada"][0] == 409
+
+
+# --- alguien que ya está o estuvo en el equipo, con un email que este negocio no conoce ----------------------------
+
+
+@pytest.mark.parametrize("antes", ["pendiente", "desactivada"])
+async def test_su_email_nuevo_se_ve_igual_que_el_de_una_persona_sin_relacion(antes):
+    async def _vista(relacionada):
+        app, conn, cuenta = _app("existente")
+        if relacionada:
+            previa = conn.agregar(pendiente=True, is_active=antes == "pendiente")
+            conn.identidades[previa] = {"email": "vieja@ejemplo.invalid", "nombre": "Ana"}
+            conn.pertenencias[cuenta] = {"id": previa, "is_active": antes == "pendiente", "aceptada": False}
+        ya = set(conn.staff)
+        alta = await _invitar(app)
+        fila = alta.json()["tenant_user_id"]
+        lista = (await http(app).get("/staff", headers=_h())).json()["staff"]
+        nuevas = [_sin_ids(p, fila) for p in lista if uuid.UUID(p["id"]) not in ya]
+        segunda = await _invitar(app)
+        return [
+            (alta.status_code, _sin_ids(alta.json(), fila)),
+            nuevas,
+            (segunda.status_code, _sin_ids(segunda.json(), fila)),
+        ]
+
+    assert await _vista(True) == await _vista(False)

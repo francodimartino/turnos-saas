@@ -535,6 +535,15 @@
           ],
           "nota": "Valida en vivo que la cuenta pertenezca a ese negocio; uno ajeno es 403 igual que uno inexistente."
         },
+        "GET /auth/invitaciones": {
+          "acceso": [
+            "staff",
+            "owner",
+            "admin_aal2"
+          ],
+          "nota": "Cualquier cuenta con sesión, tenga o no un negocio; solo lista las invitaciones propias.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
         "POST /auth/invitaciones/{tenant_user_id}/aceptar": {
           "acceso": [
             "staff",

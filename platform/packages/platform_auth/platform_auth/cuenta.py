@@ -12,6 +12,7 @@ from platform_tenancy import actor_tx
 
 _SQL_NEGOCIOS = "select tenant_id, nombre, is_owner from public.listar_negocios_de_cuenta()"
 # La única función que sabe qué invitación puede aceptar una cuenta es la que la acepta.
+_SQL_INVITACIONES = "select tenant_user_id, nombre from public.listar_invitaciones_de_cuenta()"
 _SQL_ACEPTAR = "select tenant_id, aceptada_ahora from public.aceptar_pertenencia($1)"
 
 
@@ -22,10 +23,10 @@ class NegocioDeCuenta:
     is_owner: bool
 
 
-class _Revertir(Exception):
-    def __init__(self, pendiente: bool):
-        super().__init__()
-        self.pendiente = pendiente
+@dataclass(frozen=True)
+class InvitacionDeCuenta:
+    id: uuid.UUID  # el `tenant_user` a aceptar
+    nombre: str  # el negocio
 
 
 async def listar_negocios(pool: Any, user_id: uuid.UUID) -> list[NegocioDeCuenta]:
@@ -44,14 +45,8 @@ async def aceptar_pertenencia(conn: Any, tenant_user_id: uuid.UUID) -> tuple[uui
     return None if fila is None else (fila["tenant_id"], fila["aceptada_ahora"] is True)
 
 
-async def invitacion_pendiente(pool: Any, user_id: uuid.UUID, tenant_user_id: uuid.UUID) -> bool:
-    """¿La cuenta puede aceptar esta invitación y todavía no lo hizo? No la acepta: la transacción se revierte.
-
-    Una invitación de otra cuenta, inexistente, ya aceptada, desactivada o de un negocio suspendido da False.
-    """
-    try:
-        async with actor_tx(pool, user_id) as conn:
-            aceptada = await aceptar_pertenencia(conn, tenant_user_id)
-            raise _Revertir(aceptada is not None and aceptada[1])
-    except _Revertir as resultado:
-        return resultado.pendiente
+async def listar_invitaciones(pool: Any, user_id: uuid.UUID) -> list[InvitacionDeCuenta]:
+    """Las invitaciones que la cuenta puede aceptar y todavía no aceptó (pertenencia activa, negocio activo)."""
+    async with actor_tx(pool, user_id) as conn:
+        filas = await conn.fetch(_SQL_INVITACIONES)
+    return [InvitacionDeCuenta(f["tenant_user_id"], f["nombre"]) for f in filas]

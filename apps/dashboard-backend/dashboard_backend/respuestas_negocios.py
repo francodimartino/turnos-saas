@@ -13,6 +13,15 @@ class NegociosOut(BaseModel):
     negocios: list[NegocioOut]
 
 
+class InvitacionPendienteOut(BaseModel):
+    id: str
+    nombre: str
+
+
+class InvitacionesOut(BaseModel):
+    invitaciones: list[InvitacionPendienteOut]
+
+
 class ContextoNegocioOut(BaseModel):
     tenant_id: str
     is_owner: bool

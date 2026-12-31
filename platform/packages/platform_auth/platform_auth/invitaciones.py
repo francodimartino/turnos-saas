@@ -23,6 +23,14 @@ puede distinguir los dos casos. Lo que cambia es cómo se entera la persona y c�
 Reactivar a quien estaba de baja también deja la pertenencia pendiente (lo hace la base) y se acepta igual.
 Lo único que se rechaza es volver a sumar a quien en ESTE negocio está desactivado, o aceptado con la cuenta confirmada
 (en los demás casos es un reintento: `creado=False`); de los demás negocios no se mira nada.
+
+"Ya está en este negocio" se decide por el email que el negocio CONOCE (el que muestra su listado), nunca solo por la
+cuenta: si no, invitar un email nuevo confirmaría que es de alguien de su equipo que lo cambió desde otro negocio.
+  - El email pedido figura en el equipo en la fila de otra cuenta, o en una invitación sin cuenta: se responde por esa
+    fila, sin llamar a la API.
+  - La cuenta del email ya tiene una fila en el negocio, pero con otro email: se crea una invitación sin cuenta (solo el
+    email y el nombre), que responde y se lista como la de cualquier email nuevo. No se puede aceptar; si la persona
+    tiene la suya pendiente, el aviso la lleva a esa (`enlace_id`).
 """
 
 import re
@@ -85,6 +93,8 @@ class ResultadoInvitacion:
     creado: bool  # False: ya existía en este tenant (reintento)
     # la cuenta ya estaba confirmada y no aceptó: Supabase no le manda nada, el aviso lo manda quien llama
     avisar_por_email: bool = False
+    # la pertenencia que se acepta desde el aviso, si no es `tenant_user_id`
+    enlace_id: uuid.UUID | None = None
 
 
 _SQL_PERMISOS = "select key from public.permissions"
@@ -103,6 +113,19 @@ returning id
 _SQL_EXISTENTE = """
 select id, is_active, aceptada_at is not null as aceptada from public.tenant_users
 where tenant_id = $1 and auth_user_id = $2
+"""
+# Las filas del equipo que el negocio ve con ese email; primero la de la cuenta.
+_SQL_CONOCIDAS = """
+select u.id, u.auth_user_id, u.is_owner, u.is_active, u.aceptada_at is not null as aceptada
+  from public.get_tenant_staff_identity($1) i
+  join public.tenant_users u on u.tenant_id = $1 and u.id = i.tenant_user_id
+ where pg_catalog.lower(i.email) = $2
+ order by (u.auth_user_id is not distinct from $3::uuid) desc, u.is_active desc, u.created_at, u.id
+"""
+_SQL_ALTA_SIN_CUENTA = """
+insert into public.tenant_users (tenant_id, is_owner, is_active, display_name, pending_invite_email, aceptada_at)
+values ($1, false, true, $2, $3, null)
+returning id
 """
 _SQL_ASIGNAR = """
 insert into public.tenant_user_permissions (tenant_user_id, permission_key)
@@ -137,6 +160,27 @@ def normalizar_nombre(nombre: Any) -> str:
     return limpio
 
 
+async def _lo_conocido(conn: Any, tenant_id: uuid.UUID, email: str, cuenta: uuid.UUID | None) -> tuple[bool, Any]:
+    """`(es_de_la_cuenta, fila_ajena)`: si el negocio ya ve ese email en la fila de `cuenta`; si no, la fila de otra
+    cuenta o sin cuenta que lo muestra, o `None`."""
+    filas = await conn.fetch(_SQL_CONOCIDAS, tenant_id, email, cuenta)
+    if cuenta is not None and any(f["auth_user_id"] == cuenta for f in filas):
+        return True, None
+    # el owner sin cuenta que dejó un alta fallida desde administración no es una invitación de este equipo
+    return False, next((f for f in filas if f["auth_user_id"] is not None or not f["is_owner"]), None)
+
+
+async def _por_la_fila_conocida(conn: Any, tenant_id: uuid.UUID, fila: Any, cuenta: uuid.UUID | None) -> Any:
+    """La respuesta a un email que el negocio ya ve en una fila que no es la de la cuenta de ese email."""
+    if not fila["is_active"] or fila["aceptada"]:
+        raise StaffYaEnEsteNegocio()
+    previa = None if cuenta is None else await conn.fetchrow(_SQL_EXISTENTE, tenant_id, cuenta)
+    enlace = previa["id"] if previa is not None and previa["is_active"] and not previa["aceptada"] else None
+    return ResultadoInvitacion(
+        fila["id"], cuenta or fila["auth_user_id"], creado=False, avisar_por_email=enlace is not None, enlace_id=enlace
+    )
+
+
 async def invitar_staff(
     email: str,
     permisos: list[str] | tuple[str, ...],
@@ -162,13 +206,16 @@ async def invitar_staff(
     async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
         await verificar_owner_vivo(conn, sesion)
         existentes = {fila["key"] for fila in await conn.fetch(_SQL_PERMISOS)}
-        # Una persona desactivada en este negocio es 409 antes de llamar a la API: así la respuesta no depende de si su
-        # cuenta está confirmada.
+        # Lo que se responde por una fila que el negocio ya ve con ese email va antes de llamar a la API: así no depende
+        # de si la cuenta existe o está confirmada, ni se crea una cuenta para un email que alguien dejó.
         cuenta = await conn.fetchval(_SQL_CUENTA, email)
-        if cuenta is not None:
+        es_de_la_cuenta, ajena = await _lo_conocido(conn, sesion.tenant_id, email, cuenta)
+        if es_de_la_cuenta:
             previa = await conn.fetchrow(_SQL_EXISTENTE, sesion.tenant_id, cuenta)
             if previa is not None and not previa["is_active"]:
                 raise StaffYaEnEsteNegocio()
+        elif ajena is not None and set(claves) <= existentes:
+            return await _por_la_fila_conocida(conn, sesion.tenant_id, ajena, cuenta)
     desconocidos = [c for c in claves if c not in existentes]
     if desconocidos:
         raise PermisoDesconocido(f"permission_key inexistente: {desconocidos}")
@@ -192,7 +239,20 @@ async def invitar_staff(
             if auth_user_id is None:
                 raise cuenta_confirmada
         await conn.execute(_SQL_BLOQUEAR_CUENTA, auth_user_id)
+        # antes del alta: después, la fila nueva de la cuenta ya se vería con este email
+        es_de_la_cuenta, ajena = await _lo_conocido(conn, sesion.tenant_id, email, auth_user_id)
+        if ajena is not None:
+            return await _por_la_fila_conocida(conn, sesion.tenant_id, ajena, auth_user_id)
         fila = await conn.fetchrow(_SQL_ALTA, sesion.tenant_id, auth_user_id, nombre)
+        enlace = None
+        if fila is None and not es_de_la_cuenta:
+            previa = await conn.fetchrow(_SQL_EXISTENTE, sesion.tenant_id, auth_user_id)
+            if previa is None:  # carrera: la fila ya no está
+                raise ErrorInvitacion("El alta chocó con otra en curso", reintentable=True)
+            if previa["is_active"] and not previa["aceptada"]:
+                enlace = previa["id"]
+            fila = await conn.fetchrow(_SQL_ALTA_SIN_CUENTA, sesion.tenant_id, nombre, email)
+            cuenta_confirmada = cuenta_confirmada if enlace is not None else None
         if fila is None:
             # solo choca con la fila de este mismo negocio
             existente = await conn.fetchrow(_SQL_EXISTENTE, sesion.tenant_id, auth_user_id)
@@ -207,4 +267,4 @@ async def invitar_staff(
             await conn.execute(_SQL_ASIGNAR, tenant_user_id, claves)
         await registrar(conn, "staff_invited", "tenant_user", tenant_user_id, {"permission_keys": claves})
     avisar = cuenta_confirmada is not None
-    return ResultadoInvitacion(tenant_user_id, auth_user_id, creado=True, avisar_por_email=avisar)
+    return ResultadoInvitacion(tenant_user_id, auth_user_id, creado=True, avisar_por_email=avisar, enlace_id=enlace)

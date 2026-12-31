@@ -241,7 +241,7 @@ async def _invitar(
             pool,
             sesion,
             datos.email,
-            r.tenant_user_id,
+            r.enlace_id or r.tenant_user_id,
             request.app.state.config.dashboard_origin,
         )
     respuesta = JSONResponse(

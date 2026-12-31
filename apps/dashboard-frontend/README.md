@@ -287,6 +287,10 @@ contraseña (con el código de verificación si la cuenta tiene segundo factor) 
 El mail de invitación debe apuntar a `/invitacion#token_hash=...` de esta app (el token va en el fragmento, que no llega
 a los servidores; la pantalla también acepta `?token_hash=...`, la forma de los mails ya enviados).
 
+Las invitaciones sin aceptar también se listan (`GET /auth/invitaciones`) en "Sin acceso", al elegir negocio y en Mi cuenta, y
+cada una lleva a la misma pantalla: así se llega sin el enlace del email, por ejemplo cuando confirmar la cuenta no
+aceptó ninguna por haber más de una.
+
 Quien ya confirmó su cuenta recibe en cambio `/invitaciones/{tenant_user_id}`: la pantalla manda `tenant_user_id` en el login
 si todavía no hay sesión, llama a `POST /auth/invitaciones/{id}/aceptar`, renueva el token y entra al negocio. Con sesión
 abierta, "No soy yo" la cierra y vuelve a ingresar sin olvidar la invitación.

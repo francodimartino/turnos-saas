@@ -10,7 +10,15 @@ import {
   type ReactNode,
 } from "react";
 import { ErrorApi, registrarAlPerderNegocio, registrarAlPerderSesion, type NegocioPerdido } from "../api/cliente";
-import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
+import {
+  cerrarSesion,
+  entrarANegocio,
+  listarInvitaciones,
+  listarNegocios,
+  obtenerSesion,
+  type Negocio,
+  type Sesion,
+} from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 import { anotarPersona } from "../api/personaActiva";
@@ -94,6 +102,18 @@ function sinRespuesta(e: unknown): Resultado | null {
 }
 
 /**
+ * Una cuenta con sesión y sin ningún negocio (`/auth/sesion` la rechaza) que tiene invitaciones por aceptar: no está
+ * afuera, tiene que poder verlas. Sin sesión el backend rechaza el pedido.
+ */
+async function esperaAceptar(): Promise<boolean> {
+  try {
+    return (await listarInvitaciones()).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Arma el estado a partir del backend y deja fijado el negocio de la pestaña. `rechazado` es el negocio al que un
  * pedido acaba de negar el acceso: aunque sea el único de la lista, no se vuelve a entrar.
  */
@@ -112,7 +132,8 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     }
     // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
     // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
-    return sinRespuesta(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    const sinNada: Resultado = { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    return sinRespuesta(e) ?? ((await esperaAceptar()) ? { ...sinNada, estado: { estado: "sin_acceso" } } : sinNada);
   }
 
   let limite: Resultado | null = null;

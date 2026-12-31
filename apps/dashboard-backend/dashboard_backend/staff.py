@@ -68,7 +68,7 @@ VENTANA_HORA_SEG = 3600
 VENTANA_DIA_SEG = 86400
 
 SQL_LISTAR = """
-select u.id, u.is_owner, u.is_active, u.created_at, (u.auth_user_id = $2) as es_yo,
+select u.id, u.is_owner, u.is_active, u.created_at, coalesce(u.auth_user_id = $2, false) as es_yo,
   (u.aceptada_at is null) as invitacion_pendiente,
   coalesce(array(
     select p.permission_key from public.tenant_user_permissions p

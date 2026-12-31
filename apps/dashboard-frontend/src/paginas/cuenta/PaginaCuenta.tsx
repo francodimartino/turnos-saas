@@ -1,4 +1,5 @@
 import { useSesion } from "../../auth/SesionContext";
+import { InvitacionesPendientes } from "../../compartido/InvitacionesPendientes";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { FormularioContrasena } from "./FormularioContrasena";
 import { FormularioEmail } from "./FormularioEmail";
@@ -12,6 +13,7 @@ export function PaginaCuenta() {
     <section className="ajustes">
       <VolverAHoy />
       <h1>Mi cuenta</h1>
+      <InvitacionesPendientes />
       <h2>Cambiar contraseña</h2>
       <p>
         {estado.sesion.isOwner || estado.sesion.aal === "aal2"

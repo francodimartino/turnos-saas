@@ -54,6 +54,13 @@ export function entrarANegocio(tenantId: string): Promise<Esquemas["ContextoNego
   return solicitar(`/auth/negocios/${encodeURIComponent(tenantId)}/entrar`, { metodo: "POST" });
 }
 
+export type Invitacion = Esquemas["InvitacionPendienteOut"];
+
+/** Las invitaciones que la cuenta de la sesión todavía no aceptó; no hace falta tener ningún negocio. */
+export async function listarInvitaciones(): Promise<Invitacion[]> {
+  return (await solicitar<Esquemas["InvitacionesOut"]>("/auth/invitaciones")).invitaciones;
+}
+
 /** La cuenta de la sesión acepta su invitación pendiente. Después hay que llamar a `refrescarSesion`. */
 export function aceptarInvitacionPendiente(tenantUserId: string): Promise<Esquemas["InvitacionAceptadaOut"]> {
   return solicitar(`/auth/invitaciones/${encodeURIComponent(tenantUserId)}/aceptar`, { metodo: "POST" });

@@ -62,6 +62,10 @@ class _BaseFalsa:
         self.cuentas: dict[str, uuid.UUID] = {}  # email -> cuenta de Auth ya existente
         # estado de la fila de este negocio, por cuenta (lo que no está acá es: activa y aceptada)
         self.estados: dict[uuid.UUID, dict] = {}
+        # cuentas cuya fila en este negocio muestra otro email, y filas de otra cuenta (o sin cuenta) con el pedido
+        self.email_desconocido: set[uuid.UUID] = set()
+        self.conocidas_ajenas: list[dict] = []
+        self.sin_cuenta: list[tuple] = []  # las invitaciones sin cuenta que se insertaron
         self.sql: list[str] = []
 
 
@@ -85,10 +89,21 @@ class _Conn(TransaccionPorExecute):
         self.base.sql.append(sql)
         if "from public.permissions" in sql:
             return [{"key": k} for k in PERMISOS_BASE]
+        if "get_tenant_staff_identity" in sql:
+            cuenta = args[2]
+            propias = []
+            if cuenta in self.base.tenant_users and cuenta not in self.base.email_desconocido:
+                estado = {"is_active": True, "aceptada": True, **self.base.estados.get(cuenta, {})}
+                propias = [{"id": self.base.tenant_users[cuenta], "auth_user_id": cuenta, "is_owner": False, **estado}]
+            return propias + self.base.conocidas_ajenas
         raise AssertionError(f"fetch inesperado: {sql}")
 
     async def fetchrow(self, sql, *args):
         self.base.sql.append(sql)
+        if "insert into public.tenant_users" in sql and "pending_invite_email" in sql:
+            nuevo = uuid.uuid4()
+            self._pendiente.append(lambda: self.base.sin_cuenta.append((nuevo, *args[1:])))
+            return {"id": nuevo}
         if "insert into public.tenant_users" in sql:
             if self.base.fallar_insert_una_vez:
                 self.base.fallar_insert_una_vez = False
@@ -427,3 +442,61 @@ async def test_si_el_alta_choca_y_la_fila_ya_no_esta_el_error_es_reintentable():
             cliente=_ClienteFalso(),
         )
     assert e.value.reintentable is True
+
+
+# --- un email que el negocio no conoce, de una cuenta que ya tiene una fila en él ----------------------------------
+
+
+def _ya_en_el_negocio_con_otro_email(**estado):
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    cuenta = uuid.uuid4()
+    base.cuentas["nuevo@ejemplo.invalid"] = cuenta
+    base.tenant_users[cuenta] = uuid.uuid4()
+    base.estados[cuenta] = estado
+    base.email_desconocido.add(cuenta)
+    cliente.confirmadas.add("nuevo@ejemplo.invalid")
+    return base, cliente, cuenta
+
+
+@pytest.mark.parametrize("estado", [{"is_active": False}, {"aceptada": False}, {"aceptada": True}])
+async def test_un_email_desconocido_de_alguien_del_equipo_se_invita_como_uno_nuevo(estado):
+    base, cliente, cuenta = _ya_en_el_negocio_con_otro_email(**estado)
+    previa = base.tenant_users[cuenta]
+    r = await _invitar(base, cliente, email="nuevo@ejemplo.invalid")
+    assert r.creado is True and r.tenant_user_id != previa
+    assert base.sin_cuenta == [(r.tenant_user_id, "Ana Pérez", "nuevo@ejemplo.invalid")]
+    assert cliente.llamadas == ["nuevo@ejemplo.invalid"]  # el mismo camino que un email sin relación
+    assert base.permisos == {(r.tenant_user_id, "view_bookings"), (r.tenant_user_id, "approve_bookings")}
+    assert len(base.auditoria) == 1
+    # El aviso solo lleva a algún lado si la persona tiene algo que aceptar acá
+    pendiente = estado == {"aceptada": False}
+    assert (r.avisar_por_email, r.enlace_id) == (pendiente, previa if pendiente else None)
+
+
+@pytest.mark.parametrize(("activa", "aceptada"), [(False, True), (True, True)])
+async def test_un_email_que_el_negocio_ya_conoce_responde_por_su_fila_aunque_la_cuenta_haya_cambiado(activa, aceptada):
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    base.conocidas_ajenas = [
+        {"id": uuid.uuid4(), "auth_user_id": uuid.uuid4(), "is_owner": False, "is_active": activa, "aceptada": aceptada}
+    ]
+    with pytest.raises(StaffYaEnEsteNegocio):
+        await _invitar(base, cliente, email="viejo@ejemplo.invalid")
+    assert cliente.llamadas == [] and base.tenant_users == {}
+
+
+async def test_reinvitar_el_email_conocido_de_una_pendiente_devuelve_su_fila_sin_crear_cuentas():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    fila = {"id": uuid.uuid4(), "auth_user_id": None, "is_owner": False, "is_active": True, "aceptada": False}
+    base.conocidas_ajenas = [fila]
+    r = await _invitar(base, cliente, email="viejo@ejemplo.invalid")
+    assert (r.tenant_user_id, r.creado, r.avisar_por_email) == (fila["id"], False, False)
+    assert cliente.llamadas == [] and base.tenant_users == {} and base.sin_cuenta == []
+
+
+async def test_el_alta_de_owner_sin_cuenta_del_admin_no_impide_invitar_ese_email():
+    base, cliente = _BaseFalsa(), _ClienteFalso()
+    base.conocidas_ajenas = [
+        {"id": uuid.uuid4(), "auth_user_id": None, "is_owner": True, "is_active": True, "aceptada": True}
+    ]
+    r = await _invitar(base, cliente)
+    assert r.creado is True and cliente.llamadas == ["nueva@ejemplo.invalid"]

@@ -37,6 +37,9 @@ function comoOwner() {
   sesion.estado = { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: true, aal: "aal2", permisos: [] } };
 }
 
+// Las invitaciones pendientes tienen sus propias pruebas; acá ensuciarían la lista de pedidos.
+vi.mock("../../compartido/InvitacionesPendientes", () => ({ InvitacionesPendientes: () => null }));
+
 beforeEach(() => {
   sesion.estado = { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: [] } };
   sesion.factorMfaId = "factor-1";

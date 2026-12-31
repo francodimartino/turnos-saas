@@ -7,6 +7,7 @@ import { SinAcceso } from "../auth/SinAcceso";
 import { esRutaInterna } from "../auth/useContinuarTrasLogin";
 import { CargandoEntrada, Entrada } from "../compartido/Entrada";
 import { mensajeDeError } from "../compartido/errores";
+import { InvitacionesPendientes } from "../compartido/InvitacionesPendientes";
 import { ListaDeNegocios } from "../compartido/ListaDeNegocios";
 import { Boton } from "../compartido/ui/Boton";
 
@@ -54,6 +55,7 @@ export function ElegirNegocio() {
         <ListaDeNegocios conRol negocios={negocios} deshabilitada={entrando} alElegir={(id) => void elegir(id)} />
       )}
       {error && <p role="alert">{error}</p>}
+      <InvitacionesPendientes />
       <p className="entrada-pie">
         <button type="button" className="entrada-enlace ui-enlace-suelto" onClick={() => void salir()}>
           Cerrar sesión

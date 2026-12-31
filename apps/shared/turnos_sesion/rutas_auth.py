@@ -326,9 +326,9 @@ def evento_de_ingreso(request: Request, tokens: TokensSesion, recurso: str, moti
         eventos.login_ok(identidad, _ip_del_evento(request), recurso=recurso, motivo=motivo)
 
 
-async def _tiene_invitacion(s: ServiciosAuth, tokens: TokensSesion, tenant_user_id: uuid.UUID | None) -> bool:
-    """Solo se consulta por una cuenta sin acceso que dice traer una invitación."""
-    if tenant_user_id is None or s.acceso_por_invitacion is None:
+async def tiene_invitacion(s: ServiciosAuth, tokens: TokensSesion, tenant_user_id: uuid.UUID | None) -> bool:
+    """Solo se consulta por una cuenta sin acceso: ¿tiene una invitación que aceptar?"""
+    if s.acceso_por_invitacion is None:
         return False
     identidad = _identidad_de(s, tokens)
     return not s.tiene_acceso(identidad) and await s.acceso_por_invitacion(identidad, tenant_user_id)
@@ -441,7 +441,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
                 s.por_email_distribuido.liberar(datos.email)
     s.claves_conocidas.agregar(clave, huella)  # contraseña verificada: esta IP queda en el carril del dueño
     try:
-        invitada = await _tiene_invitacion(s, tokens, datos.tenant_user_id)
+        invitada = await tiene_invitacion(s, tokens, datos.tenant_user_id)
         paso = siguiente_paso(request, tokens, invitada=invitada)
     except HTTPException:
         request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True  # ya es un `login_fallido`
