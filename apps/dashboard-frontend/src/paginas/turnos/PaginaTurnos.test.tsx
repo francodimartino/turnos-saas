@@ -313,6 +313,16 @@ describe("agenda por día", () => {
     expect(b.llamadas.filter((l) => l.url.includes("estado=pending") && !l.url.includes("estado=confirmed"))).toEqual([]);
   });
 
+  it("con approve_bookings pero sin view_bookings no ofrece acciones ni alta, ni pide los pedidos", async () => {
+    const b = backend({}, sesionDe({ is_owner: false, aal: "aal1", permisos: ["approve_bookings"] }));
+    await montar();
+    expect(screen.queryByRole("button", { name: "Nuevo turno" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Revisar" })).toBeNull();
+    // Sin ver turnos no corresponde el aviso de "solo podés ver".
+    expect(screen.queryByText(/Solo podés ver los turnos/)).toBeNull();
+    expect(b.llamadas.filter((l) => l.url.includes("estado=pending") && !l.url.includes("estado=confirmed"))).toEqual([]);
+  });
+
   it("filtra por profesional y por estado pidiéndolo al servidor", async () => {
     const b = backend();
     const { u, a } = await montar();

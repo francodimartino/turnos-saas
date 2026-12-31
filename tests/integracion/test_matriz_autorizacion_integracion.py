@@ -35,6 +35,7 @@ from soporte_matriz_autorizacion import (  # noqa: E402
     CODIGOS_DE_RECHAZO,
     endpoints_de_la_matriz,
     pedido_de,
+    permisos_de,
     sin_datos,
 )
 from turnos_almacenamiento import ClienteAlmacenamiento  # noqa: E402
@@ -190,7 +191,7 @@ async def test_el_panel_rechaza_lo_no_permitido_sin_datos_y_un_negocio_no_ve_lo_
 
     fallas = []
     for clave, entrada in sorted(endpoints_de_la_matriz("dashboard-backend").items()):
-        permiso = entrada.get("permiso")
+        requeridos = permisos_de(entrada)
         nombres = re.findall(r"\{([^}]+)\}", clave)
         pedido = pedido_de(app, clave, {n: de_a[n] for n in nombres if n in de_a}, entrada.get("cuerpo"))
         metodo = clave.split(" ", 1)[0]
@@ -199,10 +200,12 @@ async def test_el_panel_rechaza_lo_no_permitido_sin_datos_y_un_negocio_no_ve_lo_
             ("cliente_web", {"Cookie": f"{cookie_sesion.nombre(uuid.uuid4())}=x"}, "anonimo" in entrada["acceso"])
         )
         if "staff" in entrada["acceso"]:
-            if permiso:
-                otros = [p for p in PERMISOS if p != permiso]
+            if requeridos:
                 llamadores.append(("staff_sin_permisos", _cabeceras_panel(esc, "sin_permisos", "a"), False))
-                llamadores.append((f"solo_{otros[0]}", _cabeceras_panel(esc, f"solo_{otros[0]}", "a"), False))
+                # Un permiso que no pide y, si pide varios, cada uno de ellos por separado: ninguno alcanza.
+                otros = [p for p in PERMISOS if p not in requeridos][:1]
+                for p in [*otros, *(requeridos if len(requeridos) > 1 else ())]:
+                    llamadores.append((f"solo_{p}", _cabeceras_panel(esc, f"solo_{p}", "a"), False))
         elif "owner" in entrada["acceso"]:
             llamadores.append(("staff_con_un_permiso", _cabeceras_panel(esc, f"solo_{PERMISOS[0]}", "a"), False))
         # El owner de B contra lo de A: nunca puede, aunque sea owner de su negocio.
