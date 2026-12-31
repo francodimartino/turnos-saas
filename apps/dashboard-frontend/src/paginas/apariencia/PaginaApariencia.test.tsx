@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SECCIONES } from "../../layout/secciones";
 import { seccionesVisibles } from "../../layout/permisos";
 import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
-import { montarPantalla } from "../../test/montar";
+import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaApariencia } from "./PaginaApariencia";
 import { temaDeReserva } from "./temaDeReserva";
 
@@ -700,7 +700,7 @@ describe("permisos", () => {
 
   it("quien tiene otros permisos pero no manage_schedule no ve los controles ni se piden los datos", async () => {
     const backend = base({ "GET /auth/sesion": [OTROS_PERMISOS] });
-    montarPantalla(<PaginaApariencia />);
+    montarConSesion(<PaginaApariencia />);
     expect(await screen.findByText(/No tenés permiso para cambiar la apariencia/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Archivo del logo")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
@@ -757,7 +757,7 @@ describe("modelo formulario", () => {
     await u.click(screen.getByRole("button", { name: "Subir logo" }));
     expect(await screen.findByText("Logo guardado.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cambiar logo" })).toHaveFocus();
-    expect(pestanaPregunta()).toBe(false);
+    await waitFor(() => expect(pestanaPregunta()).toBe(false));
   });
 
   it("un color sin guardar cuenta como cambio y la vista previa se llama Así se ve", async () => {
