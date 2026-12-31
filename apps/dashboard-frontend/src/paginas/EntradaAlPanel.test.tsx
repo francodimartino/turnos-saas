@@ -455,7 +455,7 @@ describe("Sin red al abrir el panel", () => {
     expect(screen.queryByRole("heading", { name: "Iniciar sesión" })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
   });
 });
 

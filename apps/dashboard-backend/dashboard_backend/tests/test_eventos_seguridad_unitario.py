@@ -980,3 +980,87 @@ def test_el_contador_no_mezcla_dos_negocios_con_el_mismo_actor():
     leer(negocio_a, 3)
     [alerta] = notificadas
     assert alerta["tenant_id"] == negocio_a and alerta["actor_id"] == actor
+
+
+# --- lectura de clientes al abrir turnos -----------------------------------------------------------------------------
+
+
+def _app_con_turnos():
+    """App de turnos y una función que abre el detalle de un turno de la ficha que se le pasa."""
+    from dashboard_backend.tests.soporte_turnos import app_turnos, fila_turno
+    from dashboard_backend.tests.test_turnos_unitario import TENANT as TENANT_TURNOS
+    from dashboard_backend.tests.test_turnos_unitario import _h as _h_turnos
+
+    app, conn, _, _ = app_turnos()
+    cliente_http = http(app)
+
+    async def abrir(cliente_id):
+        turno_id = uuid.uuid4()
+        conn.detalle = fila_turno(TENANT_TURNOS, id=turno_id, end_customer_id=cliente_id, status="confirmed")
+        return await cliente_http.get(f"/turnos/{turno_id}", headers=_h_turnos(escribe=False))
+
+    return app, conn, abrir
+
+
+async def test_abrir_el_detalle_de_un_turno_emite_lectura_cliente(eventos):
+    from dashboard_backend.tests.test_turnos_unitario import STAFF
+    from dashboard_backend.tests.test_turnos_unitario import TENANT as TENANT_TURNOS
+
+    _app, _conn, abrir = _app_con_turnos()
+    cliente = uuid.uuid4()
+    assert (await abrir(cliente)).status_code == 200
+    [evento] = eventos.todos()
+    assert evento["evento"] == "lectura_cliente" and evento["recurso"] == f"cliente:{cliente}"
+    assert evento["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, STAFF))
+    assert evento["tenant_id"] == str(TENANT_TURNOS)
+    _sin_datos(evento)
+
+
+async def test_un_turno_que_no_existe_no_emite_lectura_cliente(eventos):
+    from dashboard_backend.tests.test_turnos_unitario import _h as _h_turnos
+
+    app, _conn, _abrir = _app_con_turnos()
+    r = await http(app).get(f"/turnos/{uuid.uuid4()}", headers=_h_turnos(escribe=False))
+    assert r.status_code == 404
+    assert eventos.de("lectura_cliente") == []
+
+
+@pytest.mark.parametrize(("clientes", "alertas"), [(99, 0), (100, 1), (101, 1)])
+async def test_abrir_turnos_de_muchos_clientes_dispara_la_alerta_de_lectura_masiva(clientes, alertas):
+    from turnos_observabilidad import alertas_seguridad as al
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(al.UMBRAL_CLIENTES_DISTINTOS, notificadas)
+    try:
+        _app, _conn, abrir = _app_con_turnos()
+        for _ in range(clientes):
+            assert (await abrir(uuid.uuid4())).status_code == 200
+        assert [a["alerta"] for a in notificadas] == [al.LECTURA_MASIVA_DE_CLIENTES] * alertas
+    finally:
+        al.configurar_detector(anterior)
+
+
+async def test_una_jornada_de_agenda_no_dispara_la_alerta_de_lectura_masiva():
+    """Sesenta clientes, cada turno abierto varias veces, y la agenda pedida una y otra vez: no hay alerta."""
+    from turnos_observabilidad import alertas_seguridad as al
+
+    from dashboard_backend.tests.soporte_turnos import fila_turno
+    from dashboard_backend.tests.test_turnos_unitario import TENANT as TENANT_TURNOS
+    from dashboard_backend.tests.test_turnos_unitario import _h as _h_turnos
+
+    notificadas: list = []
+    anterior = _alertas_de_lectura(al.UMBRAL_CLIENTES_DISTINTOS, notificadas)
+    try:
+        app, conn, abrir = _app_con_turnos()
+        clientes = [uuid.uuid4() for _ in range(60)]
+        for _ in range(3):
+            for cliente in clientes:
+                assert (await abrir(cliente)).status_code == 200
+        # El listado trae solo nombres y el panel lo pide todo el tiempo: no cuenta.
+        conn.listado = [fila_turno(TENANT_TURNOS) for _ in range(150)]
+        url = "/turnos?desde=2030-03-04T00:00:00-03:00&hasta=2030-03-11T00:00:00-03:00&limite=200"
+        r = await http(app).get(url, headers=_h_turnos(escribe=False))
+        assert r.status_code == 200 and len(r.json()["turnos"]) == 150
+        assert notificadas == []
+    finally:
+        al.configurar_detector(anterior)

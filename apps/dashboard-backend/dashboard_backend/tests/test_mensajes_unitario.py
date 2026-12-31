@@ -178,8 +178,20 @@ async def test_el_nombre_no_mete_lineas_ni_caracteres_de_control_en_el_texto():
     r = await _pedir(app, headers, "/mensajes/borradores/recuperacion", {"end_customer_id": str(ficha)})
 
     texto = r.json()["texto"]
-    assert texto.startswith("Hola Juana.") and "Local falso" in texto
+    assert texto.startswith("Hola. ") and "Local falso" in texto and "otro" not in texto
     assert not any(c in texto for c in "‮\x00\n\r")
+
+
+async def test_un_nombre_con_direccion_no_se_saluda_pero_se_muestra_como_esta_en_la_ficha():
+    conn = ConnMensajes()
+    ficha = conn.ficha(nombre="premio-falso.example")
+    app, headers = armar(conn)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/recuperacion", {"end_customer_id": str(ficha)})
+
+    b = r.json()
+    assert b["texto"].startswith("Hola. ") and "premio-falso" not in b["texto"] + b["whatsapp_url"]
+    assert b["customer_name"] == "premio-falso.example"
 
 
 async def test_sin_nombre_saluda_igual():

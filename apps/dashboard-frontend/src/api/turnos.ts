@@ -40,7 +40,12 @@ export type DatosTurno = Esquemas["AltaTurno"];
 
 export const crearTurno = (d: DatosTurno) => crearConClave<ResultadoTurno>("/turnos", d);
 export const aprobarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/aprobar`, { metodo: "POST" });
-export const rechazarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/rechazar`, { metodo: "POST" });
+/** El motivo es opcional y lo ve la persona (en el aviso y en la web). */
+export const rechazarTurno = (id: string, motivo = "") =>
+  solicitar<ResultadoTurno>(`/turnos/${id}/rechazar`, {
+    metodo: "POST",
+    ...(motivo.trim() ? { cuerpo: { motivo: motivo.trim() } } : {}),
+  });
 export const cancelarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/cancelar`, { metodo: "POST" });
 export const completarTurno = (id: string) => solicitar<ResultadoTurno>(`/turnos/${id}/completar`, { metodo: "POST" });
 export const moverTurno = (id: string, startAt: string) =>

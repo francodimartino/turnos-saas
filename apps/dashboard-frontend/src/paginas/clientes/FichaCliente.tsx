@@ -8,6 +8,7 @@ import {
 } from "../../api/clientes";
 import type { CampoExtra } from "../../compartido/camposExtra";
 import { formatearFechaHora } from "../../compartido/formato";
+import { NotasInternas } from "../../compartido/NotasInternas";
 import { Talon } from "../../compartido/ui/Talon";
 import { useCarga } from "../../compartido/useCarga";
 import { AnonimizarCliente } from "./AnonimizarCliente";
@@ -85,6 +86,7 @@ interface Props {
   alUnir: (resultado: ResultadoUnion) => void;
   alAnonimizar: (resultado: ResultadoAnonimizar) => void;
   alCerrar: () => void;
+  alFallarNotas: (mensaje: string) => void;
 }
 
 export function FichaCliente({
@@ -99,6 +101,7 @@ export function FichaCliente({
   alUnir,
   alAnonimizar,
   alCerrar,
+  alFallarNotas,
 }: Props) {
   const cargar = useCallback(
     () =>
@@ -196,6 +199,14 @@ export function FichaCliente({
             </Talon>
           </section>
         )}
+        <NotasInternas
+          key={c.id}
+          clienteId={c.id}
+          nombre={nombreVisible(c)}
+          notas={c.notas}
+          puedeEditar={puedeEditar}
+          alFallarAfuera={alFallarNotas}
+        />
         {(puedeUnir || puedeAnonimizar) && (
           <div className="clientes-pie">
             {puedeUnir && (

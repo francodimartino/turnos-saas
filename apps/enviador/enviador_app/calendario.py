@@ -381,12 +381,17 @@ class SincronizadorCalendario:
         - guardó este mismo id otra instancia (id determinístico): nada que hacer;
         - guardó otro (el bot o el dashboard movieron el turno mientras acá se creaba el evento): el evento creado acá
           es uno de más, con el nombre de la persona. Se lo retira y se vuelve a leer el turno para converger al evento
-          que quedó guardado."""
+          que quedó guardado.
+        La fila también se puede cerrar entre esa pregunta y la relectura del turno, que entonces no devuelve nada: es
+        un reclamo perdido, y se reconcilia con el turno como está ahora en vez de retirar el evento a ciegas."""
         estado = await self._estado_del_reclamo(base, outbox, reclamo)
         if estado is None or not estado["vigente"]:
             return await self._reclamo_perdido(base, outbox, reclamo, turno, resultado, estado, None)
         actual = await self._leer(base, outbox)
-        if actual is not None and actual.evento_id == resultado.event_id:
+        if actual is None:  # la cerraron entre las dos consultas: sin el turno no se sabe si el evento sobra
+            estado = await self._estado_del_reclamo(base, outbox, reclamo)
+            return await self._reclamo_perdido(base, outbox, reclamo, turno, resultado, estado, None)
+        if actual.evento_id == resultado.event_id:
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
         if resultado.accion is AccionSync.CREADO and resultado.event_id:
             sobrante = resultado.event_id
@@ -400,8 +405,7 @@ class SincronizadorCalendario:
             if retiro.accion is AccionSync.SIN_CONEXION:  # desconectaron: el evento sigue en Google, no se borró nada
                 raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=sobrante)
             log.warning("evento_sobrante_retirado", extra={"outbox_id": str(outbox)})
-        guardado = actual.evento_id if actual is not None else None
-        return ResultadoCalendario("sincronizado", guardado), guardado, True
+        return ResultadoCalendario("sincronizado", actual.evento_id), actual.evento_id, True
 
     def _servicio(self, base: ConexionBajoDemanda) -> ServicioCalendario:
         if self._google is None:
