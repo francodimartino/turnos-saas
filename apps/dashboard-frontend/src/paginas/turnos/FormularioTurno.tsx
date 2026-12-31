@@ -6,9 +6,9 @@ import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compart
 import { localAIso } from "../../compartido/formato";
 import { Boton } from "../../compartido/ui/Boton";
 import { Hoja } from "../../compartido/ui/Hoja";
-import type { AlCambiar } from "./cambios";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { nombreCliente, type Base } from "./base";
-import { MENSAJE_HORARIO_OCUPADO, MENSAJE_NO_GUARDADO, noSeGuardo } from "./errores";
+import { MENSAJE_HORARIO_OCUPADO, MENSAJE_NO_GUARDADO, noSeGuardo } from "../../compartido/turnos/errores";
 
 interface Props {
   base: Base;

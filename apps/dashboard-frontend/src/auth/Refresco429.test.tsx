@@ -202,7 +202,7 @@ describe("429 del refresco al aceptar una invitación", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Demasiados intentos");
     await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(falso.cuantas(aceptar)).toBe(1);
   });
 });

@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from "react";
+import { ErrorApi } from "../../api/cliente";
+import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
+import { usePermiso } from "../../compartido/usePermiso";
+import { CargandoHoy, Reintentar } from "./EstadosDeHoy";
+import { HojaDeMensajes, type TareaConMensajes } from "./HojaDeMensajes";
+import { HojaRevisar } from "./HojaRevisar";
+import { Onda } from "./Onda";
+import { TalonDeTarea } from "./TalonDeTarea";
+import { textosDeTarea } from "./textos";
+import { useResumen } from "./useResumen";
+import "./hoy.css";
+
+const SIN_PERMISO = "Esta parte la maneja quien administra el negocio.";
+const NO_CARGO = "No pudimos cargar tus turnos. Tus turnos siguen guardados.";
+
+/** La pantalla de inicio del negocio: qué pasa hoy (`GET /hoy`), la onda del día y hasta tres tareas. */
+export function PaginaHoy() {
+  const puedeVer = usePermiso("view_bookings");
+  const puedeActuar = usePermiso("approve_bookings");
+  const { datos, error, cargando, recargar } = useResumen(puedeVer);
+  const [hoja, setHoja] = useState<"revisar" | TareaConMensajes | null>(null);
+  const seccion = useRef<HTMLElement>(null);
+  const tuvoElFoco = useRef(false);
+
+  // Si lo que tenía el foco desapareció con una recarga, el foco queda en la pantalla y no en la página.
+  useEffect(() => {
+    if (tuvoElFoco.current && hoja === null && document.activeElement === document.body) seccion.current?.focus();
+  }, [datos, error, hoja]);
+
+  const prohibido = !puedeVer || (error instanceof ErrorApi && error.estado === 403);
+  const sinConexion = error instanceof ErrorApi && error.codigo === "sin_conexion";
+
+  return (
+    <section
+      ref={seccion}
+      className="hoy"
+      aria-label="Hoy"
+      tabIndex={-1}
+      data-foco-de-respaldo
+      onFocus={() => {
+        tuvoElFoco.current = true;
+      }}
+    >
+      {prohibido ? (
+        <p>{SIN_PERMISO}</p>
+      ) : datos === null ? (
+        error === null ? (
+          <CargandoHoy />
+        ) : sinConexion ? (
+          <div className="hoy-error">
+            <p role="alert">Sin conexión. Revisá internet y probá de nuevo.</p>
+            <Reintentar cargando={cargando} alReintentar={recargar} />
+          </div>
+        ) : (
+          <div className="hoy-error">
+            <h1>Algo se trabó.</h1>
+            <p role="alert">{NO_CARGO}</p>
+            <Reintentar cargando={cargando} alReintentar={recargar} />
+          </div>
+        )
+      ) : (
+        <>
+          {error !== null && (
+            <div className="hoy-franja">
+              <p role="alert">{sinConexion ? `Sin conexión. Ves lo último que se cargó, de las ${horaDe(datos.ahora)}.` : `Algo se trabó. ${NO_CARGO}`}</p>
+              <Reintentar cargando={cargando} alReintentar={recargar} />
+            </div>
+          )}
+          <p className="hoy-fecha">
+            {tituloDia(datos.dia)} · {horaDe(datos.ahora)}
+          </p>
+          <h1 className="hoy-titular">
+            <span className="hoy-linea1">{datos.titular.linea1}</span> <span className="hoy-linea2">{datos.titular.linea2}</span>
+          </h1>
+          {datos.cerrado && <p className="hoy-cerrado">Hoy no abrís.</p>}
+          {datos.onda.length > 0 && <Onda onda={datos.onda} hueco={datos.hueco} />}
+          {datos.tareas.length === 0 ? (
+            <p className="hoy-al-dia">Todo al día.</p>
+          ) : (
+            <div className="hoy-tareas">
+              {datos.tareas.slice(0, 3).map((tarea) => {
+                const textos = textosDeTarea(tarea, datos.hueco, datos.ahora);
+                return (
+                  textos && (
+                    <TalonDeTarea
+                      key={tarea.tipo}
+                      tarea={tarea}
+                      textos={textos}
+                      puedeActuar={puedeActuar}
+                      sinConexion={sinConexion}
+                      alActuar={() => setHoja(tarea.tipo === "aprobar" ? "revisar" : tarea)}
+                    />
+                  )
+                );
+              })}
+            </div>
+          )}
+          {puedeActuar && hoja === "revisar" && <HojaRevisar alCerrar={() => setHoja(null)} alCambiar={recargar} />}
+          {puedeActuar && hoja !== null && hoja !== "revisar" && (
+            <HojaDeMensajes tarea={hoja} hueco={datos.hueco} alCerrar={() => setHoja(null)} alCambiar={recargar} />
+          )}
+        </>
+      )}
+    </section>
+  );
+}

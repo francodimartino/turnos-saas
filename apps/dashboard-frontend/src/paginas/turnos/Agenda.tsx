@@ -6,20 +6,20 @@ import { EstadoVacio } from "../../compartido/ui/Estados";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { Chip } from "../../compartido/ui/Pastilla";
 import { useCarga } from "../../compartido/useCarga";
-import type { Accion } from "./AccionesTurno";
-import type { AlCambiar } from "./cambios";
+import type { Accion } from "../../compartido/turnos/AccionesTurno";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { DetalleTurno } from "./DetalleTurno";
 import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
-import { diaDe, hoy, numeroDeDia, rango, sumarDias, tituloDia } from "./fechas";
+import { diaDe, hoy, numeroDeDia, rango, sumarDias, tituloDia } from "../../compartido/turnos/fechas";
 import { GrillaDia, type Columna } from "./GrillaDia";
 import { bloquesDelDia, limites, pxPorHora } from "./grilla";
 import { atencion, estaCerrado, ocupacion, type Horarios } from "./horarios";
-import { nombreCompleto, pideCambio } from "./personas";
+import { nombreCompleto, pideCambio } from "../../compartido/turnos/personas";
 import { guardarVistaAgenda, leerVistaAgenda, type VistaAgenda } from "./preferenciasLocales";
 import { Semana } from "./Semana";
-import { useAhora } from "./useAhora";
+import { useAhora } from "../../compartido/turnos/useAhora";
 import { DESDE_ESCRITORIO, DESDE_TABLETA, useMedio } from "./useMedio";
-import type { Pedidos } from "./usePedidos";
+import type { Pedidos } from "../../compartido/turnos/usePedidos";
 
 /** Los cancelados no ocupan lugar en la agenda: se ven eligiéndolos en el filtro. */
 const EN_AGENDA: readonly EstadoTurno[] = ["pending", "confirmed", "completed"];

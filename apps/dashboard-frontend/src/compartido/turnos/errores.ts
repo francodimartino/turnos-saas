@@ -1,5 +1,5 @@
 import { ErrorApi } from "../../api/cliente";
-import { erroresDeApi } from "../../compartido/errores";
+import { erroresDeApi } from "../errores";
 
 export const MENSAJE_HORARIO_OCUPADO =
   "Ese horario está ocupado: el profesional ya tiene otro turno que se superpone. Elegí otro horario.";

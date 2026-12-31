@@ -1,10 +1,10 @@
 import type { CSSProperties } from "react";
 import type { Turno } from "../../api/turnos";
 import { clases } from "../../compartido/ui/clases";
-import { diaDe, horaDe, minutosDelDia } from "./fechas";
+import { diaDe, horaDe, minutosDelDia } from "../../compartido/turnos/fechas";
 import { repartir, type Bloque } from "./grilla";
 import type { Tramo } from "./horarios";
-import { nombreBreve, pideCambio } from "./personas";
+import { nombreBreve, pideCambio } from "../../compartido/turnos/personas";
 
 export interface Columna {
   id: string;

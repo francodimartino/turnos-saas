@@ -1,0 +1,108 @@
+/*
+ * Lo que se ve de un turno y de sus acciones fuera de la grilla: lo usan la Agenda y la hoja "Esperan tu OK", que
+ * también se abre desde Hoy.
+ */
+
+.turno-meta {
+  color: var(--tinta);
+}
+
+.semana-fila-dia {
+  font-weight: 700;
+}
+
+.semana-barra {
+  display: block;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: var(--ui-radio-pastilla);
+  background: var(--ui-linea);
+}
+
+.semana-barra > span {
+  display: block;
+  height: 100%;
+  background: var(--violeta);
+}
+
+/* El talón de un turno */
+.turno-talon p {
+  margin: 0;
+}
+
+.turno-rango {
+  font-weight: 700;
+}
+
+.turno-talon .turno-nombre {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 2.875rem;
+  letter-spacing: -1px;
+  line-height: 1.05;
+}
+
+.turno-servicio {
+  color: var(--violeta);
+  font-size: 1.75rem;
+  line-height: 1.3;
+}
+
+.turno-meta {
+  margin: 0;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.pedidos-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turno-acciones,
+.turno-confirmar {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.turno-acciones p {
+  margin: 0;
+}
+
+.turno-acciones-fila {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.turno-pregunta {
+  font-family: var(--f-titulo);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.turno-detalle {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+/* Hoja de pedidos */
+.pedidos-grupo {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.pedido {
+  display: grid;
+  gap: 0.25rem;
+  padding: var(--ui-e3) 0;
+  border-bottom: 1px solid var(--ui-linea);
+}
+
+.pedido p {
+  margin: 0;
+}
+
+.pedido-nombre {
+  font-weight: 700;
+}

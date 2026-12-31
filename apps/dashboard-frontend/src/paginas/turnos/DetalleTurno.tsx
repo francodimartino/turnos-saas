@@ -1,10 +1,10 @@
 import type { Turno } from "../../api/turnos";
 import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "../../compartido/ui/Talon";
-import { AccionesTurno, type Accion } from "./AccionesTurno";
-import type { AlCambiar } from "./cambios";
-import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "./fechas";
-import { nombreCompleto, pedidoVencido, pideCambio } from "./personas";
+import { AccionesTurno, type Accion } from "../../compartido/turnos/AccionesTurno";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
+import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "../../compartido/turnos/fechas";
+import { nombreCompleto, pedidoVencido, pideCambio } from "../../compartido/turnos/personas";
 
 interface Props {
   turno: Turno;

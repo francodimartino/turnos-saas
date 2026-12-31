@@ -11,14 +11,15 @@ import {
   type Turno,
 } from "../../api/turnos";
 import { ErrorApi } from "../../api/cliente";
-import { isoALocal, localAIso } from "../../compartido/formato";
-import { Boton } from "../../compartido/ui/Boton";
-import { Campo } from "../../compartido/ui/Campo";
+import { isoALocal, localAIso } from "../formato";
+import { Boton } from "../ui/Boton";
+import { Campo } from "../ui/Campo";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
-import { MENSAJE_HORARIO_PEDIDO_OCUPADO, textoError } from "./errores";
+import { MENSAJE_HORARIO_PEDIDO_OCUPADO, noSeGuardo, textoError } from "./errores";
 import { cambioVencido, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
+import "./turnos.css";
 
 /** Conflictos tras los cuales la pantalla ya no refleja la realidad: se vuelve a pedir y el mensaje queda arriba. */
 const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido"];
@@ -37,6 +38,11 @@ interface Props {
   alActuar?: () => void;
   /** Se llama cuando una acción salió bien. */
   alHacer?: (accion: Accion) => void;
+  /**
+   * Con un corte de red o un 5xx no se sabe si la acción se aplicó. Si se pasa, ese texto queda arriba (en lugar de
+   * "No se guardó") y se vuelve a pedir todo para mostrar cómo quedó.
+   */
+  sinRespuesta?: (turno: Turno) => string;
 }
 
 type Modo = "mover" | "cancelar" | "rechazar" | "completar" | "rechazar_cambio" | null;
@@ -92,7 +98,7 @@ function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver }
 }
 
 /** Acciones sobre un turno según su estado. Mover, cancelar, rechazar y completar se confirman antes. */
-export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alActuar, alHacer }: Props) {
+export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alActuar, alHacer, sinRespuesta }: Props) {
   const [modoElegido, setModo] = useState<Modo>(null);
   const [dia, setDia] = useState(() => diaDe(turno.start_at));
   const [hora, setHora] = useState(() => horaDe(turno.start_at));
@@ -151,6 +157,9 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
         perdioAprobar.current = true;
         marcarSinLugar(pedido);
         if (!montado.current) alCambiar(undefined, { error: MENSAJE_HORARIO_PEDIDO_OCUPADO, turnoId: turno.id });
+      } else if (sinRespuesta && noSeGuardo(e)) {
+        setModo(null);
+        alCambiar(undefined, { error: sinRespuesta(turno), turnoId: turno.id });
       } else if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
         // Ya se resolvió o venció: se refresca y el mensaje queda arriba, porque esto puede desaparecer.
         setModo(null);

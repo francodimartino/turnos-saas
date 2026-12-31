@@ -1,13 +1,14 @@
 import { useId, type ReactNode } from "react";
 import { LIMITE_TURNOS, type Turno } from "../../api/turnos";
-import { Boton } from "../../compartido/ui/Boton";
-import { EstadoCargando } from "../../compartido/ui/Estados";
-import { Hoja } from "../../compartido/ui/Hoja";
+import { Boton } from "../ui/Boton";
+import { EstadoCargando } from "../ui/Estados";
+import { Hoja } from "../ui/Hoja";
 import { AccionesTurno } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreCompleto, pedidoVencido } from "./personas";
 import type { Pedidos } from "./usePedidos";
+import "./turnos.css";
 
 /** "mié 30 10:00" */
 const corto = (iso: string) => `${diaCorto(diaDe(iso))} ${horaDe(iso)}`;
@@ -16,10 +17,11 @@ interface PropsDeFila {
   turno: Turno;
   ahora: number;
   alCambiar: AlCambiar;
+  sinRespuesta?: (turno: Turno) => string;
   children: ReactNode;
 }
 
-function Fila({ turno, ahora, alCambiar, children }: PropsDeFila) {
+function Fila({ turno, ahora, alCambiar, sinRespuesta, children }: PropsDeFila) {
   const id = useId();
   return (
     <li className="pedido" aria-labelledby={id}>
@@ -27,7 +29,7 @@ function Fila({ turno, ahora, alCambiar, children }: PropsDeFila) {
         {nombreCompleto(turno)}
       </p>
       {children}
-      <AccionesTurno turno={turno} ahora={ahora} alCambiar={alCambiar} variante="fila" descritoPor={id} />
+      <AccionesTurno turno={turno} ahora={ahora} alCambiar={alCambiar} variante="fila" descritoPor={id} sinRespuesta={sinRespuesta} />
     </li>
   );
 }
@@ -51,13 +53,17 @@ interface Props {
   alCerrar: () => void;
   /** Lo que se hizo o falló: se muestra dentro de la hoja mientras está abierta. */
   aviso: ReactNode;
+  /** Ver `Hoja`: mientras se espera al servidor no se cierra. */
+  bloqueada?: boolean;
+  /** Ver `AccionesTurno`. */
+  sinRespuesta?: (turno: Turno) => string;
 }
 
 /** Hoja "Esperan tu OK": turnos nuevos y cambios de horario, cada grupo ordenado por vencimiento. */
-export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Props) {
+export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloqueada, sinRespuesta }: Props) {
   const { nuevos, cambios, carga, error, reintentar } = pedidos;
   return (
-    <Hoja titulo="Esperan tu OK" alCerrar={alCerrar}>
+    <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={bloqueada}>
       {aviso}
       {carga === "cargando" && <EstadoCargando />}
       {error && (
@@ -75,7 +81,7 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Prop
       {nuevos.length > 0 && (
         <Grupo titulo="Turnos nuevos">
           {nuevos.map((t) => (
-            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar}>
+            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar} sinRespuesta={sinRespuesta}>
               <p>
                 {t.service_name} con {t.professional_name} · {diaCorto(diaDe(t.start_at))}, {horaDe(t.start_at)}
               </p>
@@ -91,7 +97,7 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Prop
       {cambios.length > 0 && (
         <Grupo titulo="Cambios de horario">
           {cambios.map((t) => (
-            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar}>
+            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar} sinRespuesta={sinRespuesta}>
               <p>
                 {corto(t.start_at)} <span aria-hidden="true">→</span>
                 <span className="ui-solo-lectores">pide pasar a</span> {corto(t.starts_at_propuesto ?? "")}

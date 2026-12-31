@@ -1,7 +1,7 @@
 import type { Turno } from "../../api/turnos";
-import { cambioVencido, minutosDelDia } from "./fechas";
+import { cambioVencido, minutosDelDia } from "../../compartido/turnos/fechas";
 import type { Tramo } from "./horarios";
-import { pideCambio } from "./personas";
+import { pideCambio } from "../../compartido/turnos/personas";
 
 export const PX_POR_HORA = 70;
 const PX_POR_HORA_MAXIMO = 192;
