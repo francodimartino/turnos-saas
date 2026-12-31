@@ -12,7 +12,7 @@ import {
 } from "../../api/clientes";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
-import { fallaAlGuardar } from "./estadosClientes";
+import { fallaAlGuardar } from "../../compartido/errores";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
 interface Props {

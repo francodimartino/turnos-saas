@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { useSesion } from "../../auth/SesionContext";
 import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
@@ -28,14 +28,17 @@ function Hoy() {
   const puedeActuar = usePermiso("approve_bookings");
   const [hoja, setHoja] = useState<"revisar" | TareaConMensajes | null>(null);
   const seccion = useRef<HTMLElement>(null);
-  const tuvoElFoco = useRef(false);
+  // Lo que tenía el foco adentro de la pantalla justo antes de que cambie lo que se ve.
+  const conElFoco = useRef<Element | null>(null);
 
   // Lo que se está mirando y a qué altura estaba, justo antes de aplicar datos que llegaron solos.
   const ancla = useRef<{ elemento: Element; alto: number } | null>(null);
-  const anclar = useCallback(() => {
+  const anclar = useCallback((solo: boolean) => {
     const caja = seccion.current;
     if (caja === null) return;
     const conFoco = document.activeElement !== caja && caja.contains(document.activeElement) ? document.activeElement : null;
+    conElFoco.current = conFoco;
+    if (!solo) return;
     const elemento = conFoco ?? [...caja.querySelectorAll("[data-ancla], article")].find((x) => x.getBoundingClientRect().top >= 0);
     ancla.current = elemento ? { elemento, alto: elemento.getBoundingClientRect().top } : null;
   }, []);
@@ -51,9 +54,13 @@ function Hoy() {
   }, [datos]);
 
   // Si lo que tenía el foco desapareció con una recarga, el foco queda en la pantalla y no en la página.
-  useEffect(() => {
-    if (tuvoElFoco.current && hoja === null && document.activeElement === document.body) seccion.current?.focus({ preventScroll: true });
-  }, [datos, error, hoja]);
+  // Solo en ese caso: a quien dejó el foco en otro lado no se lo trae de vuelta.
+  useLayoutEffect(() => {
+    const antes = conElFoco.current;
+    conElFoco.current = null;
+    if (antes === null || antes.isConnected || document.activeElement !== document.body) return;
+    seccion.current?.focus({ preventScroll: true });
+  }, [datos, error]);
 
   const prohibido = !puedeVer || (error instanceof ErrorApi && error.estado === 403);
   const sinConexion = error instanceof ErrorApi && error.codigo === "sin_conexion";
@@ -65,9 +72,6 @@ function Hoy() {
       aria-label="Hoy"
       tabIndex={-1}
       data-foco-de-respaldo
-      onFocus={() => {
-        tuvoElFoco.current = true;
-      }}
     >
       {prohibido ? (
         <p>{SIN_PERMISO}</p>

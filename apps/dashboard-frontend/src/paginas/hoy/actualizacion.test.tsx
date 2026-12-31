@@ -193,6 +193,46 @@ describe("sin mover lo que la persona está usando", () => {
     expect(screen.getByRole("region", { name: "Hoy" })).toHaveFocus();
   });
 
+  it.each([
+    ["sigue en pantalla", [RECUPERAR]],
+    ["desaparece con la recarga", []],
+  ])("si la persona dejó el foco afuera y lo que lo tenía %s, no se lo trae de vuelta", async (_caso, despues) => {
+    montar(bien(resumen("Antes.", "09:10", [RECUPERAR])), bien(resumen("Después.", "09:11", despues)));
+    const boton = await screen.findByRole("button", { name: "Escribirle" });
+    boton.focus();
+    boton.blur();
+    await ciclo();
+    await screen.findByText("Después.");
+    expect(document.body).toHaveFocus();
+  });
+
+  it("un fallo que llega con la hoja ya abierta no cambia nada; se ve al cerrarla", async () => {
+    let soltar: ((r: RespuestaFalsa) => void) | undefined;
+    let pedidos = 0;
+    const SIN_PERMISO: RespuestaFalsa = { status: 403, cuerpo: { detail: { codigo: "sin_permiso", mensaje: "x" } } };
+    instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "POST /mensajes/borradores/recuperacion": [{ cuerpo: { customer_phone: "+5491155500101", texto: "Hola inventada." } }],
+      "GET /hoy": () => {
+        pedidos += 1;
+        if (pedidos === 1) return bien(resumen("Antes.", "09:10", [RECUPERAR]));
+        if (pedidos === 2) return new Promise<RespuestaFalsa>((ok) => (soltar = ok));
+        return SIN_PERMISO;
+      },
+    });
+    montarConSesion(<PaginaHoy />);
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
+    const boton = await screen.findByRole("button", { name: "Escribirle" });
+    await ciclo();
+    await usuario.click(boton);
+    await act(async () => soltar?.(SIN_PERMISO));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Antes.")).toBeInTheDocument();
+    expect(screen.queryByText("Esta parte la maneja quien administra el negocio.")).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
+    expect(await screen.findByText("Esta parte la maneja quien administra el negocio.")).toBeInTheDocument();
+  });
+
   it("con una hoja abierta no cambia nada; los datos nuevos llegan al cerrarla", async () => {
     const vista = montar(bien(resumen("Antes.", "09:10", [RECUPERAR])), bien(resumen("Después.")));
     await vista.usuario.click(await screen.findByRole("button", { name: "Escribirle" }));

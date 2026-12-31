@@ -3,7 +3,7 @@ import { ErrorApi } from "../../api/cliente";
 import { confirmarTelefono, detalleCliente, type Cliente, type ClienteFicha, type ResultadoUnion } from "../../api/clientes";
 import { HojaDePregunta } from "../../compartido/AvisoDeCambios";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
-import { fallaAlGuardar } from "./estadosClientes";
+import { fallaAlGuardar } from "../../compartido/errores";
 import { formatearTelefono } from "./telefono";
 import { UnirCliente } from "./UnirCliente";
 

@@ -3,7 +3,7 @@ import { detalleTurno } from "../../api/agenda";
 import { anularEnlace } from "../../api/turnos";
 import { HojaDePregunta } from "../../compartido/AvisoDeCambios";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
-import { fallaAlGuardar } from "../clientes/estadosClientes";
+import { fallaAlGuardar } from "../../compartido/errores";
 
 /** `no`: no hay un enlace que anular; `anulado`: se acaba de anular acá. */
 export type EstadoDeEnlace = "no" | "en_uso" | "anulado";

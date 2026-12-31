@@ -28,8 +28,8 @@ export interface Resumen {
 interface Opciones {
   /** Hay una ventana abierta: no se pide ni se aplica nada hasta que se cierre. */
   pausado?: boolean;
-  /** Justo antes de aplicar datos que llegaron solos. */
-  alAplicar?: () => void;
+  /** Justo antes de cambiar lo que se ve; `solo` si nadie lo pidió. */
+  alAplicar?: (solo: boolean) => void;
 }
 
 /** Las tareas que ya estaban conservan su orden; las nuevas van al final. */
@@ -76,18 +76,25 @@ export function useResumen(activo: boolean, { pausado = false, alAplicar }: Opci
         }
         fallos.current = 0;
         pedidoAMano.current = false;
-        if (solo) antesDeAplicar.current?.();
+        antesDeAplicar.current?.(solo);
         setEstado((e) => ({ datos: solo ? conservandoElOrden(e.datos, datos) : datos, error: null, cargando: false }));
       },
       (error: unknown) => {
         if (pedido !== ultimo.current) return;
         pedidoAMano.current = false;
-        fallos.current += 1;
         const api = error instanceof ErrorApi ? error : null;
         if (api?.estado === 429) esperarHasta.current = Date.now() + (api.reintentarEnSeg ?? 60) * 1000;
+        // Con algo abierto tampoco se aplica un fallo (un 403 lo cerraría): se vuelve a pedir al cerrarlo.
+        if (solo && enPausa.current) {
+          pendiente.current = true;
+          return;
+        }
+        fallos.current += 1;
         // Sin permiso se dice en el acto; el tope de pedidos no es una falla que haya que contar.
         const avisar = !solo || api?.estado === 403 || (api?.estado !== 429 && fallos.current >= FALLOS_PARA_AVISAR);
-        if (avisar) setEstado((e) => ({ datos: e.datos, error, cargando: false }));
+        if (!avisar) return;
+        antesDeAplicar.current?.(solo);
+        setEstado((e) => ({ datos: e.datos, error, cargando: false }));
       },
     );
   }, []);
