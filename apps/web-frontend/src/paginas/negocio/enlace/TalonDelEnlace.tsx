@@ -25,7 +25,8 @@ export function TalonDelEnlace({ codigo, inicio, fin, zona, servicio, profesiona
   return (
     <Talon
       aria-label={etiqueta}
-      className={clases("enlace-talon", sello === "EN ESPERA" && "enlace-talon-espera")}
+      variante="tarea"
+      className={clases("enlace-talon", sello !== undefined && "enlace-talon-sellado", sello === "EN ESPERA" && "enlace-talon-espera", (sello === "CONFIRMADO" || sello === "CANCELADO") && "enlace-talon-sello-largo")}
       pie={
         servicio === undefined ? undefined : (
           <p>
