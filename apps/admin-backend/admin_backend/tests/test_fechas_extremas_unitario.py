@@ -5,7 +5,7 @@ así un valor que allá no se puede codificar falla acá también.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 import platform_admin as pa
 import pytest
@@ -32,7 +32,7 @@ def escenario(monkeypatch):
     async def consulta(*_args, **kwargs):
         for valor in kwargs.values():
             if isinstance(valor, datetime) and valor.tzinfo is not None:
-                valor.astimezone(UTC)
+                valor.astimezone(timezone.utc)  # noqa: UP017 - datetime.UTC no existe en Python 3.10
         llegaron.append(kwargs)
         return []
 

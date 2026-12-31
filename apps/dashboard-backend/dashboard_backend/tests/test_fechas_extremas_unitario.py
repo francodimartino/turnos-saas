@@ -5,7 +5,7 @@ no se puede codificar falla acá también. `POST /mensajes/borradores/hueco` tie
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import pytest
@@ -34,7 +34,7 @@ class ConnQueCodifica(ConnAgenda):
     def _codificar(self, args):
         for valor in args:
             if isinstance(valor, datetime) and valor.tzinfo is not None:
-                valor.astimezone(UTC)
+                valor.astimezone(timezone.utc)  # noqa: UP017 - datetime.UTC no existe en Python 3.10
                 self.instantes.append(valor)
 
     async def fetch(self, sql, *args):

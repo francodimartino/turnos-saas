@@ -4,7 +4,7 @@ El doble de la base hace con cada instante lo mismo que el controlador (pasarlo 
 puede codificar falla acá también.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -33,7 +33,7 @@ def _como_el_controlador(pool):
             for valor in args:
                 for x in valor if isinstance(valor, list) else [valor]:
                     if isinstance(x, datetime) and x.tzinfo is not None:
-                        x.astimezone(UTC)
+                        x.astimezone(timezone.utc)  # noqa: UP017 - datetime.UTC no existe en Python 3.10
             return await _original(sql, *args)
 
         setattr(pool.conn, nombre, codificado)
