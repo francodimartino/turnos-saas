@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { TalonDelEnlace } from "../../enlace/TalonDelEnlace";
 import { Hoja } from "./Hoja";
 import { Sello } from "./Sello";
 import { Talon } from "./Talon";
@@ -130,6 +131,24 @@ describe("talón y sello del cliente: medidas", () => {
     expect(regla(hoja, caja, 359)).toMatch(/right: 12px;/);
     expect(regla(hoja, hora, 359)).toMatch(/margin-top: 76px;/);
     expect(hoja).toMatch(/font-size: 64px;/);
+  });
+
+  it("el enlace: hasta 389 px, el sello de una palabra larga baja y la hora le deja lugar", () => {
+    const hoja = css("../../enlace/enlace.css");
+    expect(regla(hoja, ".enlace-talon-sello-largo .ui-sello", 389)).toMatch(/top: 46px;/);
+    expect(regla(hoja, ".enlace-talon-sello-largo .enlace-talon-hora", 389)).toMatch(/margin-top: 76px;/);
+  });
+
+  it.each([
+    ["CONFIRMADO", true],
+    ["CANCELADO", true],
+    ["AGENDADO", false],
+    ["EN ESPERA", false],
+  ] as const)("el enlace: con el sello %s, palabra larga: %s", (sello, largo) => {
+    render(<TalonDelEnlace inicio="2026-12-30T18:00:00Z" fin="2026-12-30T18:30:00Z" zona="America/Argentina/Buenos_Aires" sello={sello} />);
+    const talon = screen.getByRole("article", { name: "Tu turno" });
+    if (largo) expect(talon).toHaveClass("enlace-talon-sello-largo");
+    else expect(talon).not.toHaveClass("enlace-talon-sello-largo");
   });
 
   it("relleno 20 y 14 × 20, sin código de barras y con el logo de 32 px bajo 360", () => {

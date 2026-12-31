@@ -204,7 +204,9 @@ con las rutas `POST /negocios/{slug}/enlace-turno` y sus `confirmar`, `cancelar`
   funciona.", con el camino a "Mis turnos". 409 `turno_no_modificable` saca las acciones; `horario_ocupado` ofrece las
   alternativas; `fuera_de_plazo`, `demasiados_cambios` y 429 `demasiados_intentos` se explican. Al cancelar, el código del
   comprobante sale de la respuesta, porque el enlace deja de servir.
-- **Respuesta incierta** (al confirmar, cancelar o cambiar): como en "Mis turnos".
+- **Respuesta incierta** (al confirmar, cancelar o cambiar): como en "Mis turnos". Si al releer el enlace ya no sirve
+  (cancelar lo revoca), tampoco se sabe: queda la misma pantalla y "Ver cómo quedó" lleva a "Mis turnos". "Este enlace no
+  funciona." es solo para el que ya no servía antes del pedido.
 - Esta pantalla solo atiende enlaces ya emitidos: la web no emite ninguno.
 
 ## Hueco desde el aviso

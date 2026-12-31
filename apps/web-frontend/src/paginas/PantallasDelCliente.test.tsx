@@ -343,14 +343,18 @@ describe("textos que solo se ven en situaciones puntuales", () => {
     expect(await screen.findByText(/^Pedimos mover tu turno al .*Tu turno sigue en su horario original \(.*\) hasta que el negocio responda\.$/)).toBeInTheDocument();
   });
 
-  it("si al releer un cambio el enlace ya no sirve, manda a Mis turnos", async () => {
+  it('si al releer un cambio el enlace ya no sirve, no afirma nada y "Ver cómo quedó" lleva a Mis turnos', async () => {
     abrir("turno#tok", {
       [ENLACE]: [{ cuerpo: turnoDelEnlace }, errorDePrueba(404, "enlace_no_disponible")],
       [`${ENLACE}/horarios`]: [HORARIOS_LIBRES],
       [`${ENLACE}/mover`]: CAIDA,
+      [MIS_TURNOS]: [LISTA],
     });
     await guardarDesdeElEnlace();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Revisalo en Mis turnos.");
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+    expect(screen.queryByRole("heading", { name: "Este enlace no funciona." })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByRole("heading", { name: "Mis turnos" })).toBeInTheDocument();
   });
 
   it("sin horarios libres ese día, se dice", async () => {
