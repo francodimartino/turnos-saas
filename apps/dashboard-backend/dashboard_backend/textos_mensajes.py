@@ -73,8 +73,8 @@ def aviso_hueco(
     nombre: str | None, negocio: str, servicio: str, profesional: str, inicio: datetime, enlace: str
 ) -> str:
     return (
-        f"{_saludo(nombre)} Se liberó un horario en {limpio(negocio)}: {limpio(servicio)} con "
-        f"{limpio(profesional)}, el {_cuando(inicio)}. Es para el primero que lo pida: {enlace}"
+        f"{_saludo(nombre)} Se liberó un lugar en {limpio(negocio)}: {limpio(servicio)} con "
+        f"{limpio(profesional)}, {_cuando(inicio)}. Tomalo acá: {enlace}. Es para el primero que lo pida."
     )
 
 

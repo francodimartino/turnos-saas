@@ -35,6 +35,7 @@
 }
 
 .turno-talon .turno-nombre {
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
   font-size: 2.875rem;

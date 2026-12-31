@@ -122,6 +122,17 @@ from public.bookings b
 where b.tenant_id = $1 and b.id = any($2::uuid[])
 """
 
+# Si el turno todavía tiene un enlace privado que sirve (ARCHITECTURE.md §2.12). Solo un sí o no: nunca el token ni
+# su huella.
+SQL_ENLACE_EN_USO = """
+select exists (
+  select 1 from public.enlaces_turno e
+  join public.bookings b on b.tenant_id = e.tenant_id and b.id = e.booking_id
+  where e.tenant_id = $1 and e.booking_id = $2 and e.revocado_at is null and e.vence_at > now()
+    and b.status in ('pending', 'confirmed') and lower(b.time_range) > now()
+)
+"""
+
 # Las notas internas de la ficha, solo para el detalle del turno: los listados no las traen.
 SQL_NOTAS = "select notas from public.end_customers where tenant_id = $1 and id = $2"
 

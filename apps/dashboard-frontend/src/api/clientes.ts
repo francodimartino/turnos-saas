@@ -39,6 +39,9 @@ export const listarPacksDe = async (id: string) =>
 export const crearCliente = (d: DatosCliente) => crearConClave<Cliente>("/clientes", d);
 export const modificarCliente = (id: string, d: Partial<DatosCliente>) =>
   solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}`, { metodo: "PATCH", cuerpo: d });
+/** `telefono`: el número que se vio en pantalla; si la ficha ya tiene otro, no se confirma nada. */
+export const confirmarTelefono = (id: string, telefono: string) =>
+  solicitar<Cliente>(`/clientes/${encodeURIComponent(id)}/telefono/confirmar`, { metodo: "POST", cuerpo: { telefono } });
 /** `contrasenaActual`: la confirma quien no tiene segundo factor (con TOTP, el código se pide aparte). */
 export const anonimizarCliente = (id: string, contrasenaActual?: string) =>
   solicitar<ResultadoAnonimizar>(`/clientes/${encodeURIComponent(id)}/anonimizar`, {

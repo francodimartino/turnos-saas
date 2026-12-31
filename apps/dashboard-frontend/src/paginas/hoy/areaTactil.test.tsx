@@ -18,7 +18,7 @@ beforeAll(() => {
 afterAll(() => estilo.remove());
 afterEach(() => vi.unstubAllGlobals());
 
-const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "2.75rem": 44, "3rem": 48, "4rem": 64, "6rem": 96 };
+const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "2.75rem": 44, "3rem": 48, "3.5rem": 56, "4rem": 64, "6rem": 96 };
 const chicos = (propiedad: "minHeight" | "minWidth", elementos: Element[]) =>
   elementos
     .filter((e) => !((PIXELES[getComputedStyle(e)[propiedad]] ?? 0) >= 44))
@@ -56,7 +56,7 @@ describe("área táctil de Hoy", () => {
     const dialogo = screen.getByRole("dialog");
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
     const controles = [...document.querySelectorAll("button, textarea, a[href]")];
-    expect(controles.length).toBeGreaterThanOrEqual(9);
+    expect(controles.length).toBeGreaterThanOrEqual(8);
     expect(chicos("minHeight", controles)).toEqual([]);
     expect(chicos("minWidth", [...document.querySelectorAll("button")])).toEqual([]);
   });

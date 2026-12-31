@@ -9,6 +9,8 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
                                            de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
+  POST  /clientes/{id}/telefono/confirmar  `manage_customers`  (dar por comprobado un teléfono escrito en la web; el
+                                           409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`)
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
                                            quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
@@ -32,7 +34,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from platform_auth import IdentidadDashboard, Permiso
+from platform_auth import IdentidadDashboard, Permiso, PermisoDenegado, verificar_permiso
 from turnos_http import error_http
 from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
@@ -50,7 +52,7 @@ from dashboard_backend.dependencias import (
     transaccion_con_permiso,
 )
 from dashboard_backend.errores_db import traducir_errores_db
-from dashboard_backend.esquemas_clientes import AltaCliente, EdicionCliente, UnionClientes
+from dashboard_backend.esquemas_clientes import AltaCliente, ConfirmacionTelefono, EdicionCliente, UnionClientes
 from dashboard_backend.idempotencia_http import ClaveIdempotencia
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.reautenticacion import reautenticar_accion_irreversible
@@ -111,6 +113,8 @@ def _traducir(e: Exception) -> HTTPException:
             "canal_en_conflicto",
             "Las fichas tienen el mismo canal con identificadores distintos y no se pueden unir",
         )
+    if isinstance(e, g.ErrorTelefonoCambiado):
+        return error_http(409, "telefono_cambiado", "El teléfono de esta ficha cambió. Revisalo antes de confirmarlo.")
     if isinstance(e, g.ErrorClienteDuplicado):
         return error_http(
             409, "cliente_duplicado", "Ya existe un cliente con ese teléfono", cliente_id=str(e.cliente_id)
@@ -191,6 +195,31 @@ async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) ->
 async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> Any:
     try:
         return await g.unir(tx.conn, tx.sesion.tenant_id, cliente_id, datos.absorber_id)
+    except _ERRORES as e:
+        raise _traducir(e) from None
+
+
+async def _puede_ver(tx: Transaccion) -> bool:
+    try:
+        await verificar_permiso(tx.conn, tx.sesion, PERMISO_VER)
+    except PermisoDenegado:
+        return False
+    return True
+
+
+@router.post("/{cliente_id}/telefono/confirmar", response_model=ClienteOut)
+async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono, tx: Gestionar) -> Any:
+    try:
+        with traducir_errores_db():
+            return await g.confirmar_telefono(
+                tx.conn, tx.sesion.tenant_id, cliente_id, datos.telefono, puede_ver=await _puede_ver(tx)
+            )
+    except g.ErrorClienteDuplicado as e:
+        extra = {"cliente_id": str(e.cliente_id)}
+        if e.nombre is not None:
+            extra["cliente_nombre"] = e.nombre
+            eventos.lectura_cliente(tx.sesion, e.cliente_id)
+        raise error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra) from None
     except _ERRORES as e:
         raise _traducir(e) from None
 

@@ -35,3 +35,8 @@ export const SIN_ERRORES: ErroresFormulario = { campos: {}, general: null };
 export function mensajeDeError(e: unknown): string {
   return e instanceof ErrorApi ? e.message : "No se pudo completar la operación";
 }
+
+/** ¿No se sabe si el cambio llegó a guardarse (sin conexión o falla del servidor)? */
+export function fallaAlGuardar(e: unknown): boolean {
+  return !(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500;
+}
