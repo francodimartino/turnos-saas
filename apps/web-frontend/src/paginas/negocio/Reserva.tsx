@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { Negocio } from "../../api/negocios";
 import { ahoraDelServidor } from "../../api/relojDelServidor";
-import { diaCorto, diasEntre, fechaEnZona, fechaLarga, horaEnZona, instanteDe, numeroDeDia, zonaValida } from "../../compartido/horarios/fechas";
+import { diaCorto, diasEntre, fechaEnZona, fechaLarga, horaEnZona, instanteDe, numeroDeDia, sumarDias, zonaValida } from "../../compartido/horarios/fechas";
 import type { EstadoDeHorarios, Horario } from "../../compartido/horarios/tipos";
 import { Sello } from "./reserva/talon/Sello";
 import { Talon } from "./reserva/talon/Talon";
 import { HorariosDelServicio, type AccionesDeHorarios } from "./HorariosDelServicio";
-import { DATOS_VACIOS, type DatosDelFormulario } from "./reserva/datos";
+import { useLoEscrito } from "./reserva/useLoEscrito";
 import { AlmacenDeIntento } from "./reserva/intento";
+import { HojaDeEspera } from "./reserva/espera/HojaDeEspera";
 import { FlujoDeReserva, type ReservaHecha } from "./reserva/FlujoDeReserva";
 import { avisoDeEmail } from "./reserva/mensajes";
 import { DetalleDelTurno, momentoDe, type Servicio } from "./reserva/turno";
@@ -81,9 +82,10 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
   );
 
   const [abierta, setAbierta] = useState<Palabra | null>(null);
-  const [datos, setDatos] = useState<DatosDelFormulario>(DATOS_VACIOS);
+  const [enEspera, setEnEspera] = useState(false);
   // La clave del intento de reserva sobrevive a volver a la frase: un reintento tras un corte no duplica el turno.
   const [intento] = useState(() => new AlmacenDeIntento());
+  const persona = useLoEscrito(intento);
   const [hecha, setHecha] = useState<ReservaHecha | null>(null);
 
   const ubicacion = useLocation();
@@ -106,10 +108,10 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
   // Si al cerrarla no quedó a quién devolverlo (quien la abrió ya no está), también va al título.
   useEffect(() => {
     const antes = previo.current;
-    previo.current = { enFrase, hayHoja: abierta !== null };
-    if (!enFrase || abierta !== null) return;
+    previo.current = { enFrase, hayHoja: abierta !== null || enEspera };
+    if (!enFrase || abierta !== null || enEspera) return;
     if (!antes.enFrase || (antes.hayHoja && document.activeElement === document.body)) titulo.current?.focus();
-  }, [enFrase, abierta]);
+  }, [enFrase, abierta, enEspera]);
 
   const volverALaFrase = () => {
     if (nivel !== 1) void navegar(1 - nivel);
@@ -149,8 +151,7 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
         horario={horario}
         candidatos={candidatos}
         zona={zona}
-        datos={datos}
-        onDatos={setDatos}
+        persona={persona}
         intento={intento}
         nivel={nivel as 2 | 3}
         onCodigoEnviado={() => void irA(3)}
@@ -184,6 +185,13 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
   const dia = horario === null ? null : palabraDelDia(horario.inicio, zona);
   const sinLugar = estado.tipo === "listo" && estado.horarios.length === 0;
   const sinPalabra = estado.tipo === "cargando" ? "…" : "elegí";
+  const sinLugarEse = (fecha: string) => {
+    if (estado.tipo !== "listo" || estado.aviso !== null || fecha < estado.hoy || fecha >= sumarDias(estado.hoy, estado.dias)) return false;
+    return !estado.horarios.some((h) => {
+      const instante = instanteDe(h.inicio);
+      return instante !== null && fechaEnZona(instante, zona) === fecha;
+    });
+  };
   const palabra = (nombre: Palabra, rotulo: string, texto: string, accesible = texto) => (
     <button type="button" className="palabra" aria-haspopup="dialog" aria-label={`${rotulo}: ${accesible}`} onClick={() => setAbierta(nombre)}>
       {texto}
@@ -259,6 +267,24 @@ export function Reserva({ negocio }: { negocio: Negocio }) {
       <button type="button" className="reserva-enlace" aria-haspopup="dialog" onClick={() => setAbierta("todos")}>
         Ver todos los horarios
       </button>
+      {estado.tipo === "listo" && (
+        <button type="button" className="reserva-enlace" aria-haspopup="dialog" onClick={() => setEnEspera(true)}>
+          ¿No te sirve ninguno? Anotate en la lista de espera
+        </button>
+      )}
+      {enEspera && (
+        <HojaDeEspera
+          slug={negocio.slug}
+          zona={zona}
+          servicio={servicio}
+          profesional={{ id: profesionalId === CUALQUIERA ? null : profesionalId, nombre: nombreProfesional }}
+          diaInicial={fechaEnZona(instanteDe(horario?.inicio ?? "") ?? ahoraDelServidor(), zona)}
+          ultimaFecha={estado.tipo === "listo" ? (estado.masFechas?.ultimaFecha ?? null) : null}
+          sinLugar={sinLugarEse}
+          lo={persona}
+          onCerrar={() => setEnEspera(false)}
+        />
+      )}
       {abierta !== null && (
         <HojaDeEleccion
           palabra={abierta}
