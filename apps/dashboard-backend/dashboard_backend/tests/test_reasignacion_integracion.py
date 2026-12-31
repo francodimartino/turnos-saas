@@ -1,0 +1,262 @@
+"""Pasar turnos contra Postgres real con el rol `dashboard_service`: la baja con su disparador de Calendar y después el
+traspaso, dos pedidos a la vez y la repetición con la misma clave. Datos ficticios; Calendar y Telegram simulados.
+"""
+
+import asyncio
+import json
+import uuid
+from datetime import datetime, time, timedelta, timezone  # noqa: UP017 (el entorno local puede ser 3.10)
+
+import pytest
+
+pytestmark = pytest.mark.integracion
+
+asyncpg = pytest.importorskip("asyncpg")
+
+from turnos_dominio import Ventana, calcular_huecos  # noqa: E402
+
+from dashboard_backend.tests.soporte import http  # noqa: E402
+from dashboard_backend.tests.soporte_turnos import app_con_pool  # noqa: E402
+from dashboard_backend.tests.test_turnos_bloque_integracion import (  # noqa: E402, F401
+    _h,
+    _PoolDeUnaConexion,
+    _PoolDeVarias,
+    _turno,
+    dashboard,
+    escenario,
+)
+
+# Dentro de 30 días a las 13 UTC (10 de la mañana en el negocio).
+INICIO = datetime.combine(
+    datetime.now(timezone.utc).date() + timedelta(days=30),  # noqa: UP017
+    time(13),
+    tzinfo=timezone.utc,  # noqa: UP017
+)
+
+
+async def _persona(db, datos, nombre):
+    """Otra persona del negocio que hace el servicio y atiende todos los días."""
+    ident = uuid.uuid4()
+    t = datos["tenant"]
+    await db.execute("insert into public.professionals (id, tenant_id, name) values ($1, $2, $3)", ident, t, nombre)
+    await db.execute(
+        "insert into public.professional_services (tenant_id, professional_id, service_id, confirmation_mode) "
+        "values ($1, $2, $3, 'approval')",
+        t,
+        ident,
+        datos["servicio"],
+    )
+    await _atiende(db, datos, ident)
+    return ident
+
+
+async def _atiende(db, datos, profesional):
+    for dia in range(7):
+        await db.execute(
+            "insert into public.availability_rules (tenant_id, professional_id, day_of_week, start_time, end_time) "
+            "values ($1, $2, $3, '00:00', '23:59')",
+            datos["tenant"],
+            profesional,
+            dia,
+        )
+
+
+@pytest.fixture
+async def negocio(db_superuser, escenario):  # noqa: F811
+    a = escenario["a"]
+    await _atiende(db_superuser, a, a["profesional"])
+    a["pedro"] = await _persona(db_superuser, a, "Pedro")
+    secretos: list = []
+    a["secretos"] = secretos
+    try:
+        yield a
+    finally:
+        async with db_superuser.transaction():
+            await db_superuser.execute("set local session_replication_role = replica")
+            for tabla in (
+                "calendar_retiro_eventos",
+                "calendar_retiros",
+                "tenant_integrations",
+                "availability_rules",
+                "claves_idempotencia_panel",
+                "enlaces_turno",
+            ):
+                await db_superuser.execute(f"delete from public.{tabla} where tenant_id = $1", a["tenant"])
+            await db_superuser.execute("delete from vault.secrets where id = any($1::uuid[])", secretos)
+
+
+def _pedido(*pares):
+    return {"asignaciones": [{"turno_id": str(t), "profesional_id": str(p)} for t, p in pares]}
+
+
+def _ruta(profesional):
+    return f"/profesionales/{profesional}/turnos-futuros/pasar"
+
+
+async def _avisos(db, datos):
+    return await db.fetchval(
+        "select count(*) from public.notification_outbox where tenant_id = $1 and template = 'turno_reasignado'",
+        datos["tenant"],
+    )
+
+
+async def test_la_baja_retira_del_google_anterior_y_al_pasar_se_crea_en_el_de_la_persona_nueva(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    juanita, pedro = negocio["profesional"], negocio["pedro"]
+    cuenta = await db_superuser.fetchval(
+        "select id from public.tenant_users where tenant_id = $1 and auth_user_id = $2",
+        negocio["tenant"],
+        escenario["usuarios"]["sin"],
+    )
+    await db_superuser.execute("update public.professionals set tenant_user_id = $2 where id = $1", juanita, cuenta)
+    secreto = await db_superuser.fetchval(
+        "select vault.create_secret($1, $2)", json.dumps({"refresh_token": "r"}), f"it-reasig-{negocio['tenant']}"
+    )
+    negocio["secretos"].append(secreto)
+    await db_superuser.execute(
+        "insert into public.tenant_integrations (tenant_id, integration_type, professional_id, secret_id) "
+        "values ($1, 'google_calendar', $2, $3)",
+        negocio["tenant"],
+        juanita,
+        secreto,
+    )
+    turno = await _turno(db_superuser, negocio, INICIO)
+    await db_superuser.execute(
+        "update public.bookings set google_calendar_event_id = 'eventoanterior' where id = $1", turno
+    )
+    app, calendario, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+
+    baja = await http(app).post(
+        f"/staff/{cuenta}/desactivar", headers=_h(escenario, "owner"), json={"deja_de_atender": True}
+    )
+
+    assert baja.status_code == 200, baja.text
+    assert not await db_superuser.fetchval("select is_active from public.professionals where id = $1", juanita)
+    retiro = await db_superuser.fetch(
+        "select e.event_id, r.professional_id from public.calendar_retiro_eventos e "
+        "join public.calendar_retiros r on r.id = e.retiro_id where e.booking_id = $1",
+        turno,
+    )
+    assert [(f["event_id"], f["professional_id"]) for f in retiro] == [("eventoanterior", juanita)]
+
+    r = await http(app).post(_ruta(juanita), headers=_h(escenario, "owner"), json=_pedido((turno, pedro)))
+
+    assert r.status_code == 200, r.text
+    assert [p["turno_id"] for p in r.json()["pasados"]] == [str(turno)], r.text
+    # al anterior no se le pide nada acá (lo hace el retiro); el evento se crea en el calendario de la persona nueva
+    assert [(c.profesional_id, c.id_externo) for c in calendario.llamadas] == [(pedro, None)]
+    fila = await db_superuser.fetchrow(
+        "select professional_id, google_calendar_event_id from public.bookings where id = $1", turno
+    )
+    assert (fila["professional_id"], fila["google_calendar_event_id"]) == (pedro, "evt-nuevo")
+    assert await _avisos(db_superuser, negocio) == 1
+
+
+async def test_el_horario_que_le_queda_a_quien_sigue_activo_vuelve_a_estar_libre(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    """Como al mover o cancelar: no se avisa solo a nadie de la lista de espera; el hueco se calcula de la agenda y ahí
+    lo ven Hoy y la Agenda para ofrecerlo a mano."""
+    turno = await _turno(db_superuser, negocio, INICIO)
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    horario = Ventana(INICIO, INICIO + timedelta(minutes=30))
+
+    async def libres():
+        return await calcular_huecos(db_superuser, negocio["profesional"], negocio["servicio"], horario)
+
+    assert await libres() == []
+    r = await http(app).post(
+        _ruta(negocio["profesional"]), headers=_h(escenario, "owner"), json=_pedido((turno, negocio["pedro"]))
+    )
+
+    assert r.status_code == 200, r.text
+    assert await libres() == [horario]
+    assert (
+        await db_superuser.fetchval("select count(*) from public.avisos_hueco where tenant_id = $1", negocio["tenant"])
+        == 0
+    )
+
+
+async def _pool_de_dos(conectar_como):
+    return _PoolDeVarias([await conectar_como("dashboard_service"), await conectar_como("dashboard_service")])
+
+
+async def test_dos_pedidos_a_la_vez_sobre_el_mismo_turno_lo_pasan_una_sola_vez(
+    conectar_como,
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    otra = await _persona(db_superuser, negocio, "Caro")
+    turno = await _turno(db_superuser, negocio, INICIO)
+    app, _, _ = app_con_pool(await _pool_de_dos(conectar_como))
+    cliente = http(app)
+
+    respuestas = await asyncio.gather(
+        *(
+            cliente.post(_ruta(negocio["profesional"]), headers=_h(escenario, "owner"), json=_pedido((turno, destino)))
+            for destino in (negocio["pedro"], otra)
+        )
+    )
+
+    assert [r.status_code for r in respuestas] == [200, 200], [r.text for r in respuestas]
+    assert sum(len(r.json()["pasados"]) for r in respuestas) == 1
+    assert await _avisos(db_superuser, negocio) == 1
+
+
+async def test_dos_turnos_al_mismo_horario_de_la_persona_nueva_gana_uno_solo(
+    conectar_como,
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    otra = await _persona(db_superuser, negocio, "Caro")
+    primero = await _turno(db_superuser, negocio, INICIO)
+    segundo = await _turno(db_superuser, {**negocio, "profesional": otra}, INICIO)
+    app, _, _ = app_con_pool(await _pool_de_dos(conectar_como))
+    cliente = http(app)
+
+    respuestas = await asyncio.gather(
+        *(
+            cliente.post(_ruta(origen), headers=_h(escenario, "owner"), json=_pedido((turno, negocio["pedro"])))
+            for origen, turno in ((negocio["profesional"], primero), (otra, segundo))
+        )
+    )
+
+    assert [r.status_code for r in respuestas] == [200, 200], [r.text for r in respuestas]
+    assert sum(len(r.json()["pasados"]) for r in respuestas) == 1
+    assert [n["motivo"] for r in respuestas for n in r.json()["no_pasados"]] == ["ocupado"]
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.bookings where professional_id = $1 and status <> 'cancelled'",
+            negocio["pedro"],
+        )
+        == 1
+    )
+
+
+async def test_repetir_con_la_misma_clave_no_mueve_ni_avisa_dos_veces(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    turno = await _turno(db_superuser, negocio, INICIO)
+    app, calendario, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    cabeceras = {**_h(escenario, "owner"), "Idempotency-Key": str(uuid.uuid4())}
+    cuerpo = _pedido((turno, negocio["pedro"]))
+
+    primera = await http(app).post(_ruta(negocio["profesional"]), headers=cabeceras, json=cuerpo)
+    segunda = await http(app).post(_ruta(negocio["profesional"]), headers=cabeceras, json=cuerpo)
+
+    assert primera.status_code == segunda.status_code == 200, segunda.text
+    assert segunda.json() == primera.json() and len(primera.json()["pasados"]) == 1
+    assert len(calendario.llamadas) == 1
+    assert await _avisos(db_superuser, negocio) == 1
