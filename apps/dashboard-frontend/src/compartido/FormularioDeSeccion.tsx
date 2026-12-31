@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { pedirSalida } from "./salidas";
+import { useTituloAjustado } from "./ui/useTituloAjustado";
 
 interface Props {
   /** La sección a la que se vuelve. */
@@ -16,6 +17,7 @@ interface Props {
 export function FormularioDeSeccion({ seccion, titulo, alVolver, children }: Props) {
   const encabezado = useRef<HTMLHeadingElement>(null);
   useEffect(() => encabezado.current?.focus(), []);
+  useTituloAjustado(encabezado);
   return (
     <section className="ajustes">
       <button type="button" className="ui-enlace-suelto ajustes-volver lista-volver" aria-label={`Volver a ${seccion}`} onClick={() => pedirSalida(alVolver)}>

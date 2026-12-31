@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Turno } from "../../api/turnos";
 import { Boton } from "../../compartido/ui/Boton";
 import { Pastilla } from "../../compartido/ui/Pastilla";
 import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "../../compartido/ui/Talon";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import { AccionesTurno, type Accion } from "../../compartido/turnos/AccionesTurno";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, diaYHora, horaDe } from "../../compartido/turnos/fechas";
@@ -27,6 +28,8 @@ interface Props {
 export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas }: Props) {
   // Mientras no se elige qué nota queda, las acciones del turno no se ven (siguen montadas: no pierden lo suyo).
   const [notaEnChoque, setNotaEnChoque] = useState(false);
+  const nombre = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(nombre);
   const cambio = pideCambio(turno);
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
@@ -73,7 +76,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           {horaDe(turno.start_at)} a {horaDe(turno.end_at)} · con {turno.professional_name}
         </p>
       )}
-      <h2 className="turno-nombre">{nombreCompleto(turno)}</h2>
+      <h2 ref={nombre} className="turno-nombre">{nombreCompleto(turno)}</h2>
       <p className="turno-servicio voz">
         {cambio ? `${turno.service_name} con ${turno.professional_name}` : turno.service_name}
       </p>

@@ -299,7 +299,7 @@ describe("carga y errores de la pantalla", () => {
     await usuario.click(await screen.findByRole("button", { name: "Recordarles" }));
     vi.spyOn(window, "open").mockReturnValue(null);
     await usuario.click(await screen.findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     await usuario.click(screen.getByRole("button", { name: "Cerrar" }));
     expect(await screen.findByText(aviso)).toHaveAttribute("role", "alert");
     expect(screen.getByRole("button", { name: "Recordarles" }).matches(":disabled")).toBe(!sePuedeTocar);
@@ -345,7 +345,7 @@ describe("hoja de mensajes", () => {
     expect(ventana).not.toHaveBeenCalled();
   });
 
-  it("abrir WhatsApp manda el texto editado y no anota nada; 'No' deja todo como estaba", async () => {
+  it("abrir WhatsApp manda el texto editado y no anota nada; 'Todavía no' deja todo como estaba", async () => {
     const { usuario, ventana, cuantas, dialogo } = await hoja();
     const texto = await within(dialogo).findByRole("textbox");
     await usuario.clear(texto);
@@ -356,7 +356,7 @@ describe("hoja de mensajes", () => {
     expect(screen.getByRole("group", { name: "¿Lo enviaste?" })).toBeInTheDocument();
     expect(screen.getByText("¿Lo enviaste?")).toHaveFocus();
     expect(cuantas("POST /mensajes/envios")).toBe(0);
-    await usuario.click(screen.getByRole("button", { name: "No" }));
+    await usuario.click(screen.getByRole("button", { name: "Todavía no" }));
     expect(screen.queryByText("¿Lo enviaste?")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Abrir WhatsApp" })).toHaveFocus();
     expect(cuantas("POST /mensajes/envios")).toBe(0);
@@ -373,10 +373,10 @@ describe("hoja de mensajes", () => {
     const envio = retenida();
     const { usuario, cuantas, llamadas, dialogo } = await hoja({ "POST /mensajes/envios": envio.manejador });
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    const si = screen.getByRole("button", { name: "Sí" });
+    const si = screen.getByRole("button", { name: "Sí, lo envié" });
     await usuario.dblClick(si);
     expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
-    for (const nombre of ["No", "Abrir WhatsApp", "Cerrar", /Juana/, /Pedro/]) {
+    for (const nombre of ["Todavía no", "Cerrar", /Juana/, /Pedro/]) {
       const boton = within(dialogo).queryByRole("button", { name: nombre });
       if (boton) expect(boton).toBeDisabled();
     }
@@ -402,8 +402,8 @@ describe("hoja de mensajes", () => {
       "GET /hoy": enOrden({ cuerpo: resumen({ tareas: [confirmar(false)] }) }, { cuerpo: resumen({ tareas: [confirmar(true)] }) }),
     });
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
-    expect(await within(dialogo).findByText("Ya está todo enviado.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
+    expect(await within(dialogo).findByText("Listo, marcaste todos como enviados.")).toBeInTheDocument();
     await usuario.keyboard("{Escape}");
     expect(await screen.findByRole("button", { name: "Enviado" })).toBe(origen);
     expect(origen).toHaveFocus();
@@ -416,10 +416,10 @@ describe("hoja de mensajes", () => {
   ])("si al anotar %s no ofrece repetir: deja ver cómo quedó, y anotarlo después lleva la misma clave", async (_caso, falla) => {
     const { usuario, llamadas, dialogo, origen, cuantas } = await hoja({ "POST /mensajes/envios": enOrden(falla, ENVIADO) });
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
     expect(within(aviso).getAllByRole("button")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Sí" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sí, lo envié" })).toBeNull();
     expect(within(dialogo).getByRole("button", { name: /Juana/ })).not.toHaveTextContent("Enviado");
     await usuario.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -428,7 +428,7 @@ describe("hoja de mensajes", () => {
     await waitFor(() => expect(cuantas("GET /hoy")).toBeGreaterThan(1));
     await usuario.click(origen);
     await usuario.click(await screen.findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     await waitFor(() => expect(cuantas("POST /mensajes/envios")).toBe(2));
     const claves = llamadas.filter((l) => l.clave === "POST /mensajes/envios").map((l) => l.claveIdempotencia);
     expect(claves[0]).toBeTruthy();
@@ -438,7 +438,7 @@ describe("hoja de mensajes", () => {
   it("el error de una persona no aparece en otra", async () => {
     const { usuario, dialogo } = await hoja({ "POST /mensajes/envios": [rechazo(409, "ficha_anonimizada", "Esa ficha fue anonimizada.")] });
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     expect(await within(dialogo).findByRole("alert")).toHaveTextContent("Esa ficha fue anonimizada.");
     await usuario.click(within(dialogo).getByRole("button", { name: /Pedro/ }));
     expect(await within(dialogo).findByDisplayValue("Recordatorio de t-2.")).toBeInTheDocument();
@@ -507,7 +507,7 @@ describe("hoja de mensajes", () => {
     expect(within(dialogo).getByRole("button", { name: /Tomás/ })).toBeDisabled();
     expect(within(dialogo).getByRole("button", { name: /Nueva Inventada/ })).toBeEnabled();
     await usuario.click(within(dialogo).getByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     await within(dialogo).findByDisplayValue("Hola c-7.");
     expect(llamadas.find((l) => l.clave === "POST /mensajes/envios")!.cuerpo).toEqual({ tipo: "aviso_hueco", aviso_hueco_id: "aviso-c-1" });
     expect(cuantas("POST /mensajes/borradores/hueco")).toBe(1);
@@ -530,8 +530,8 @@ describe("hoja de mensajes", () => {
       "Escribirle",
     );
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(screen.getByRole("button", { name: "Sí" }));
-    await within(dialogo).findByText("Ya está todo enviado.");
+    await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
+    await within(dialogo).findByText("Listo, marcaste todos como enviados.");
     expect(llamadas.find((l) => l.clave === "POST /mensajes/borradores/recuperacion")!.cuerpo).toEqual({ end_customer_id: "c-9" });
     expect(llamadas.find((l) => l.clave === "POST /mensajes/envios")!.cuerpo).toEqual({ tipo: "recuperacion", end_customer_id: "c-9" });
   });
@@ -546,7 +546,7 @@ describe("hoja de mensajes", () => {
     for (const turno of ["t-1", "t-2"]) {
       await within(dialogo).findByDisplayValue(`Recordatorio de ${turno}.`);
       await usuario.click(within(dialogo).getByRole("button", { name: "Abrir WhatsApp" }));
-      await usuario.click(screen.getByRole("button", { name: "Sí" }));
+      await usuario.click(screen.getByRole("button", { name: "Sí, lo envié" }));
     }
     await waitFor(() => expect(cuantas("GET /hoy")).toBe(3));
     await vieja.soltar({ cuerpo: resumen({ tareas: [confirmar(true, false)] }) });

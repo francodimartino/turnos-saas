@@ -15,6 +15,7 @@ import { ErrorApi } from "../../api/cliente";
 import { isoALocal, localAIso } from "../formato";
 import { Boton } from "../ui/Boton";
 import { Campo } from "../ui/Campo";
+import { usePasoDeHoja } from "../ui/pasoDeHoja";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
 import { esIncierto, MENSAJE_HORARIO_PEDIDO_OCUPADO, textoError } from "./errores";
@@ -132,11 +133,22 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
   // Si el turno cambió por una recarga, se descarta el modo que quedó abierto.
   if (modo !== modoElegido) setModo(modo);
 
+  // Con una confirmación abierta, la hoja que la contiene se deja solo con su "Volver".
+  usePasoDeHoja(modo !== null && turno.status !== "cancelled" && turno.status !== "completed", () => {
+    setError(null);
+    setModo(null);
+  });
+
   // Al abrir o cerrar una confirmación los botones cambian: el foco pasa a lo nuevo para no perderse.
   useEffect(() => {
-    if (modoAnterior.current === modo) return;
+    const previo = modoAnterior.current;
+    if (previo === modo) return;
     modoAnterior.current = modo;
-    const destino = caja.current?.querySelector<HTMLElement>("[data-foco]") ?? caja.current?.querySelector<HTMLElement>("button");
+    // Al volver, el foco queda en el botón que había abierto la confirmación.
+    const destino =
+      caja.current?.querySelector<HTMLElement>("[data-foco]") ??
+      caja.current?.querySelector<HTMLElement>(`[data-abre="${previo}"]`) ??
+      caja.current?.querySelector<HTMLElement>("button");
     destino?.focus();
   }, [modo]);
 
@@ -216,7 +228,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
               {enCurso === "aprobar_cambio" ? "Confirmando…" : "Aprobar cambio"}
             </Boton>
           )}
-          <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar_cambio")}>
+          <Boton variante="contorno" disabled={trabajando} {...describe} data-abre="rechazar_cambio" onClick={() => elegir("rechazar_cambio")}>
             {enTalon || cambioVencido(turno, ahora) || pedidoSinLugar ? "Rechazar cambio" : "Rechazar"}
           </Boton>
         </>
@@ -233,7 +245,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
               {enCurso === "aprobar" ? "Confirmando…" : "Aprobar"}
             </Boton>
           )}
-          <Boton variante="contorno" disabled={trabajando} {...describe} onClick={() => elegir("rechazar")}>
+          <Boton variante="contorno" disabled={trabajando} {...describe} data-abre="rechazar" onClick={() => elegir("rechazar")}>
             Rechazar
           </Boton>
         </>
@@ -241,7 +253,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
       {modo === null && enTalon && turno.status === "confirmed" && (
         <>
           {empezo(turno, ahora) && (
-            <Boton variante={cambio ? "contorno" : "cliente"} disabled={trabajando} onClick={() => elegir("completar")}>
+            <Boton variante={cambio ? "contorno" : "cliente"} disabled={trabajando} data-abre="completar" onClick={() => elegir("completar")}>
               Marcar completado
             </Boton>
           )}
@@ -250,6 +262,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
             <Boton
               variante="contorno"
               disabled={trabajando}
+              data-abre="mover"
               onClick={() => {
                 setDia(diaDe(turno.start_at));
                 setHora(horaDe(turno.start_at));
@@ -259,7 +272,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
               Mover
             </Boton>
           )}
-          <Boton variante="enlace" disabled={trabajando} onClick={() => elegir("cancelar")}>
+          <Boton variante="enlace" disabled={trabajando} data-abre="cancelar" onClick={() => elegir("cancelar")}>
             Cancelar turno
           </Boton>
         </>

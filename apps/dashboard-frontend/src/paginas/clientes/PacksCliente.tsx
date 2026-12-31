@@ -106,7 +106,7 @@ function AsignarPack({ clienteId, nombre, servicios, alAsignar, alCerrar, alDuda
     <>
       <AvisoDeCambios hayCambios={hayCambios} />
       {duda.hoja}
-      <Hoja titulo="Asignar pack" textoCerrar="Volver" alCerrar={() => pedirSalida(alCerrar)} bloqueada={guardando}>
+      <Hoja titulo="Asignar pack" alCerrar={() => pedirSalida(alCerrar)} bloqueada={guardando}>
         <div className="clientes-en-hoja">
           <form ref={formulario} className="clientes-formulario" aria-label="Asignar pack" onSubmit={(e) => void enviar(e)} noValidate>
             <Campo etiqueta="Cliente">{(a) => <input {...a} value={nombre} readOnly />}</Campo>

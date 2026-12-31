@@ -135,6 +135,7 @@
   overflow-y: auto;
   align-content: start;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-e4);
   padding: 2rem 1.75rem;
   border-radius: var(--r-talon-detalle);
@@ -173,6 +174,8 @@
   --ancho-columna: 0px;
   display: grid;
   grid-template-columns: 2.5rem repeat(var(--columnas), minmax(var(--ancho-columna), 1fr));
+  /* Los nombres comparten una fila: si uno ocupa dos renglones, las pistas siguen alineadas con las horas. */
+  grid-template-rows: auto auto;
   column-gap: var(--e-columnas);
 }
 
@@ -182,9 +185,17 @@
   }
 }
 
+.grilla-columna {
+  display: grid;
+  grid-row: 1 / span 2;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+}
+
 .grilla-horas {
   position: relative;
-  margin-top: 2.5rem;
+  grid-column: 1;
+  grid-row: 2;
   color: var(--ui-tinta-2);
   font-size: 0.8125rem;
 }
@@ -195,13 +206,15 @@
 }
 
 .grilla-columna h2 {
-  height: 2.5rem;
+  min-width: 0;
+  min-height: 2.5rem;
+  box-sizing: border-box;
   margin: 0;
-  overflow: hidden;
+  padding: 0.25rem 0 0.75rem;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   font-size: 1.1875rem;
-  line-height: 2rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.5rem;
 }
 
 .grilla-pista {

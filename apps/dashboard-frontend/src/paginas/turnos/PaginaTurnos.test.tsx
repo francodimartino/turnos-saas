@@ -214,7 +214,19 @@ describe("agenda por día", () => {
     const hoja = await abrir(u, a, /Lucía P\./);
     await u.click(within(hoja).getByRole("button", { name: "Marcar completado" }));
     expect(within(hoja).getByText("¿Marcar como completado?")).toHaveFocus();
+    // Con la confirmación abierta la única salida es "Volver".
+    expect(within(hoja).queryByRole("button", { name: "Cerrar" })).toBeNull();
     await u.click(within(hoja).getByRole("button", { name: "Volver" }));
+    expect(within(hoja).getByRole("button", { name: "Marcar completado" })).toHaveFocus();
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+    // Escape y tocar afuera hacen lo mismo que "Volver": no cierran la hoja.
+    for (const salir of [() => u.keyboard("{Escape}"), () => u.click(hoja.parentElement!)]) {
+      await u.click(within(hoja).getByRole("button", { name: "Marcar completado" }));
+      await salir();
+      expect(screen.getByRole("dialog")).toBe(hoja);
+      expect(within(hoja).queryByText("¿Marcar como completado?")).toBeNull();
+      expect(within(hoja).getByRole("button", { name: "Marcar completado" })).toHaveFocus();
+    }
     expect(b.cuantas("POST /turnos/t-1/completar")).toBe(0);
     await u.click(within(hoja).getByRole("button", { name: "Marcar completado" }));
     await u.click(within(hoja).getByRole("button", { name: "Sí" }));
@@ -769,6 +781,66 @@ describe("pedidos que esperan el OK", () => {
   });
 });
 
+describe("salida de las confirmaciones dentro de una hoja", () => {
+  it.each(["Mover", "Cancelar turno"])("'%s' en el detalle: solo 'Volver', y al volver reaparece 'Cerrar'", async (accion) => {
+    backend({});
+    const { u, a } = await montar();
+    const hoja = await abrir(u, a, /Lucía P\./);
+    await u.click(within(hoja).getByRole("button", { name: accion }));
+    expect(within(hoja).queryByRole("button", { name: "Cerrar" })).toBeNull();
+    expect(within(hoja).getAllByRole("button", { name: "Volver" })).toHaveLength(1);
+    await u.keyboard("{Escape}");
+    expect(within(hoja).getByRole("button", { name: accion })).toHaveFocus();
+    await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("'Rechazar' en 'Esperan tu OK': sin 'Cerrar' hasta volver", async () => {
+    backend({ "GET /turnos": turnosDe({ agenda: [], pendientes: [PENDIENTE] }) });
+    const u = userEvent.setup();
+    montarConSesion(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const hoja = screen.getByRole("dialog");
+    await u.click(within(hoja).getByRole("button", { name: "Rechazar" }));
+    expect(within(hoja).queryByRole("button", { name: "Cerrar" })).toBeNull();
+    await u.keyboard("{Tab}");
+    expect(hoja).toContainElement(document.activeElement as HTMLElement);
+    await u.click(within(hoja).getByRole("button", { name: "Volver" }));
+    expect(within(hoja).getByRole("button", { name: "Rechazar" })).toHaveFocus();
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+  });
+});
+
+describe("'Esperan tu OK' con un pedido en curso", () => {
+  it.each(["aprobar", "rechazar"])("al %s no se cierra con 'Cerrar', Escape ni el velo, y al terminar sí", async (ruta) => {
+    let soltar: (r: RespuestaFalsa) => void = () => undefined;
+    const retenida = new Promise<RespuestaFalsa>((resolver) => (soltar = resolver));
+    backend({ "GET /turnos": turnosDe({ agenda: [], pendientes: [PENDIENTE] }), [`POST /turnos/t-2/${ruta}`]: () => retenida });
+    const u = userEvent.setup();
+    montarConSesion(<PaginaTurnos />);
+    await u.click(await screen.findByRole("button", { name: "Revisar" }));
+    const hoja = await screen.findByRole("dialog", { name: "Esperan tu OK" });
+    if (ruta === "aprobar") {
+      await u.click(await within(hoja).findByRole("button", { name: "Aprobar" }));
+    } else {
+      await u.click(await within(hoja).findByRole("button", { name: "Rechazar" }));
+      await u.click(within(hoja).getByRole("button", { name: "Sí, rechazar" }));
+    }
+
+    const cerrar = within(hoja).queryByRole("button", { name: "Cerrar" });
+    // Con la confirmación de rechazo abierta no hay "Cerrar": la salida es "Volver", también deshabilitado.
+    expect(cerrar ?? within(hoja).getByRole("button", { name: "Volver" })).toBeDisabled();
+    await u.keyboard("{Escape}");
+    fireEvent.mouseDown(hoja.parentElement!);
+    expect(screen.getByRole("dialog", { name: "Esperan tu OK" })).toBeInTheDocument();
+
+    soltar({ cuerpo: { ...PENDIENTE, status: ruta === "aprobar" ? "confirmed" : "cancelled" } });
+    await waitFor(() => expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeEnabled());
+    await u.click(within(hoja).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("alta de turnos", () => {
   it("la Agenda no tiene la lista de packs ni el formulario para asignarlos", async () => {
     conAncho(1366);
@@ -826,6 +898,28 @@ describe("alta de turnos", () => {
     await u.click(within(f).getByRole("button", { name: "Crear turno" }));
     expect(await within(f).findByText(/Ese horario está ocupado/)).toBeInTheDocument();
     expect(within(f).getByLabelText("Día y hora (Buenos Aires)")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("guardando: la hoja no se cierra, el doble click crea un turno y el foco no se va al body", async () => {
+    let soltar: (r: RespuestaFalsa) => void = () => undefined;
+    const retenida = new Promise<RespuestaFalsa>((ok) => (soltar = ok));
+    const b = backend({ "POST /turnos": () => retenida });
+    const { u, f } = await abrirAlta();
+    await u.selectOptions(within(f).getByLabelText("Cliente"), "c-1");
+    await u.selectOptions(within(f).getByLabelText("Servicio"), "s-1");
+    await u.selectOptions(within(f).getByLabelText("Profesional"), "p-1");
+    fireEvent.change(within(f).getByLabelText("Día y hora (Buenos Aires)"), { target: { value: "2026-10-08T10:00" } });
+    await u.dblClick(within(f).getByRole("button", { name: "Crear turno" }));
+    const hoja = screen.getByRole("dialog", { name: "Nuevo turno" });
+    await u.keyboard("{Escape}");
+    await u.click(hoja.parentElement!);
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeDisabled();
+    expect(screen.getByRole("dialog", { name: "Nuevo turno" })).toBe(hoja);
+    expect(document.body).not.toHaveFocus();
+    expect(b.cuantas("POST /turnos")).toBe(1);
+    soltar({ status: 201, cuerpo: { ...CONFIRMADO, calendario: { estado: "creado" } } });
+    expect(await screen.findByText("Turno creado.")).toBeInTheDocument();
+    expect(within(hoja).getByRole("button", { name: "Cerrar" })).toBeEnabled();
   });
 
   async function completarAlta(respuesta: () => RespuestaFalsa | Promise<RespuestaFalsa>) {
