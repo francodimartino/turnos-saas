@@ -15,3 +15,6 @@ export function normalizarEmail(valor: string): string | null {
 export function soloDigitosDelCodigo(valor: string): string {
   return valor.replace(/\D/g, "").slice(0, 6);
 }
+
+/** El campo donde se escribe el código que llega por email. */
+export const ID_CAMPO_CODIGO = "reserva-codigo";

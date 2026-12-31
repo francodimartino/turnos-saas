@@ -393,3 +393,64 @@ async def test_un_borrador_espera_a_la_anonimizacion_en_curso_y_no_entrega_el_te
     assert esperando
     assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "ficha_anonimizada")
     assert TELEFONO not in r.text
+
+
+async def _otra_persona_en_espera(db, negocio):
+    ficha = uuid.uuid4()
+    await db.execute(
+        "insert into public.end_customers (id, tenant_id, name, phone) values ($1, $2, 'Persona Dos', $3)",
+        ficha,
+        negocio["tenant"],
+        "+5491155500199",
+    )
+    await db.execute(
+        "insert into public.lista_espera (id, end_customer_id, service_id, dia, franja) "
+        "values ($1, $2, $3, $4, 'manana')",
+        uuid.uuid4(),
+        ficha,
+        negocio["servicio"],
+        negocio["dia"],
+    )
+
+
+async def test_un_hueco_que_no_entra_en_el_cupo_no_emite_enlaces_ni_lo_consume(
+    app,
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,  # noqa: F811
+):
+    await _otra_persona_en_espera(db_superuser, negocio)
+    app.state.tope_mensajes = mensajes.TopeMensajes(borradores=1)
+
+    r = await _post(app, escenario, "/mensajes/borradores/hueco", _hueco(negocio))
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (429, "demasiados_mensajes"), r.text
+    assert await _contar(db_superuser, "avisos_hueco", negocio["tenant"]) == 0
+    # El cupo sigue entero: si el pedido rechazado lo hubiera gastado, este también sería 429.
+    cuerpo = {"end_customer_id": str(negocio["ficha"])}
+    otro = await _post(app, escenario, "/mensajes/borradores/recuperacion", cuerpo)
+    assert otro.status_code == 200, otro.text
+
+
+async def test_dos_huecos_simultaneos_no_se_reparten_el_cupo(
+    conectar_como,
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,  # noqa: F811
+):
+    await _otra_persona_en_espera(db_superuser, negocio)
+    pool = _PoolDeVarias([await conectar_como("dashboard_service"), await conectar_como("dashboard_service")])
+    app, _, _ = app_con_pool(pool)
+
+    for ronda in range(5):
+        # Alcanza para un hueco de dos personas y sobra uno: entra uno entero y el otro no toma nada.
+        app.state.tope_mensajes = mensajes.TopeMensajes(borradores=3)
+        respuestas = await asyncio.gather(
+            *(_post(app, escenario, "/mensajes/borradores/hueco", _hueco(negocio)) for _ in range(2))
+        )
+
+        assert sorted(r.status_code for r in respuestas) == [200, 429], (ronda, [r.text for r in respuestas])
+        assert await _contar(db_superuser, "avisos_hueco", negocio["tenant"]) == 2 * (ronda + 1)
+        cuerpo = {"end_customer_id": str(negocio["ficha"])}
+        sobrante = await _post(app, escenario, "/mensajes/borradores/recuperacion", cuerpo)
+        assert sobrante.status_code == 200, (ronda, sobrante.text)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { CampoEmail, ID_CAMPO_EMAIL } from "./CampoEmail";
 import { normalizarEmail } from "./codigo";
 import { PasoCodigo } from "./PasoCodigo";
@@ -11,8 +11,12 @@ interface Props {
   introduccion: string;
   /** Aviso de por qué hay que ingresar (por ejemplo, que la sesión venció). */
   aviso: string | null;
-  /** El código se canjeó bien. */
-  onSesion: () => void;
+  /** El código se canjeó bien; recibe el email con el que se entró (normalizado). */
+  onSesion: (email: string) => void | Promise<void>;
+  /** Clase del botón que pide el código. */
+  claseBoton?: string;
+  /** Cómo se dibuja el paso del código, si la pantalla tiene el suyo. */
+  pasoDeCodigo?: (acceso: ReturnType<typeof useAccesoPorCodigo>, email: string, vigenciaMin: number) => ReactNode;
   /** Avisa si hay un pedido en vuelo (para quien no puede cerrarse mientras tanto). Debe ser estable entre renders. */
   onEnviando?: (enviando: boolean) => void;
   /** Cómo se canjea el código; por defecto abre la sesión (ver `useAccesoPorCodigo`). */
@@ -20,14 +24,15 @@ interface Props {
 }
 
 /** Ingreso por código de las pantallas con sesión (mis turnos, mis datos): email, verificación anti-bots y código, los mismos pasos que al reservar. */
-export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, onEnviando, canjear }: Props) {
+export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, onEnviando, canjear, claseBoton, pasoDeCodigo }: Props) {
   const [email, setEmail] = useState("");
   const [errorEmail, setErrorEmail] = useState<string | undefined>(undefined);
   const [mensaje, setMensaje] = useState<string | null>(null);
-  const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(), canjear });
+  const acceso = useAccesoPorCodigo({ slug, onSesion: async () => onSesion(normalizarEmail(email) ?? ""), canjear });
   useEffect(() => onEnviando?.(acceso.enviando), [acceso.enviando, onEnviando]);
 
   if (acceso.fase.tipo === "codigo") {
+    if (pasoDeCodigo !== undefined) return pasoDeCodigo(acceso, acceso.fase.email, acceso.fase.vigenciaMin);
     return (
       <PasoCodigo
         email={acceso.fase.email}
@@ -42,6 +47,7 @@ export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, onEnviand
   return (
     <FormularioDeIngreso
       introduccion={introduccion}
+      claseBoton={claseBoton}
       email={email}
       onEmail={setEmail}
       error={errorEmail}
@@ -70,6 +76,7 @@ export function AccesoConCodigo({ slug, introduccion, aviso, onSesion, onEnviand
 /** El widget vive solo mientras este paso está en pantalla (el token es de un solo uso). */
 function FormularioDeIngreso({
   introduccion,
+  claseBoton = "ui-boton ui-boton-primario",
   email,
   onEmail,
   error,
@@ -78,6 +85,7 @@ function FormularioDeIngreso({
   onEnviar,
 }: {
   introduccion: string;
+  claseBoton: string | undefined;
   email: string;
   onEmail: (v: string) => void;
   error: string | undefined;
@@ -91,20 +99,23 @@ function FormularioDeIngreso({
     if (enviando) return;
     if (turnstile.activo && turnstile.token === null) return;
     // El token se gasta al llegar al servidor: una validación local fallida lo conserva, y solo un intento rechazado pide uno nuevo.
+    const formulario = e.currentTarget as HTMLFormElement;
+    // El botón queda deshabilitado mientras se espera: el foco no se cae a la página.
+    formulario.focus();
     turnstile.tras(await onEnviar(turnstile.token));
   };
   return (
-    <form className="formulario" noValidate onSubmit={(e) => void alEnviar(e)}>
+    <form className="formulario" tabIndex={-1} noValidate onSubmit={(e) => void alEnviar(e)}>
       <p>{introduccion}</p>
       {mensaje !== null && (
         <p role="alert" className="mensaje-error">
           {mensaje}
         </p>
       )}
-      <CampoEmail valor={email} onCambio={onEmail} error={error} />
+      <CampoEmail valor={email} onCambio={onEmail} error={error} ayuda="" />
       {turnstile.widget}
-      <button type="submit" className="boton" disabled={enviando || (turnstile.activo && turnstile.token === null)}>
-        {enviando ? "Enviando el código…" : "Enviarme el código"}
+      <button type="submit" className={claseBoton} disabled={enviando || (turnstile.activo && turnstile.token === null)}>
+        {enviando ? "Mandando…" : "Mandame el código"}
       </button>
     </form>
   );

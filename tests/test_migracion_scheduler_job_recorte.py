@@ -35,6 +35,7 @@ CONSERVADAS = {
     "podar_lista_espera_vencida",
     "podar_enlaces_turno_vencidos",
     "podar_envios_manuales_vencidos",
+    "podar_pedidos_codigo_web_global",
 }
 
 

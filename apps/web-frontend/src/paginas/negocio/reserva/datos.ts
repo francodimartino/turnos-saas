@@ -1,5 +1,5 @@
 import { normalizarEmail } from "../../../compartido/acceso/codigo";
-import { normalizarTelefono } from "./telefono";
+import { normalizarTelefono } from "../../../compartido/telefono";
 
 /** Lo que la persona escribe en el formulario; nunca se guarda fuera de la memoria de la pantalla. */
 export interface DatosDelFormulario {

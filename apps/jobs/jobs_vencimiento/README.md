@@ -17,7 +17,8 @@ que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
      (`podar_lista_espera_vencida`);
    - los enlaces de turno y las confirmaciones de asistencia, 30 días después de la fecha del turno
      (`podar_enlaces_turno_vencidos`);
-   - el registro de envíos manuales, 12 meses después de confirmado el envío (`podar_envios_manuales_vencidos`).
+   - el registro de envíos manuales, 12 meses después de confirmado el envío (`podar_envios_manuales_vencidos`);
+   - las filas del tope general de pedidos de código, una hora después (`podar_pedidos_codigo_web_global`).
 
 ## Retención de los datos efímeros de la web
 
@@ -26,6 +27,7 @@ que no tiene grants sobre tablas: solo ejecuta funciones `SECURITY DEFINER`.
 | `codigos_web` | 1 hora desde su creación |
 | `reservas_web_ip` | 1 hora desde su creación |
 | `fallos_codigo_web` | 1 hora desde su creación |
+| `pedidos_codigo_web_global` (`web_pedidos_globales_borrados`) | 1 hora desde su creación; con el job cada 15 minutos, hasta 75 |
 | `claves_reserva_web` y `claves_idempotencia_panel` (se cuentan juntas en `claves`) | 24 horas desde su creación |
 | `sesiones_web` (no se informan en el resultado) | 24 horas desde que la sesión deja de valer: cerrada, vencida, 14 días sin uso o 30 desde su creación |
 

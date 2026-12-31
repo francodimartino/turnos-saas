@@ -2,17 +2,6 @@ import type { MisDatos } from "../../api/datos";
 import { describirInstante, instanteDe } from "../../compartido/horarios/fechas";
 import { nombreDeCanal } from "./mensajes";
 
-const NO_CARGADO = "No cargado";
-
-function Dato({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
-  return (
-    <li>
-      <strong>{etiqueta}</strong>
-      <span>{valor === null || valor === "" ? NO_CARGADO : valor}</span>
-    </li>
-  );
-}
-
 function textoDeLaPolitica(politica: MisDatos["politica"], zona: string): string {
   if (politica === null) return "No hay una política aceptada";
   const instante = instanteDe(politica.aceptada_at);
@@ -20,14 +9,14 @@ function textoDeLaPolitica(politica: MisDatos["politica"], zona: string): string
   return `versión ${politica.version}${cuando}`;
 }
 
-/** Lo que el negocio guarda de la persona. Solo se dibuja: nada de esto se guarda en el navegador. */
+/**
+ * Lo demás que el negocio guarda de la persona (lo editable está en el formulario). Solo se dibuja: nada de esto se
+ * guarda en el navegador.
+ */
 export function DatosPropios({ datos, zona }: { datos: MisDatos; zona: string }) {
   return (
     <>
       <ul className="datos-propios" aria-label="Tus datos">
-        <Dato etiqueta="Nombre" valor={datos.nombre} />
-        <Dato etiqueta="Teléfono" valor={datos.telefono} />
-        <Dato etiqueta="Email" valor={datos.email} />
         <li>
           <strong>Política de privacidad aceptada</strong>
           <span>{textoDeLaPolitica(datos.politica, zona)}</span>
