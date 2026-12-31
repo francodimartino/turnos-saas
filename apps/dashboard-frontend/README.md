@@ -263,7 +263,8 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   al que se pide al aceptar una invitación) y, mientras duran, ningún 401 lanza otro.
 - Las cookies son del navegador: tras renovar, y antes de reenviar, se pregunta a `GET /auth/sesion` de quién es la
   sesión. Si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva sin nada de
-  la anterior.
+  la anterior. Si no se puede averiguar (429, error del servidor, sin conexión o respuesta ilegible), la comprobación queda pendiente:
+  no sale ningún pedido de la sesión hasta confirmarlo, y no se da la sesión por perdida.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.
