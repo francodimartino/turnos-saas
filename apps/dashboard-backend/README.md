@@ -282,11 +282,16 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 |---|---|---|
 | `GET /clientes?busqueda=&limite=&offset=` | `view_bookings` | Lista del tenant; `busqueda` filtra por nombre o teléfono. Cada ficha entregada en la página cuenta para la alerta de lectura masiva (§6.3 de `ARCHITECTURE.md`), igual que abrir el detalle: paginar no esquiva el conteo; una página vacía no suma y una ficha repetida en la misma página cuenta una vez. |
 | `GET /clientes/{id}` | `view_bookings` | Detalle con `extra_data` y las `notas` internas. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva. |
-| `POST /clientes` | `manage_customers` | Alta manual: `phone` (obligatorio; se guarda en E.164), `name`, `extra_data`. 409 `cliente_duplicado` (con el `cliente_id` existente) si el teléfono ya está cargado en el tenant (§2.8). |
-| `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`email`/`extra_data`/`notas` (hasta 1000 caracteres; null o vacío las borra; 422 `notas_invalidas` si llevan un NUL). La auditoría nombra los campos, nunca sus valores. 409 `cliente_anonimizado` si ya fue anonimizado. |
+| `POST /clientes` | `manage_customers` | Alta manual: `phone` (obligatorio; se guarda en E.164), `name`, `extra_data`. 409 `cliente_duplicado` (con el `cliente_id` existente) si el teléfono ya está cargado en el tenant (§2.8). Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
+| `PATCH /clientes/{id}` | `manage_customers` | Corrige `phone`/`name`/`email`/`extra_data`/`notas` (hasta 1000 caracteres; null o vacío las borra; 422 `notas_invalidas` si llevan un NUL). La auditoría nombra los campos, nunca sus valores. 409 `cliente_anonimizado` si ya fue anonimizado. 422 `sin_cambios` si no manda ningún dato. Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
+| `POST /clientes/{id}/unir` | `manage_customers` | Une dos fichas de la misma persona: queda la de la ruta y la de `absorber_id` se anonimiza (§2.3 de `ARCHITECTURE.md`). Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
 | `POST /clientes/{id}/anonimizar` | `delete_customers` | Llama a `anonymize_end_customer`, hace COMMIT y recién entonces limpia Google Calendar. |
 
 No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
+
+Escribir una ficha no la entrega a quien no puede verla: alta (también la repetida con su `Idempotency-Key`), edición y
+unión se hacen igual sin `view_bookings`, con esos datos en null. Con `view_bookings`, cada ficha entregada cuenta para
+la alerta de lectura masiva.
 
 - **Teléfono:** `apps/shared/turnos_telefonos.normalizar_e164`, la misma función que usa el bot (§2.8), para que el alta
   manual y el alta por bot deduplicen. Acepta números sin `+`: sin `+` ni `00` se asume Argentina y todo número

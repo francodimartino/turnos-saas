@@ -18,7 +18,8 @@ si es simultáneo, es un 401, porque la sesión desapareció con la ficha. Si la
 pseudonimizar el canal de chat de la ficha, 503 `borrado_no_disponible` y no se toca nada.
 `DELETE` exige `Origin` propio como cualquier método que escribe (`MiddlewareOrigen`).
 
-`PATCH` admite `datos_propios.MAX_CAMBIOS_DE_DATOS_HORA` cambios por ficha y por hora (429 `demasiados_intentos`).
+`PATCH` admite `datos_propios.MAX_CAMBIOS_DE_DATOS_HORA` pedidos de cambio por ficha y por hora, cambien algo o no
+(429 `demasiados_intentos`).
 """
 
 import logging

@@ -21,8 +21,9 @@ excepción es el `login_fallido` por credenciales incorrectas, que todavía no t
                              sesiones que no se pudieron cerrar); el motivo dice cuál, nunca la contraseña ni el email
   borrado_datos              la anonimización de un cliente
   lectura_cliente            quien abre la ficha de un cliente o el detalle de uno de sus turnos, y cada ficha que
-                             entrega una página del listado de clientes, la lista de espera o un borrador de mensaje
-                             (alimenta la alerta de lectura masiva)
+                             entrega una página del listado de clientes, la lista de espera, un borrador de mensaje o,
+                             a quien puede ver turnos, un alta, una edición o una unión (alimenta la alerta de lectura
+                             masiva)
   fallo_integracion          Supabase Auth, la Auth Admin API, Google Calendar, el almacenamiento del logo, el email
                              (invitaciones, cambio de email y confirmaciones), Turnstile y la base: lo que no respondió
 

@@ -8,9 +8,9 @@
 
 Todas son `POST`, también las que solo leen, para que el token viaje en el cuerpo y no quede en ningún log, y exigen el
 `Origin` propio (`MiddlewareOrigen`). Un enlace que no sirve es siempre el mismo 404 `enlace_no_disponible`, con tope
-por IP sobre esos intentos (429 `demasiados_intentos`). Además hay un máximo de pedidos en curso por IP, antes de tomar
-una conexión, con el mismo 429 (`dependencias.lugar_por_ip`). Pasado el plazo del negocio es 409 `fuera_de_plazo` con
-`horas_plazo` y `contacto`.
+por IP sobre esos intentos (429 `demasiados_intentos`). Vale además el máximo por IP de toda la web, que se aplica al
+tomar cada conexión (`dependencias.abrir_negocio` y `abrir_sin_contexto`), con el mismo código. Pasado el plazo del
+negocio es 409 `fuera_de_plazo` con `horas_plazo` y `contacto`.
 
 Este módulo solo traduce HTTP: las reglas están en `enlace_turno`.
 """
