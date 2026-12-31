@@ -87,21 +87,22 @@ def _cuerpo_alta(**cambios):
 # --- permisos por endpoint ----------------------------------------------------------------------------------
 
 _ID = uuid.uuid4()
+GESTION = ("view_bookings", "approve_bookings")
 ENDPOINTS = [
-    ("get", "/turnos?desde=2030-03-01T00:00:00Z&hasta=2030-03-31T00:00:00Z", None, "view_bookings"),
-    ("get", f"/turnos/{_ID}", None, "view_bookings"),
-    ("get", "/packs", None, "view_bookings"),
-    ("post", "/turnos", _cuerpo_alta(), "approve_bookings"),
-    ("post", f"/turnos/{_ID}/aprobar", None, "approve_bookings"),
-    ("post", f"/turnos/{_ID}/rechazar", None, "approve_bookings"),
-    ("post", f"/turnos/{_ID}/cancelar", None, "approve_bookings"),
-    ("post", f"/turnos/{_ID}/mover", {"start_at": NUEVO_INICIO.isoformat()}, "approve_bookings"),
-    ("post", f"/turnos/{_ID}/completar", None, "approve_bookings"),
+    ("get", "/turnos?desde=2030-03-01T00:00:00Z&hasta=2030-03-31T00:00:00Z", None, ("view_bookings",)),
+    ("get", f"/turnos/{_ID}", None, ("view_bookings",)),
+    ("get", "/packs", None, ("view_bookings",)),
+    ("post", "/turnos", _cuerpo_alta(), GESTION),
+    ("post", f"/turnos/{_ID}/aprobar", None, GESTION),
+    ("post", f"/turnos/{_ID}/rechazar", None, GESTION),
+    ("post", f"/turnos/{_ID}/cancelar", None, GESTION),
+    ("post", f"/turnos/{_ID}/mover", {"start_at": NUEVO_INICIO.isoformat()}, GESTION),
+    ("post", f"/turnos/{_ID}/completar", None, GESTION),
     (
         "post",
         "/packs",
         {"end_customer_id": str(uuid.uuid4()), "service_id": str(uuid.uuid4()), "total_sessions": 5},
-        "approve_bookings",
+        ("approve_bookings",),
     ),
 ]
 
@@ -128,7 +129,7 @@ async def test_sin_el_permiso_el_endpoint_responde_403_y_no_toca_turnos(metodo, 
 async def test_el_permiso_que_se_consulta_es_el_documentado(metodo, ruta, cuerpo, permiso):
     app, conn, _, _ = app_turnos()
     await _llamar(app, metodo, ruta, cuerpo, _h(escribe=metodo != "get"))
-    assert _permisos_consultados(conn)[0] == permiso
+    assert tuple(_permisos_consultados(conn)[: len(permiso)]) == permiso
 
 
 @pytest.mark.parametrize(("metodo", "ruta", "cuerpo", "permiso"), ENDPOINTS)
@@ -146,9 +147,56 @@ async def test_no_existe_ninguna_ruta_delete(ruta):
     assert not conn.sentencias_que_contienen("delete")
 
 
+def _con_permisos(conn, *permisos):
+    """El staff de la conexión falsa tiene exactamente `permisos`."""
+    original = conn.fetchrow
+
+    async def fetchrow(sql, *args):
+        fila = await original(sql, *args)
+        if "tenant_user_permissions" in sql and "from public.tenants t" not in sql:
+            return {**fila, "tiene": args[2] in permisos}
+        return fila
+
+    conn.fetchrow = fetchrow
+
+
+CAMBIOS_DE_UN_TURNO = [
+    ("/turnos", _cuerpo_alta()),
+    (f"/turnos/{_ID}/aprobar", None),
+    (f"/turnos/{_ID}/rechazar", None),
+    (f"/turnos/{_ID}/cambio/aprobar", None),
+    (f"/turnos/{_ID}/cambio/rechazar", None),
+    (f"/turnos/{_ID}/cancelar", None),
+    (f"/turnos/{_ID}/mover", {"start_at": NUEVO_INICIO.isoformat()}),
+    (f"/turnos/{_ID}/completar", None),
+    ("/turnos/cancelar-por-email", {"email": "ana@ejemplo.test"}),
+]
+
+
+@pytest.mark.parametrize(("ruta", "cuerpo"), CAMBIOS_DE_UN_TURNO)
+async def test_gestionar_sin_ver_turnos_es_403_sin_datos_ni_cambios(ruta, cuerpo):
+    app, conn, _, _ = app_turnos()
+    _con_permisos(conn, "approve_bookings")
+    r = await _llamar(app, "post", ruta, cuerpo, _h())
+    assert r.status_code == 403
+    assert r.json()["detail"]["codigo"] == "permiso_denegado"
+    assert not conn.sentencias_que_contienen("public.booking")
+    assert not conn.auditoria
+
+
+@pytest.mark.parametrize("accion", ["aprobar", "rechazar"])
+async def test_el_profesional_vinculado_sin_ver_turnos_no_recibe_los_datos(accion):
+    app, conn, _, _ = app_turnos()
+    _con_permisos(conn)
+    fila = _turno(conn, professional_auth_user_id=STAFF)
+    r = await http(app).post(f"/turnos/{fila['id']}/{accion}", headers=_h())
+    assert r.status_code == 403
+    assert conn.turnos[fila["id"]]["status"] == "pending"
+
+
 async def test_el_profesional_vinculado_aprueba_sin_permiso_de_aprobar():
     app, conn, _, _ = app_turnos()
-    conn.estado_staff["tiene"] = False
+    _con_permisos(conn, "view_bookings")
     fila = _turno(conn, professional_auth_user_id=STAFF)
     r = await http(app).post(f"/turnos/{fila['id']}/aprobar", headers=_h())
     assert r.status_code == 200, r.text
@@ -157,7 +205,7 @@ async def test_el_profesional_vinculado_aprueba_sin_permiso_de_aprobar():
 
 async def test_el_profesional_vinculado_tambien_puede_rechazar():
     app, conn, _, _ = app_turnos()
-    conn.estado_staff["tiene"] = False
+    _con_permisos(conn, "view_bookings")
     fila = _turno(conn, professional_auth_user_id=STAFF)
     r = await http(app).post(f"/turnos/{fila['id']}/rechazar", headers=_h())
     assert r.status_code == 200

@@ -11,7 +11,7 @@ select plan(14);
 -- Registro de funciones SECURITY DEFINER esperadas (una entrada por nombre).
 create temp table definer_esperadas (fn text primary key);
 insert into definer_esperadas values
-  ('custom_access_token_hook'), ('write_audit_log'), ('audit_log_append'),
+  ('custom_access_token_hook'), ('write_audit_log'), ('audit_log_append'), ('tenant_users_conocer_identidad'),
   ('resolve_inbound_tenant'), ('find_integration'), ('get_integration_secret'), ('get_integration_webhook_secret'),
   ('store_tenant_integration'), ('store_professional_integration'), ('delete_professional_integration'),
   ('pseudonymize_channel_user'), ('find_dormant_end_customer'), ('anonymize_end_customer'),
@@ -60,7 +60,7 @@ insert into definer_esperadas values
 -- borrar_envios_de_ficha_anonimizada,
 -- podar_codigos_web_del_tenant, avisos_negocio_destinatarios_email, avisos_negocio_verificar_tenant,
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
--- aceptar_pertenencias_al_confirmar_email (disparador sobre auth.users),
+-- aceptar_pertenencias_al_confirmar_email (disparador sobre auth.users), tenant_users_conocer_identidad (disparador),
 -- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
 -- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar).
 create temp table esperado (fn text, rol text);
