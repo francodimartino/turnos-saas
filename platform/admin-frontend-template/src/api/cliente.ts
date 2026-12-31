@@ -249,7 +249,11 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<
   let respuesta = await enviar(ruta, metodo, cuerpo);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida && sesion === sesiones && cambiosEnCurso === 0) {
-    if ((await renovarSesion()) && sesion === sesiones) respuesta = await enviar(ruta, metodo, cuerpo);
+    if ((await renovarSesion()) && sesion === sesiones) {
+      // Sin saber de quién es la pestaña no se puede asegurar que las cookies sigan siendo suyas: lo que escribe no sale.
+      if (persona === null && metodo !== "GET") throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
+      respuesta = await enviar(ruta, metodo, cuerpo);
+    }
   }
   if (sesion !== sesiones && dispararRefresh(ruta)) {
     // Salió con una sesión que ya no está: no avisa nada a la app y su respuesta no llega a quien la pidió. El 401

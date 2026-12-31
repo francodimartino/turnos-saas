@@ -99,7 +99,7 @@ from dashboard_backend.negocios_cuenta import (
     aceptar_invitacion as aceptar_pertenencia_propia,
 )
 from dashboard_backend.negocios_cuenta import contexto_del_negocio, pedir_negocio, registrar_entrada
-from dashboard_backend.respuestas_negocios import ContextoNegocioOut, InvitacionAceptadaOut, NegociosOut
+from dashboard_backend.respuestas_negocios import ContextoNegocioOut, CuentaOut, InvitacionAceptadaOut, NegociosOut
 from dashboard_backend.sesion_cuenta import cuenta_con_negocio_declarado
 
 _log = logging.getLogger("dashboard_backend.auth")
@@ -202,6 +202,12 @@ async def _cuerpo_sesion(request: Request) -> dict[str, Any]:
     cuerpo = {"user_id": str(identidad.user_id), "aal": identidad.aal, **contexto}
     # Fuera de la transacción: no se retiene una conexión de la base mientras contesta Supabase.
     return {**cuerpo, "factor_mfa_id": await _factor_mfa(request)}
+
+
+@router.get("/cuenta", response_model=CuentaOut, dependencies=[Depends(_contar_pedido_de_cuenta)])
+async def cuenta(identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)]) -> Any:
+    """De quién es la sesión, tenga o no un negocio: el panel no repite un pedido sin saberlo."""
+    return {"user_id": str(identidad.user_id)}
 
 
 @router.get("/negocios", response_model=NegociosOut)

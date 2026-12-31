@@ -51,6 +51,12 @@ export function login(
   });
 }
 
+/** De quién es la sesión cuando `/auth/sesion` la rechaza, como a una cuenta invitada que todavía no tiene negocio. */
+export async function identificarCuenta(): Promise<void> {
+  const cuenta = await solicitar<Esquemas["CuentaOut"]>("/auth/cuenta");
+  recordarPersona(cuenta.user_id, "/auth/cuenta");
+}
+
 /** Los negocios de la cuenta; no hace falta haber elegido ninguno. */
 export async function listarNegocios(): Promise<Negocio[]> {
   return (await solicitar<Esquemas["NegociosOut"]>("/auth/negocios")).negocios;

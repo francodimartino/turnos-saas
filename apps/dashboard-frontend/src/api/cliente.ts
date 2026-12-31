@@ -71,7 +71,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */
-const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/negocios"]);
+const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/cuenta", "/auth/negocios"]);
 const PREFIJOS_AUTH_CON_REFRESH = ["/auth/negocios/", "/auth/invitaciones/"];
 
 function dispararRefresh(ruta: string): boolean {
@@ -128,12 +128,15 @@ export function contarReemplazos(): number {
 let cambiosEnCurso = 0;
 /** La persona de la sesión de esta pestaña, según la última vez que se le preguntó al servidor. */
 let persona: string | null = null;
+/** Dónde preguntar de quién son las cookies: una cuenta sin negocio no puede leer `/auth/sesion`. */
+let rutaDeIdentidad = "/auth/sesion";
 let alCambiarDePersona: (() => void) | null = null;
 /** Las cookies se renovaron y todavía no se confirmó de quién son: hasta confirmarlo no sale ningún pedido. */
 let sinComprobar = false;
 
-export function recordarPersona(userId: string): void {
+export function recordarPersona(userId: string, ruta = "/auth/sesion"): void {
   persona = userId;
+  rutaDeIdentidad = ruta;
 }
 
 /** La app registra acá qué hacer cuando la sesión renovada es de otra persona (ingresó en otra pestaña). */
@@ -189,7 +192,7 @@ function darPorPerdida(): void {
  */
 async function comprobarPersona(sesion: number, puedeRenovar = true): Promise<boolean> {
   if (!sinComprobar) return true;
-  const r = await enviar("/auth/sesion", "GET", undefined, null);
+  const r = await enviar(rutaDeIdentidad, "GET", undefined, null);
   if (sesion !== sesiones) return false;
   if (r.ok) {
     const actual: unknown = await r.json().catch(() => null);
@@ -369,8 +372,11 @@ async function ejecutar(
   let respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
   if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida && sesion === sesiones && cambiosEnCurso === 0) {
-    if ((await renovarSesion()) && sesion === sesiones)
+    if ((await renovarSesion()) && sesion === sesiones) {
+      // Sin saber de quién es la pestaña no se puede asegurar que las cookies sigan siendo suyas: lo que escribe no sale.
+      if (persona === null && metodo !== "GET") throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
       respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
+    }
   }
   if (sesion !== sesiones && dispararRefresh(ruta)) {
     // Salió con una sesión que ya no está: no avisa nada a la app y su respuesta no llega a quien la pidió. El 401

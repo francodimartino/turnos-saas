@@ -17,7 +17,7 @@ import {
   registrarAlPerderSesion,
   type NegocioPerdido,
 } from "../api/cliente";
-import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
+import { cerrarSesion, entrarANegocio, listarNegocios, identificarCuenta, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 import { anotarPersona } from "../api/personaActiva";
@@ -120,11 +120,16 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
         olvidarNegocio();
         return resolverSesion(rechazado);
       }
-      return { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
+      await identificarCuenta().catch(() => undefined);
+      return cambio() ? null : { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
     // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
     // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
-    return sinRespuesta(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    const sinSaber = sinRespuesta(e);
+    if (sinSaber !== null) return sinSaber;
+    // Puede haber una cuenta sin negocio todavía: hace falta saber cuál antes de que pida nada.
+    if (e instanceof ErrorApi && e.estado === 401) await identificarCuenta().catch(() => undefined);
+    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
   }
 
   let limite: Resultado | null = null;

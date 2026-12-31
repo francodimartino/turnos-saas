@@ -77,6 +77,7 @@ Mientras se ingresa o se sale ningún 401 lanza un refresco. Tras renovar, y ant
 sesión: si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva.
 Si no se puede averiguar (429, error del servidor, sin conexión o respuesta ilegible), la comprobación queda pendiente:
 no sale ningún pedido de la sesión hasta confirmarlo, y no se da la sesión por perdida.
+Si la pestaña no sabe de quién es la sesión, tras renovar repite las lecturas pero no lo que escribe.
 Un 429 (`demasiados_pedidos`) no cierra la sesión: al cargarla se avisa y se deja reintentar; con el panel abierto, la
 pantalla muestra el aviso.
 
