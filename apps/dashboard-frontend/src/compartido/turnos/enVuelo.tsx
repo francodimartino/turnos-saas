@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { NoSabemosSiSeGuardo } from "../NoSabemosSiSeGuardo";
 
 interface EnVuelo {
   /** Turnos con una acción en curso. */
@@ -9,6 +10,13 @@ interface EnVuelo {
   /** Pedidos de cambio cuyo horario ya no está libre (lo dijo el servidor al querer aprobarlos). */
   sinLugar: ReadonlySet<string>;
   marcarSinLugar: (pedido: string) => void;
+  /** Una acción quedó sin respuesta: se avisa hasta que la persona pueda ver cómo quedó. */
+  avisarSinSaber: (aviso: SinSaber) => void;
+}
+
+interface SinSaber {
+  alVer: () => Promise<unknown>;
+  alVisto: () => void;
 }
 
 const Contexto = createContext<EnVuelo | null>(null);
@@ -37,11 +45,26 @@ export function ProveedorEnVuelo({ children }: { children: ReactNode }) {
   const [sinLugar, setSinLugar] = useState<ReadonlySet<string>>(new Set());
   const marcarSinLugar = useCallback((pedido: string) => setSinLugar((antes) => new Set(antes).add(pedido)), []);
 
+  const [sinSaber, avisarSinSaber] = useState<SinSaber | null>(null);
+
   const valor = useMemo(
-    () => ({ ocupados, tomar, soltar, sinLugar, marcarSinLugar }),
+    () => ({ ocupados, tomar, soltar, sinLugar, marcarSinLugar, avisarSinSaber }),
     [ocupados, tomar, soltar, sinLugar, marcarSinLugar],
   );
-  return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
+  return (
+    <Contexto.Provider value={valor}>
+      {children}
+      {sinSaber && (
+        <NoSabemosSiSeGuardo
+          alVer={sinSaber.alVer}
+          alVisto={() => {
+            avisarSinSaber(null);
+            sinSaber.alVisto();
+          }}
+        />
+      )}
+    </Contexto.Provider>
+  );
 }
 
 export function useEnVuelo(): EnVuelo {

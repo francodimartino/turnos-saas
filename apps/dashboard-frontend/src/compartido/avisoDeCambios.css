@@ -33,6 +33,14 @@
   font-size: 1.25rem;
 }
 
+.aviso-cambios-texto p {
+  margin: 0;
+}
+
+.aviso-cambios-texto p + p {
+  margin-top: var(--ui-e3);
+}
+
 @media (min-width: 768px) {
   .aviso-cambios {
     align-items: center;

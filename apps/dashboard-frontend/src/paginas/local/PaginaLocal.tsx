@@ -8,6 +8,7 @@ import { ErrorApi } from "../../api/cliente";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { useCarga } from "../../compartido/useCarga";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { useEsOwner, usePermiso } from "../../compartido/usePermiso";
@@ -25,8 +26,17 @@ function texto(valor: unknown): string {
 
 const mismos = (a: CampoExtra[], b: CampoExtra[]) => JSON.stringify(a) === JSON.stringify(b);
 
-function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: SettingsLocal; puedeEditar: boolean; esOwner: boolean }) {
+interface PropsFormulario {
+  settings: SettingsLocal;
+  puedeEditar: boolean;
+  esOwner: boolean;
+  /** Se volvió a leer lo guardado: el formulario arranca de nuevo desde ahí. */
+  alRever: (leido: SettingsLocal) => void;
+}
+
+function FormularioLocal({ settings, puedeEditar, esOwner, alRever }: PropsFormulario) {
   // Lo último guardado: contra esto se compara para saber qué cambió.
+  const duda = useSinSaber();
   const [base, setBase] = useState(settings);
   const [direccion, setDireccion] = useState(texto(settings["local_direccion"]));
   const [horarios, setHorarios] = useState(texto(settings["local_horarios"]));
@@ -109,6 +119,11 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
         enfocarError();
         return;
       }
+      let leido: SettingsLocal | undefined;
+      const releer = async () => {
+        leido = (await leerSettings()).settings;
+      };
+      if (duda.preguntar(err, releer, () => leido && alRever(leido))) return;
       // Lo que no es de un campo, de permisos ni de datos en uso se cuenta igual para todos: no se guardó.
       const propios = erroresDeApi(err, { porDefecto: CLAVE_HORAS });
       const conMotivo = err instanceof ErrorApi && (err.codigo === "en_uso" || err.estado === 403);
@@ -126,6 +141,7 @@ function FormularioLocal({ settings, puedeEditar, esOwner }: { settings: Setting
   return (
     <form ref={formulario} aria-label="Datos del local" onSubmit={(e) => void enviar(e)} onChange={() => setGuardado(false)} noValidate>
       <AvisoDeCambios hayCambios={hayCambios} />
+      {duda.hoja}
       <fieldset className="ajustes-tarjeta" disabled={!puedeEditar || enviando}>
         <Campo etiqueta="Dirección" error={errores.campos["local_direccion"]}>
           {(a) => <input {...a} value={direccion} maxLength={300} onChange={(e) => setDireccion(e.target.value)} />}
@@ -194,13 +210,23 @@ export function PaginaLocal() {
   const puedeEditar = usePermiso("manage_schedule");
   const esOwner = useEsOwner();
   const { carga, recargar } = useCarga(leerSettings);
+  // Lo que se volvió a leer tras un guardado sin respuesta: el formulario arranca de nuevo desde ahí.
+  const [releido, setReleido] = useState<{ settings?: SettingsLocal; vuelta: number }>({ vuelta: 0 });
   return (
     <section className="ajustes">
       <VolverAHoy />
-      <h1>Datos del local</h1>
+      <h1 tabIndex={-1} data-foco-de-respaldo>
+        Datos del local
+      </h1>
       {!puedeEditar && <p>Solo podés ver los datos del local: modificarlos requiere un permiso que tu usuario no tiene.</p>}
       <EstadoDeCarga carga={carga} reintentar={recargar}>
-        {({ settings }) => <FormularioLocal settings={settings} puedeEditar={puedeEditar} esOwner={esOwner} />}
+        {({ settings }) => <FormularioLocal
+              key={releido.vuelta}
+              settings={releido.settings ?? settings}
+              puedeEditar={puedeEditar}
+              esOwner={esOwner}
+              alRever={(leido) => setReleido((r) => ({ settings: leido, vuelta: r.vuelta + 1 }))}
+            />}
       </EstadoDeCarga>
     </section>
   );

@@ -56,10 +56,21 @@ describe("CalendarCallback", () => {
     expect(await screen.findByText("Profesionales: google_calendar=state_invalido")).toBeInTheDocument();
   });
 
-  it("un error inesperado (o sin conexión) vuelve con un resultado genérico", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("red")));
+  it("un rechazo sin código conocido vuelve con un resultado genérico", async () => {
+    instalarBackend({ "POST /calendar/callback": () => ({ status: 403, cuerpo: { detail: "x" } }) });
     montar("/calendar/callback?code=abc&state=xyz");
     expect(await screen.findByText("Profesionales: google_calendar=error")).toBeInTheDocument();
+  });
+
+  it("sin saber si quedó conectado, no dice que falló: deja ver cómo quedó", async () => {
+    const backend = instalarBackend({
+      "POST /calendar/callback": () => ({ status: 500 }),
+      "GET /profesionales": () => ({ cuerpo: [] }),
+    });
+    montar("/calendar/callback?code=abc&state=xyz");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByText(/^Profesionales:/)).not.toHaveTextContent("error");
+    expect(backend.cuantas("POST /calendar/callback")).toBe(1);
   });
 
   it("mientras espera lo dice, con su título y marcado como ocupado", () => {

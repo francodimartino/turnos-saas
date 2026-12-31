@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
-import { aceptarInvitacion } from "../api/auth";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { aceptarInvitacion, obtenerSesion } from "../api/auth";
+import { useSesion } from "../auth/SesionContext";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
 import { ErrorApi } from "../api/cliente";
 import { Entrada } from "../compartido/Entrada";
 import { Boton } from "../compartido/ui/Boton";
 import { Campo } from "../compartido/ui/Campo";
 import { incumplimientoDePolitica, TEXTO_POLITICA } from "../compartido/contrasena/politicaContrasena";
+import { useSinSaber } from "../compartido/useSinSaber";
 import { mensajeDeError, useTurnstile } from "../compartido/WidgetTurnstile";
 
 const TEXTO_CONTRASENA_DEBIL =
@@ -41,6 +43,9 @@ export function AceptarInvitacion() {
     if (limpia !== pathname + search + hash) window.history.replaceState(window.history.state, "", limpia);
   }, []);
   const continuar = useContinuarTrasLogin();
+  const navegar = useNavigate();
+  const { recargar } = useSesion();
+  const duda = useSinSaber();
   const [password, setPassword] = useState("");
   const [repetida, setRepetida] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +72,7 @@ export function AceptarInvitacion() {
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
+    if (duda.hoja) return;
     setError(null);
     setErrorDe(null);
     const incumplimiento = incumplimientoDePolitica(password);
@@ -82,6 +88,12 @@ export function AceptarInvitacion() {
     try {
       await continuar(await aceptarInvitacion(tokenHash!, password, turnstile.token ?? undefined));
     } catch (err) {
+      // Pudo haberse creado la cuenta y gastado el enlace: con sesión se entra, sin ella se comprueba ingresando.
+      const comprobar = () => void recargar().then((s) => navegar(s ? "/" : "/login", { replace: true }));
+      if (duda.preguntar(err, obtenerSesion, comprobar)) {
+        setEnviando(false);
+        return;
+      }
       const codigo = err instanceof ErrorApi ? err.codigo : "";
       if (codigo === "contrasena_debil") marcar("password", TEXTO_CONTRASENA_DEBIL);
       else if (codigo === "invitacion_invalida") setError("La invitación es inválida o venció. Pedí que te inviten de nuevo.");
@@ -117,8 +129,9 @@ export function AceptarInvitacion() {
           error={errorEn("repetida")}
         />
         {turnstile.widget}
+        {duda.hoja}
         {error && <p role="alert">{error}</p>}
-        <Boton type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
+        <Boton type="submit" disabled={enviando || duda.hoja !== null || (turnstile.activo && !turnstile.token)}>
           {enviando ? "Guardando…" : "Crear mi cuenta"}
         </Boton>
       </form>

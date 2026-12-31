@@ -41,11 +41,6 @@
   line-height: 1;
 }
 
-.hoy .hoy-cerrado {
-  margin-top: var(--ui-e5);
-  font-weight: 700;
-}
-
 .hoy-onda {
   margin-top: 1.75rem;
 }

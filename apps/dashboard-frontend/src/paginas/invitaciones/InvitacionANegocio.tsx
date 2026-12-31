@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { aceptarInvitacionPendiente, refrescarSesion } from "../../api/auth";
-import { cambiandoseDeSesion, contarSesiones, ErrorApi } from "../../api/cliente";
+import { aceptarInvitacionPendiente, listarNegocios, refrescarSesion } from "../../api/auth";
+import { cambiandoseDeSesion, contarReemplazos, contarSesiones, ErrorApi } from "../../api/cliente";
 import { esIdDeInvitacion, olvidarInvitacion, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { useSesion } from "../../auth/SesionContext";
 import { Entrada } from "../../compartido/Entrada";
 import { Boton } from "../../compartido/ui/Boton";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { mensajeDeError } from "../../compartido/WidgetTurnstile";
 
 const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Pedí que te inviten de nuevo.";
@@ -16,7 +17,8 @@ const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Ped�
  */
 export function InvitacionANegocio() {
   const { invitacionId } = useParams();
-  const { estado, entrar, salir } = useSesion();
+  const { estado, negocios, entrar, salir } = useSesion();
+  const { preguntar, hoja } = useSinSaber();
   const navegar = useNavigate();
   const vieneDeIngresar = (useLocation().state as { ingreso?: boolean } | null)?.ingreso === true;
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +31,11 @@ export function InvitacionANegocio() {
     if (yaEraParte !== null) irAlPanel.current?.focus();
   }, [yaEraParte]);
   const retomada = useRef(false);
-  /** Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. */
-  const aceptada = useRef<Awaited<ReturnType<typeof aceptarInvitacionPendiente>> | null>(null);
+  /**
+   * Negocio de la invitación ya aceptada: si falla lo que sigue, reintentar no la vuelve a aceptar. Va con la sesión
+   * en la que se aceptó: en otra (otra persona, o vencida) no vale.
+   */
+  const aceptada = useRef<{ negocio: string; sesion: number; yaEraParte: boolean } | null>(null);
   /** Una respuesta que llega con la pantalla ya cerrada no anota la invitación ni lleva a otro lado. */
   const abierta = useRef(true);
   useEffect(() => {
@@ -48,40 +53,38 @@ export function InvitacionANegocio() {
     [navegar],
   );
 
-  const entrarAlNegocio = useCallback(
-    async (tenantId: string) => {
-      const resultado = await entrar(tenantId, () => navegar("/", { replace: true }));
-      if (resultado !== "ok") navegar(resultado);
-    },
-    [entrar, navegar],
-  );
-
-  const aceptar = useCallback(async () => {
+  const aceptar = useCallback(async function intentar() {
     if (!esIdDeInvitacion(invitacionId)) return;
     setError(null);
     setEnviando(true);
     const sesion = contarSesiones();
+    const reemplazos = contarReemplazos();
+    if (aceptada.current?.sesion !== sesion) aceptada.current = null;
     try {
-      const invitacion = aceptada.current ?? (await aceptarInvitacionPendiente(invitacionId));
-      aceptada.current = invitacion;
+      if (!aceptada.current) {
+        const r = await aceptarInvitacionPendiente(invitacionId);
+        aceptada.current = { negocio: r.tenant_id, sesion, yaEraParte: r.ya_era_parte };
+      }
+      const { negocio: tenant_id, yaEraParte: yaEra } = aceptada.current;
       olvidarInvitacion();
       await refrescarSesion();
       // Con una salida o un ingreso en el medio no se sigue: lo que falta era de quien la aceptó.
       if (contarSesiones() !== sesion || cambiandoseDeSesion()) {
-        aceptada.current = null;
         setEnviando(false);
         return;
       }
-      if (invitacion.ya_era_parte) {
-        setYaEraParte(invitacion.tenant_id);
+      if (yaEra) {
+        setYaEraParte(tenant_id);
         setEnviando(false);
         return;
       }
-      await entrarAlNegocio(invitacion.tenant_id);
+      const resultado = await entrar(tenant_id, () => navegar("/", { replace: true }));
+      if (resultado !== "ok") navegar(resultado);
     } catch (e) {
       if (!abierta.current) return;
-      if (e instanceof ErrorApi && e.codigo === "sesion_cambiada") {
-        aceptada.current = null;
+      // La sesión pasó a ser otra (no es lo mismo que vencida): ni el error ni la invitación son de quien está ahora.
+      const reemplazada = contarReemplazos() !== reemplazos || cambiandoseDeSesion();
+      if (reemplazada || (e instanceof ErrorApi && e.codigo === "sesion_cambiada")) {
         setEnviando(false);
         return;
       }
@@ -93,16 +96,32 @@ export function InvitacionANegocio() {
       if (e instanceof ErrorApi && e.codigo === "invitacion_no_encontrada") {
         olvidarInvitacion();
         setNoDisponible(true);
-      } else setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
+      } else {
+        // Sin saber si quedó aceptada: el negocio que aparezca en la lista y antes no estaba es el de la invitación.
+        // Sin lista y sin un negocio activo, la cuenta todavía no tenía ninguno.
+        const sinNegocio = estado.estado === "anonima" || estado.estado === "sin_acceso";
+        const antes = negocios?.map((n) => n.id) ?? (sinNegocio ? [] : undefined);
+        const releer = async () => {
+          if (aceptada.current) return;
+          const nuevo = (await listarNegocios()).find((n) => antes && !antes.includes(n.id));
+          if (nuevo) aceptada.current = { negocio: nuevo.id, sesion, yaEraParte: false };
+        };
+        const seguir = () => {
+          // Si la sesión ya no es la del intento, no se retoma nada por cuenta propia.
+          if (aceptada.current?.sesion === contarSesiones()) void intentar();
+        };
+        if (!preguntar(e, releer, seguir)) setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
+      }
       setEnviando(false);
     }
-  }, [entrarAlNegocio, invitacionId, irAIngresar]);
+  }, [entrar, invitacionId, irAIngresar, navegar, negocios, estado.estado, preguntar]);
 
   async function verElPanel(tenantId: string) {
     setError(null);
     setEnviando(true);
     try {
-      await entrarAlNegocio(tenantId);
+      const resultado = await entrar(tenantId, () => navegar("/", { replace: true }));
+      if (resultado !== "ok") navegar(resultado);
     } catch (e) {
       if (!abierta.current) return;
       setError(mensajeDeError(e, "No pudimos entrar al panel. Probá de nuevo."));
@@ -126,6 +145,7 @@ export function InvitacionANegocio() {
 
   return (
     <Entrada titulo="Te invitaron.">
+      {hoja}
       {noDisponible ? (
         <>
           <p role="alert">{NO_DISPONIBLE}</p>

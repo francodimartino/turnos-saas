@@ -10,6 +10,7 @@ import {
   type ResultadoTurno,
   type Turno,
 } from "../../api/turnos";
+import { detalleTurno } from "../../api/agenda";
 import { ErrorApi } from "../../api/cliente";
 import { isoALocal, localAIso } from "../formato";
 import { Boton } from "../ui/Boton";
@@ -49,16 +50,9 @@ function modoVigente(modo: Modo, turno: Turno, ahora: number): Modo {
   if (modo === "rechazar_cambio") return pideCambio(turno) ? modo : null;
   if (modo === "rechazar") return turno.status === "pending" ? modo : null;
   if (modo === "completar") return turno.status === "confirmed" && empezo(turno, ahora) ? modo : null;
-  if (modo === "mover" || modo === "cancelar") return turno.status === "confirmed" ? modo : null;
+  if (modo === "mover") return turno.status === "confirmed" && !pideCambio(turno) ? modo : null;
+  if (modo === "cancelar") return turno.status === "confirmed" ? modo : null;
   return modo;
-}
-
-/** Con un corte de red o un 5xx la acción pudo haberse aplicado: no se afirma que no se guardó. */
-function textoSinConfirmar(turno: Turno, variante: "talon" | "fila"): string {
-  const nombre = nombreDePila(turno);
-  return variante === "fila"
-    ? `No pudimos confirmar si ${nombre ? `el pedido de ${nombre}` : "el pedido"} quedó resuelto. Revisá la lista antes de probar de nuevo.`
-    : `No pudimos confirmar si se guardó el cambio en ${nombre ? `el turno de ${nombre}` : "el turno"}. Revisá cómo quedó antes de probar de nuevo.`;
 }
 
 /** Qué se dice cuando salió bien. "Le avisamos" solo si el servidor confirma que el aviso se está mandando. */
@@ -122,7 +116,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
   }, []);
 
   // El estado en vuelo se comparte por turno con las demás partes de la pantalla donde aparece el mismo turno.
-  const { ocupados, tomar, soltar, sinLugar, marcarSinLugar } = useEnVuelo();
+  const { ocupados, tomar, soltar, sinLugar, marcarSinLugar, avisarSinSaber } = useEnVuelo();
   const trabajando = ocupados.has(turno.id);
   // La clave lleva el horario pedido: un pedido nuevo del mismo turno se puede volver a aprobar.
   const pedido = `${turno.id}|${turno.starts_at_propuesto}`;
@@ -146,6 +140,15 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
     destino?.focus();
   }, [modo]);
 
+  /** Se vuelve a pedir todo; el foco queda en lo que contiene al turno, que sigue aunque sus botones cambien. */
+  function verComoQuedo() {
+    const contiene = caja.current?.closest<HTMLElement>(".ui-hoja, .agenda-panel, [data-foco-de-respaldo]");
+    modoAnterior.current = null;
+    setModo(null);
+    contiene?.focus();
+    alCambiar(undefined);
+  }
+
   async function ejecutar(accion: Accion, pedir: () => Promise<ResultadoTurno>) {
     if (!tomar(turno.id)) return;
     alActuar?.();
@@ -164,9 +167,8 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
         marcarSinLugar(pedido);
         if (!montado.current) alCambiar(undefined, { error: MENSAJE_HORARIO_PEDIDO_OCUPADO, turnoId: turno.id });
       } else if (esIncierto(e)) {
-        // Se vuelve a pedir todo para mostrar cómo quedó.
-        setModo(null);
-        alCambiar(undefined, { error: textoSinConfirmar(turno, variante), turnoId: turno.id });
+        // Pudo haberse aplicado: no se afirma nada ni se ofrece repetir.
+        avisarSinSaber({ alVer: () => detalleTurno(turno.id), alVisto: verComoQuedo });
       } else if (CODIGOS_DESACTUALIZADO.includes(codigo)) {
         // Ya se resolvió o venció: se refresca y el mensaje queda arriba, porque esto puede desaparecer.
         setModo(null);
@@ -243,17 +245,20 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
               Marcar completado
             </Boton>
           )}
-          <Boton
-            variante="contorno"
-            disabled={trabajando}
-            onClick={() => {
-              setDia(diaDe(turno.start_at));
-              setHora(horaDe(turno.start_at));
-              elegir("mover");
-            }}
-          >
-            Mover
-          </Boton>
+          {/* Con un cambio pedido, primero se responde el pedido y después se mueve. */}
+          {!cambio && (
+            <Boton
+              variante="contorno"
+              disabled={trabajando}
+              onClick={() => {
+                setDia(diaDe(turno.start_at));
+                setHora(horaDe(turno.start_at));
+                elegir("mover");
+              }}
+            >
+              Mover
+            </Boton>
+          )}
           <Boton variante="enlace" disabled={trabajando} onClick={() => elegir("cancelar")}>
             Cancelar turno
           </Boton>
@@ -271,7 +276,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
       {modo === "cancelar" && (
         <Confirmacion
           pregunta={nombre ? `¿Cancelar el turno de ${nombre}?` : "¿Cancelar este turno?"}
-          detalle="Se le avisa al cliente."
+          detalle={cambio ? "Se le avisa al cliente. También se cierra el pedido de cambio." : "Se le avisa al cliente."}
           si="Sí, cancelar"
           trabajando={trabajando}
           alConfirmar={() => void ejecutar("cancelar", () => cancelarTurno(turno.id))}
@@ -291,7 +296,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
             Motivo (opcional)
             <textarea rows={2} maxLength={200} value={motivo} disabled={trabajando} onChange={(e) => setMotivo(e.target.value)} />
           </label>
-          <p className="turno-detalle">Lo ve el cliente en el aviso y en la web.</p>
+          <p className="turno-detalle">El cliente lo puede ver en Mis turnos.</p>
         </Confirmacion>
       )}
       {modo === "rechazar_cambio" && (

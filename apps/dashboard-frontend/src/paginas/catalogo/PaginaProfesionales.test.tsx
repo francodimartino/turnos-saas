@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mirarComoQuedo } from "../../test/sinSaber";
 import { instalarBackend, retenida, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaProfesionales } from "./PaginaProfesionales";
@@ -130,7 +131,7 @@ describe("PaginaProfesionales", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("quitar un servicio lo desasigna; si falla queda lo marcado y se puede volver a guardar", async () => {
+  it("quitar un servicio lo desasigna; si no se sabe cómo salió, se mira antes de repetir", async () => {
     const backend = instalarBackend({
       "GET /auth/sesion": [OWNER],
       "GET /profesionales/p-1/calendar": [SIN_CONECTAR],
@@ -144,11 +145,9 @@ describe("PaginaProfesionales", () => {
     await abrirAna(u);
     await u.click(await corteListo());
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
-    expect(screen.getByRole("checkbox", { name: "Corte" })).not.toBeChecked();
-    await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByText("Guardado")).toBeInTheDocument();
-    expect(backend.cuantas("DELETE /profesionales/p-1/servicios/s-1")).toBe(2);
+    await mirarComoQuedo(u);
+    expect(screen.getByRole("heading", { name: "Profesionales" })).toHaveFocus();
+    expect(backend.cuantas("DELETE /profesionales/p-1/servicios/s-1")).toBe(1);
   });
 
   it("marcar un servicio es un cambio sin guardar", async () => {
@@ -272,6 +271,11 @@ describe("PaginaProfesionales", () => {
     await corteListo();
     await u.type(screen.getByLabelText("Nombre"), " María");
     await u.click(screen.getByRole("button", { name: "Guardar" }));
+    if (texto === "No se guardó. Probá de nuevo.") {
+      await mirarComoQuedo(u);
+      expect(screen.getByRole("heading", { name: "Profesionales" })).toHaveFocus();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
     await waitFor(() => expect(alerta).toHaveFocus());
@@ -287,6 +291,11 @@ describe("PaginaProfesionales", () => {
     await u.type(screen.getByLabelText("Nombre"), "Carla");
     await u.type(screen.getByLabelText("Usuario vinculado (opcional)"), USUARIO);
     await u.click(screen.getByRole("button", { name: "Guardar" }));
+    if (texto === "No se guardó. Probá de nuevo.") {
+      await mirarComoQuedo(u);
+      expect(screen.getByRole("heading", { name: "Profesionales" })).toHaveFocus();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(texto);
     await waitFor(() => expect(alerta).toHaveFocus());

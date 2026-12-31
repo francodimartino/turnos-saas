@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ErrorApi } from "../../api/cliente";
+import { leerAgenda } from "../../api/agenda";
 import { crearTurno } from "../../api/turnos";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { localAIso } from "../../compartido/formato";
+import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Boton } from "../../compartido/ui/Boton";
 import { Hoja } from "../../compartido/ui/Hoja";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
@@ -19,10 +21,10 @@ interface Props {
   aviso: ReactNode;
 }
 
-/** El reintento lleva la misma clave de idempotencia mientras no se cambie nada. */
-const SIN_CONFIRMAR = "No pudimos confirmar si el turno quedó creado. Si probás de nuevo sin cambiar nada, no se crea dos veces.";
-
-/** Alta de un turno por el negocio (nace confirmado y dura lo que dura el servicio): el botón y su hoja. Lo escrito se conserva al cerrarla. */
+/**
+ * Alta de un turno por el negocio (nace confirmado y dura lo que dura el servicio): el botón y su hoja. Lo escrito se
+ * conserva al cerrarla, y repetir lo mismo lleva la misma clave de idempotencia: no se crea dos veces.
+ */
 export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, aviso }: Props) {
   const [busqueda, setBusqueda] = useState("");
   const [clienteId, setClienteId] = useState("");
@@ -32,6 +34,8 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [trabajando, setTrabajando] = useState(false);
   const [creado, setCreado] = useState(false);
+  // El día del turno que se mandó y quedó sin respuesta.
+  const [sinSaber, setSinSaber] = useState<string | null>(null);
   const abiertoAhora = useRef(abierto);
   useEffect(() => {
     abiertoAhora.current = abierto;
@@ -79,15 +83,11 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
       setCreado(abiertoAhora.current);
       alCambiar(r);
     } catch (e) {
-      // Pudo haberse creado: se vuelve a pedir la agenda para verlo.
-      if (esIncierto(e)) alCambiar(undefined);
-      setErrores(
-        e instanceof ErrorApi && e.codigo === "horario_ocupado"
-          ? { campos: { start_at: MENSAJE_HORARIO_OCUPADO }, general: null }
-          : esIncierto(e)
-            ? { campos: {}, general: SIN_CONFIRMAR }
-            : erroresDeApi(e),
-      );
+      // Pudo haberse creado: antes de repetirlo se mira la agenda.
+      if (esIncierto(e)) setSinSaber(inicio.slice(0, 10));
+      else if (e instanceof ErrorApi && e.codigo === "horario_ocupado") {
+        setErrores({ campos: { start_at: MENSAJE_HORARIO_OCUPADO }, general: null });
+      } else setErrores(erroresDeApi(e));
     } finally {
       setTrabajando(false);
     }
@@ -164,6 +164,16 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
           </form>
           </section>
         </Hoja>
+      )}
+      {sinSaber !== null && (
+        <NoSabemosSiSeGuardo
+          alVer={() => leerAgenda(sinSaber)}
+          alVisto={() => {
+            setSinSaber(null);
+            alCerrar();
+            alCambiar(undefined);
+          }}
+        />
       )}
     </>
   );

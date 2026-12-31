@@ -3983,6 +3983,7 @@
           "situacion": {
             "enum": [
               "sin_turnos",
+              "cerrado",
               "todo_lleno",
               "todo_flojo",
               "tranqui_a_full",
