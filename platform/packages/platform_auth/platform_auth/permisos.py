@@ -23,6 +23,7 @@ from platform_auth.sesion import SesionDashboard
 
 # Una sola consulta con el estado vivo del staff en ESTE tenant (la conexión ya trae el contexto de RLS).
 # `$3` es la clave de permiso; con NULL el `exists` da false (chequeo de owner sin permiso).
+# Sin aceptar la pertenencia no se está activo: una reactivada no opera hasta que acepta.
 _SQL_ESTADO_STAFF = """
 select u.is_owner, u.is_active,
   exists (
@@ -30,7 +31,7 @@ select u.is_owner, u.is_active,
     where p.tenant_user_id = u.id and p.permission_key = $3
   ) as tiene
 from public.tenant_users u
-where u.tenant_id = $1 and u.auth_user_id = $2
+where u.tenant_id = $1 and u.auth_user_id = $2 and u.aceptada_at is not null
 """
 
 _SQL_CATALOGO = "select key as permission_key from public.permissions order by key"

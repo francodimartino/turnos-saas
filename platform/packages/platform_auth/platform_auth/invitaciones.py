@@ -20,6 +20,7 @@ puede distinguir los dos casos. Lo que cambia es cómo se entera la persona y c�
     pertenencia cuando la cuenta confirma su email (disparador sobre `auth.users`);
   - cuenta ya confirmada: la API no manda nada; quien llama le avisa por email
     (`ResultadoInvitacion.avisar_por_email`) y la propia cuenta la acepta.
+Reactivar a quien estaba de baja también deja la pertenencia pendiente (lo hace la base) y se acepta igual.
 Lo único que se rechaza es volver a sumar a quien en ESTE negocio está desactivado, o aceptado con la cuenta confirmada
 (en los demás casos es un reintento: `creado=False`); de los demás negocios no se mira nada.
 """
@@ -70,6 +71,10 @@ class ClienteAuthAdmin(Protocol):
 
         `nombre` viaja como user metadata `full_name` (lo lee `public.get_tenant_staff_identity`).
         """
+        ...
+
+    async def email_de_usuario(self, auth_user_id: uuid.UUID) -> str | None:
+        """El email de acceso de la cuenta, o `None` si no se puede saber. Nunca lanza."""
         ...
 
 
