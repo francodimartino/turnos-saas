@@ -5,6 +5,9 @@ import { ErrorApi } from "../api/cliente";
 import { SalidaDeMfa } from "../auth/SalidaDeMfa";
 import { useSesion } from "../auth/SesionContext";
 import { useTerminarMfa } from "../auth/useTerminarMfa";
+import { Entrada } from "../compartido/Entrada";
+import { Boton } from "../compartido/ui/Boton";
+import { Campo } from "../compartido/ui/Campo";
 
 /** Alta del factor TOTP de un owner sin MFA: muestra el QR, pide el primer código y abre la sesión aal2. */
 export function MfaEnrolar() {
@@ -13,7 +16,9 @@ export function MfaEnrolar() {
   const [factor, setFactor] = useState<EnrolamientoMfa | null>(null);
   const [codigo, setCodigo] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [codigoMal, setCodigoMal] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const campoCodigo = useRef<HTMLInputElement>(null);
   const [terminado, setTerminado] = useState(false);
   const pedido = useRef(false);
   const habilitado = pasoMfa?.paso === "enrolar";
@@ -36,6 +41,7 @@ export function MfaEnrolar() {
     e.preventDefault();
     if (!factor) return;
     setError(null);
+    setCodigoMal(false);
     setEnviando(true);
     try {
       await verificarMfa(factor.factor_id, codigo);
@@ -46,15 +52,28 @@ export function MfaEnrolar() {
       await terminar();
     } catch (err) {
       setTerminado(false);
-      setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
+      if (err instanceof ErrorApi && err.codigo === "codigo_mfa_invalido") {
+        setCodigoMal(true);
+        campoCodigo.current?.focus();
+        campoCodigo.current?.select();
+      } else setError(err instanceof ErrorApi ? err.message : "No se pudo verificar el código");
       setEnviando(false);
     }
   }
 
   return (
-    <main className="tarjeta">
-      <h1>Configurá la verificación en dos pasos</h1>
+    <Entrada titulo="Configurá la verificación en dos pasos">
       <p>Escaneá el código QR con tu app autenticadora y escribí el código de 6 dígitos que muestra.</p>
+      {!factor && !error && (
+        <>
+          <p role="status" className="ui-solo-lectores">
+            Cargando…
+          </p>
+          <div className="entrada-esqueleto entrada-qr" aria-busy="true">
+            <span aria-hidden="true" />
+          </div>
+        </>
+      )}
       {factor && (
         <>
           <img src={factor.qr_code} alt="Código QR para la app autenticadora" width={200} height={200} />
@@ -64,24 +83,24 @@ export function MfaEnrolar() {
         </>
       )}
       <form onSubmit={(e) => void enviar(e)}>
-        <label>
-          Código de 6 dígitos
-          <input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="\d{6}"
-            maxLength={6}
-            required
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value.trim())}
-          />
-        </label>
+        <Campo
+          ref={campoCodigo}
+          etiqueta="Código de 6 dígitos"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="\d{6}"
+          maxLength={6}
+          required
+          value={codigo}
+          onChange={(e) => setCodigo(e.target.value.trim())}
+          error={codigoMal ? "Ese código no es. Probá con el nuevo." : undefined}
+        />
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={!factor || enviando}>
-          Activar
-        </button>
+        <Boton type="submit" disabled={!factor || enviando}>
+          {enviando ? "Confirmando…" : "Activar"}
+        </Boton>
       </form>
       <SalidaDeMfa />
-    </main>
+    </Entrada>
   );
 }

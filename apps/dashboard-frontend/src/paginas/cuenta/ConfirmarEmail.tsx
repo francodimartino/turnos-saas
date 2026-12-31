@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { confirmarCambioEmail } from "../../api/cuenta";
 import { ErrorApi } from "../../api/cliente";
+import { DemasiadosPedidos } from "../../auth/DemasiadosPedidos";
 import { useSesion } from "../../auth/SesionContext";
+import { SinConexion } from "../../auth/SinConexion";
 import { ListaDeNegocios } from "../../compartido/ListaDeNegocios";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
 
@@ -80,6 +82,10 @@ export function ConfirmarEmail() {
       </main>
     );
   }
+
+  // No es "sin sesión": mandar al ingreso perdería el enlace. La pantalla sigue montada y lo conserva al reintentar.
+  if (estado.estado === "limitada") return <DemasiadosPedidos limite={estado} />;
+  if (estado.estado === "sin_conexion") return <SinConexion />;
 
   // Con varios negocios hay que elegir uno antes de confirmar. Se elige acá mismo: salir de la pantalla perdería el
   // enlace, que ya no está en la URL.

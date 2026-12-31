@@ -593,7 +593,7 @@ describe("lo que un ingreso, un cambio o una salida olvidan", () => {
     montar("/invitacion?token_hash=token-de-invitacion");
     await usuario.type(await screen.findByLabelText("Contraseña nueva"), "una frase bien larga 42");
     await usuario.type(screen.getByLabelText("Repetí la contraseña"), "una frase bien larga 42");
-    await usuario.click(screen.getByRole("button", { name: "Crear cuenta" }));
+    await usuario.click(screen.getByRole("button", { name: "Crear mi cuenta" }));
 
     expect(await screen.findByRole("heading", { name: "Elegí un negocio" })).toBeInTheDocument();
     expect(window.sessionStorage.getItem("negocio-activo")).toBeNull();

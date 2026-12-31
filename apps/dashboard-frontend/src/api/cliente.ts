@@ -125,21 +125,28 @@ export function registrarAlPerderSesion(callback: () => void): () => void {
   };
 }
 
-/** Un único `POST /auth/refrescar` compartido por todas las peticiones que reciben 401 a la vez. */
+/**
+ * Un único `POST /auth/refrescar` compartido por todas las peticiones que reciben 401 a la vez.
+ *
+ * Un 429 (el tope de refrescos) no dice nada de la sesión: no se la da por perdida, y todas las peticiones que
+ * esperaban fallan con ese `ErrorApi`, con su `reintentarEnSeg`. La próxima vuelve a intentar el refresco.
+ */
 function renovarSesion(): Promise<boolean> {
   if (refreshEnCurso) return refreshEnCurso;
   refreshEnCurso = (async () => {
     const negocio = negocioActivo();
+    let r: Response | null = null;
     try {
-      const r = await fetch(`${URL_API}/auth/refrescar`, {
+      r = await fetch(`${URL_API}/auth/refrescar`, {
         method: "POST",
         credentials: "include",
         headers: negocio === null ? {} : { "X-Negocio-Id": negocio },
       });
-      if (r.ok) return true;
     } catch {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
     }
+    if (r?.ok) return true;
+    if (r?.status === 429) throw await errorDeRespuesta(r);
     sesionPerdida = true;
     perdidasDeSesion += 1;
     alPerderSesion?.();
