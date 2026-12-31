@@ -4,6 +4,7 @@ import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { EstadoDeCarga } from "../../compartido/EstadoDeCarga";
 import { Interruptor } from "../../compartido/Interruptor";
 import { EstadoVacio } from "../../compartido/ui/Estados";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
@@ -19,6 +20,7 @@ const borradorDe = (datos: AvisosNegocio): Record<string, Preferencia> =>
 const etiquetaDe = (p: DestinatarioAvisos, i: number) => p.nombre ?? p.email ?? `Persona ${i + 1}`;
 
 function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
+  const duda = useSinSaber();
   const [datos, setDatos] = useState(inicial);
   const [borrador, setBorrador] = useState(() => borradorDe(inicial));
   const [enCurso, setEnCurso] = useState<AccionAvisos | null>(null);
@@ -49,8 +51,20 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
       setAviso(exito);
       enfocar();
     } catch (e) {
-      setError(mensajeDeAvisos(e, accion));
-      enfocar();
+      let leidos: AvisosNegocio | undefined;
+      const releer = async () => {
+        leidos = await leerAvisos();
+      };
+      const verComoQuedo = () => {
+        if (!leidos) return;
+        setDatos(leidos);
+        setBorrador(borradorDe(leidos));
+        enfocar();
+      };
+      if (!duda.preguntar(e, releer, verComoQuedo)) {
+        setError(mensajeDeAvisos(e, accion));
+        enfocar();
+      }
     } finally {
       bloqueado.current = false;
       setEnCurso(null);
@@ -153,6 +167,7 @@ function ConfiguracionAvisos({ inicial }: { inicial: AvisosNegocio }) {
         </button>
       </div>
       <AvisoDeCambios hayCambios={hayCambios} />
+      {duda.hoja}
     </div>
   );
 }
@@ -172,7 +187,9 @@ export function PaginaAvisos() {
   return (
     <section className="ajustes">
       <VolverAHoy />
-      <h1>Avisos al negocio</h1>
+      <h1 tabIndex={-1} data-foco-de-respaldo>
+        Avisos al negocio
+      </h1>
       {puede ? <ConPermiso /> : <p>No tenés permiso para configurar los avisos del negocio.</p>}
     </section>
   );

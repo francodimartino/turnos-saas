@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { obtenerSesion } from "../../api/auth";
 import { confirmarCambioEmail } from "../../api/cuenta";
 import { ErrorApi } from "../../api/cliente";
 import { DemasiadosPedidos } from "../../auth/DemasiadosPedidos";
@@ -7,6 +8,7 @@ import { useSesion } from "../../auth/SesionContext";
 import { SinConexion } from "../../auth/SinConexion";
 import { ListaDeNegocios } from "../../compartido/ListaDeNegocios";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
+import { useSinSaber } from "../../compartido/useSinSaber";
 
 type Resultado =
   | { tipo: "exito"; otrasSesionesCerradas: boolean }
@@ -29,6 +31,8 @@ function esDefinitivo(e: unknown): boolean {
  */
 export function ConfirmarEmail() {
   const { estado, negocios, entrar } = useSesion();
+  const navegar = useNavigate();
+  const duda = useSinSaber();
   // La lectura es pura (sirve para el doble render de desarrollo); el fragmento se limpia en el efecto.
   const [token, setToken] = useState<string | null>(() => tokenDelFragmento(window.location.hash));
   const [resultado, setResultado] = useState<Resultado | null>(null);
@@ -53,7 +57,9 @@ export function ConfirmarEmail() {
       setResultado({ tipo: "exito", otrasSesionesCerradas: r.otras_sesiones_cerradas });
     } catch (err) {
       if (esDefinitivo(err)) setToken(null);
-      setResultado({ tipo: "error", mensaje: mensajeDeCuenta(err, "No pudimos cambiar el email. Probá de nuevo en un rato.") });
+      if (!duda.preguntar(err, obtenerSesion, () => navegar("/cuenta"))) {
+        setResultado({ tipo: "error", mensaje: mensajeDeCuenta(err, "No pudimos cambiar el email. Probá de nuevo en un rato.") });
+      }
     } finally {
       enCurso.current = false;
       setEnviando(false);
@@ -167,6 +173,7 @@ export function ConfirmarEmail() {
   return (
     <main className="tarjeta">
       {titulo}
+      {duda.hoja}
       <p>Confirmá que querés cambiar el email de tu cuenta por el que recibió este enlace.</p>
       {resultado?.tipo === "error" && <p role="alert">{resultado.mensaje}</p>}
       <div className="acciones">

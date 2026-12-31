@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { fijarContrasena } from "../../api/auth";
+import { Link, useNavigate } from "react-router-dom";
+import { fijarContrasena, obtenerSesion } from "../../api/auth";
 import { ErrorApi } from "../../api/cliente";
+import { useSesion } from "../../auth/SesionContext";
 import { Entrada } from "../../compartido/Entrada";
 import { Boton } from "../../compartido/ui/Boton";
 import { Campo } from "../../compartido/ui/Campo";
 import { incumplimientoDePolitica, TEXTO_POLITICA } from "../../compartido/contrasena/politicaContrasena";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { mensajeDeError, useTurnstile } from "../../compartido/WidgetTurnstile";
 
 /** Token del fragmento `#token_hash=...` (nunca viaja al servidor al abrir el enlace). null si falta o está vacío. */
@@ -30,6 +32,9 @@ export function NuevaContrasena() {
   const [otrasCerradas, setOtrasCerradas] = useState<boolean | null>(null);
   const [enviando, setEnviando] = useState(false);
   const turnstile = useTurnstile("nueva_contrasena");
+  const navegar = useNavigate();
+  const { recargar } = useSesion();
+  const duda = useSinSaber();
   const [errorDe, setErrorDe] = useState<{ campo: "password" | "repetida" | "codigo"; texto: string } | null>(null);
   const campoContrasena = useRef<HTMLInputElement>(null);
   const campoRepetida = useRef<HTMLInputElement>(null);
@@ -50,7 +55,7 @@ export function NuevaContrasena() {
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (tokenHash === null) return;
+    if (tokenHash === null || duda.hoja) return;
     setError(null);
     setErrorDe(null);
     const incumplimiento = incumplimientoDePolitica(password);
@@ -67,6 +72,9 @@ export function NuevaContrasena() {
       const r = await fijarContrasena(tokenHash, password, pideCodigo ? codigo : undefined, turnstile.token ?? undefined);
       setOtrasCerradas(r.otras_sesiones_cerradas);
     } catch (err) {
+      // Pudo haber cambiado: se comprueba ingresando, con las sesiones que hayan quedado.
+      const comprobar = () => void recargar().then(() => navegar("/login", { replace: true }));
+      if (duda.preguntar(err, obtenerSesion, comprobar)) return;
       const codigoDeError = err instanceof ErrorApi ? err.codigo : "";
       const mensaje = mensajeDeError(err, "No pudimos cambiar la contraseña. Probá de nuevo en un rato.");
       // Con `demasiados_codigos` el enlace ya se gastó; el tope por IP (`demasiados_intentos`) deja reintentar.
@@ -153,8 +161,9 @@ export function NuevaContrasena() {
           </>
         )}
         {turnstile.widget}
+        {duda.hoja}
         {error && <p role="alert">{error}</p>}
-        <Boton type="submit" disabled={enviando || (turnstile.activo && !turnstile.token)}>
+        <Boton type="submit" disabled={enviando || duda.hoja !== null || (turnstile.activo && !turnstile.token)}>
           {enviando ? "Guardando…" : "Guardar contraseña"}
         </Boton>
       </form>

@@ -3,7 +3,8 @@ import { borrarRegla, crearRegla, listarReglas, modificarRegla, type ReglaDispon
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { erroresDeApi } from "../../compartido/errores";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
-import { esIncierto, NO_SE_GUARDO, sinMotivo } from "./errores";
+import { useSinSaber } from "../../compartido/useSinSaber";
+import { NO_SE_GUARDO, sinMotivo } from "./errores";
 import { Cargado } from "./estados";
 import {
   aFranja,
@@ -86,6 +87,8 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
   }
 
   const leer = async () => (await listarReglas(profesionalId)).map(aFranja);
+
+  const duda = useSinSaber();
 
   async function guardar() {
     let guardado = base;
@@ -179,6 +182,24 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
       enfocar();
       return;
     }
+    // Sin respuesta clara no se afirma nada ni se ofrece repetir hasta mirar cómo quedó.
+    let leidas: Franja[] | undefined;
+    const ver = async () => {
+      leidas = await leer();
+    };
+    const verComoQuedo = () => {
+      if (!leidas) return;
+      sinLeer.current = false;
+      const junto = rebasar(nuevoBorrador, nuevaBase, leidas);
+      setBase(leidas);
+      setBorrador(junto.borrador);
+      // Ya leído, sí se puede decir: entró todo o algo quedó sin guardar.
+      const cruzados = junto.cruces.length > 0 ? junto.cruces : cruces;
+      if (cruzados.length === 0 && !hayPendientes(pendientes(junto.borrador, leidas))) setResultado({ tipo: "status", texto: "Guardado" });
+      else setResultado({ tipo: "alert", texto: NO_SE_GUARDO, cruces: cruzados });
+      enfocar();
+    };
+    if (duda.preguntar(err, ver, verComoQuedo)) return;
     const propios = erroresDeApi(err, { reglas: REGLAS_ERROR });
     const marcada = nuevoBorrador.find((f) => f.clave === franja?.clave);
     if (!sinMotivo(err) && marcada !== undefined && Object.keys(propios.campos).length > 0) {
@@ -186,8 +207,7 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
       if (cruces.length > 0) setResultado({ tipo: "alert", texto: NO_SE_GUARDO, cruces });
       return;
     }
-    const sinDato = sinMotivo(err) && !(ahora === null && esIncierto(err));
-    const texto = sinDato ? NO_SE_GUARDO : (propios.general ?? Object.values(propios.campos)[0] ?? NO_SE_GUARDO);
+    const texto = propios.general ?? Object.values(propios.campos)[0] ?? NO_SE_GUARDO;
     setResultado({ tipo: "alert", texto, cruces });
     enfocar();
   }
@@ -195,6 +215,7 @@ function Semana({ profesionalId, puedeEditar, alOcupar, reglas }: Props & { regl
   return (
     <div ref={contenido} role="region" aria-label="Horarios semanales">
       <AvisoDeCambios hayCambios={hayCambios || hojaConCambios} />
+      {duda.hoja}
       {base.length === 0 && <p>Este profesional no tiene horarios cargados: no se le ofrecen turnos.</p>}
       <ul className="disp-semana">
         {ORDEN_SEMANA.map((dia) => {

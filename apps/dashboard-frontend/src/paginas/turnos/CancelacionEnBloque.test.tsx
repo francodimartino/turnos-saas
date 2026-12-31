@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { seccionesVisibles } from "../../layout/permisos";
@@ -355,10 +355,7 @@ describe("errores al buscar", () => {
 });
 
 describe("errores al confirmar", () => {
-  const NO_SABEMOS = "No sabemos si los turnos se cancelaron. Revisá la agenda antes de probar de nuevo.";
-
   it.each([
-    ["5xx", fallo(500, "x"), `Algo se trabó. ${NO_SABEMOS}`],
     ["429", fallo(429, "x"), "Demasiados intentos"],
     ["sin permiso", fallo(403, "permiso_denegado"), MENSAJE_SIN_PERMISO],
     ["confirmación incompleta", fallo(422, "confirmacion_requerida"), "Falta confirmar la cantidad"],
@@ -375,16 +372,33 @@ describe("errores al confirmar", () => {
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
   });
 
-  it("error de red: no afirma que no se canceló, y el aviso no aparece en otro paso", async () => {
-    const { u } = montar(salida({ cantidad: 1 }));
-    cortarLaRed(2);
-    await confirmar(u, "1 turno");
-    expect(await screen.findByRole("alert")).toHaveTextContent(`Sin conexión. ${NO_SABEMOS}`);
+  it.each([
+    ["sin red", undefined],
+    ["5xx", fallo(500, "x")],
+  ])("%s: no sabemos si se guardó; solo ofrece mirar cómo quedó, sin repetir la cancelación", async (_caso, respuesta) => {
+    const { backend, u } = respuesta
+      ? montar(salida({ cantidad: 2 }), respuesta, salida({ cantidad: 0 }))
+      : montar(salida({ cantidad: 2 }), salida({ cantidad: 0 }));
+    if (!respuesta) cortarLaRed(2);
+    await confirmar(u, "2 turnos");
+    const hoja = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+    expect(within(hoja).getAllByRole("button")).toHaveLength(1);
     expect(screen.queryByText(/no se canceló/i)).toBeNull();
-    await tocar(u, "Volver");
-    expect(screen.queryByRole("alert")).toBeNull();
-    await tocar(u, "Seguir");
-    expect(screen.queryByRole("alert")).toBeNull();
+    await u.keyboard("{Tab}");
+    expect(document.body).not.toHaveFocus();
+    await u.click(within(hoja).getByRole("button", { name: "Ver cómo quedó" }));
+    await enfocado(await titulo("No tiene turnos futuros."));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const confirmadas = backend.llamadas.filter((l) => (l.cuerpo as { confirmar?: boolean } | undefined)?.confirmar === true);
+    expect(confirmadas.length).toBeLessThanOrEqual(1);
+  });
+
+  it("si al mirar sigue sin conexión, lo dice y la pregunta se queda", async () => {
+    const { u } = montar(salida({ cantidad: 1 }), fallo(500, "x"), fallo(503, "x"));
+    await confirmar(u, "1 turno");
+    await u.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByText("Seguimos sin conexión. Probá de nuevo en un rato.")).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
   it.each([
@@ -648,7 +662,7 @@ describe("el tope y lo que se olvida al volver", () => {
   });
 
   it("un error del pedido se va si el envío siguiente no pasa la validación", async () => {
-    const { u } = montar(fallo(500, "x"), salida({ cantidad: 1 }), fallo(500, "x"));
+    const { u } = montar(fallo(500, "x"), salida({ cantidad: 1 }), fallo(429, "x"));
     await buscar(u);
     await screen.findByRole("alert");
     await u.clear(campoEmail());
@@ -662,7 +676,7 @@ describe("el tope y lo que se olvida al volver", () => {
     await tocar(u, "Seguir");
     await u.type(campoMotivo(), "Motivo");
     await tocar(u, "Cancelar 1 turno");
-    await screen.findByText(/No sabemos/);
+    await screen.findByText(/Demasiados intentos/);
     await u.clear(campoMotivo());
     await tocar(u, "Cancelar 1 turno");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -747,8 +761,7 @@ describe("validaciones y mensajes", () => {
     expect(validarMotivo("a\u0007b")).not.toBeNull();
   });
 
-  it("un error que no es de la API al confirmar no afirma qué pasó", () => {
-    expect(mensajeDeCancelacion(new Error("x"), "confirmacion")).toContain("No sabemos si los turnos se cancelaron");
+  it("un 429 al buscar pide esperar", () => {
     expect(mensajeDeCancelacion(new ErrorApi(429, "x", "m"), "vista_previa")).toContain("Demasiados intentos");
   });
 });

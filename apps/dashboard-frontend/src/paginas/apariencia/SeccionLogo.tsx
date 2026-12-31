@@ -1,9 +1,12 @@
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { quitarLogo, subirLogo, type RespuestaLogo } from "../../api/marca";
 import { mensajeDeQuitarLogo, mensajeDeSubirLogo } from "./mensajes";
 import { ACEPTA_LOGO, errorDeArchivoLogo } from "./validaciones";
 
 interface Props {
+  releer: () => Promise<unknown>;
+  alRever: () => void;
   hayLogo: boolean;
   /** Lo que se ve en la placa: el archivo elegido o el logo guardado. */
   logoUrl: string | null;
@@ -14,7 +17,8 @@ interface Props {
 }
 
 /** Subir y quitar el logo. El archivo se valida (tipo y peso) antes de enviarlo. */
-export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }: Props) {
+export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen, releer, alRever }: Props) {
+  const duda = useSinSaber();
   const [archivo, setArchivo] = useState<File | null>(null);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +76,8 @@ export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }
     setEnCurso(accion);
     setError(null);
     setAviso(null);
+    // Con la pregunta abierta el foco es suyo.
+    let preguntando = false;
     try {
       if (accion === "subir") {
         if (archivo === null) return;
@@ -88,11 +94,12 @@ export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }
         setAviso("Logo quitado.");
       }
     } catch (e) {
-      setError(accion === "subir" ? mensajeDeSubirLogo(e) : mensajeDeQuitarLogo(e));
+      preguntando = duda.preguntar(e, releer, alRever);
+      if (!preguntando) setError(accion === "subir" ? mensajeDeSubirLogo(e) : mensajeDeQuitarLogo(e));
     } finally {
       bloqueado.current = false;
       setEnCurso(null);
-      setHechas((h) => h + 1);
+      if (!preguntando) setHechas((h) => h + 1);
     }
   }
 
@@ -149,6 +156,7 @@ export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen }
       )}
       {error && <p role="alert">{error}</p>}
       {aviso && <p role="status">{aviso}</p>}
+      {duda.hoja}
     </div>
   );
 }

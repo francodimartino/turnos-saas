@@ -15,7 +15,7 @@ interface Props {
 function espera(n: number): string {
   if (n === 0) return "No hay nadie en lista de espera para este hueco.";
   const gente = n === 1 ? "Hay 1 persona" : `Hay ${n} personas`;
-  return `${gente} en lista de espera. El primero que confirme se lo queda.`;
+  return `${gente} en lista de espera. Es para el primero que lo pida.`;
 }
 
 /** El talón de un hueco libre: cuánto dura, con quién y a cuánta gente se le puede ofrecer. */

@@ -20,6 +20,14 @@ ARMADORES = {
     "recuperacion": lambda n: textos.recuperacion(n, "Local", ENLACE),
 }
 
+
+def test_el_aviso_de_hueco_nombra_al_local_y_es_para_el_primero_que_lo_pida():
+    texto = ARMADORES["aviso_hueco"]("Juana")
+
+    assert "Se liberó un horario en Local: " in texto
+    assert texto.endswith(f". Es para el primero que lo pida: {ENLACE}")
+
+
 CON_DIRECCION = {
     "enlace_https": "https://premio-falso.example/x",
     "enlace_http": "http://premio-falso.example",

@@ -40,7 +40,7 @@ def titular(*jornadas, turnos=2):
     return tit.situacion, tit.linea1, tit.linea2, tit.hora
 
 
-# --- los seis textos -------------------------------------------------------------------------------------------------
+# --- los siete textos -------------------------------------------------------------------------------------------------
 
 
 def test_manana_floja_y_tarde_llena():
@@ -78,10 +78,18 @@ def test_parejo_con_un_solo_turno():
 
 
 def test_sin_turnos_gana_a_cualquier_otra_situacion():
-    esperado = ("sin_turnos", "Agenda en blanco.", "Compartí tu link.", None)
+    esperado = ("sin_turnos", "Agenda en blanco.", "Todavía no entró nadie.", None)
     assert titular(pro(), turnos=0) == esperado
-    assert titular(pro(bloqueos=[(9, 18)]), turnos=0) == esperado
     assert titular(turnos=0) == esperado
+
+
+def test_cerrado_y_sin_turnos_tiene_su_titular():
+    tit = r.titular([pro(bloqueos=[(9, 18)])], 0, cerrado=True)
+    assert (tit.situacion, tit.linea1, tit.linea2, tit.hora) == ("cerrado", "Hoy no abrís.", "A descansar.", None)
+
+
+def test_cerrado_con_turnos_se_titula_como_cualquier_dia():
+    assert r.titular([], 2, cerrado=True).situacion == "parejo"
 
 
 # --- bordes de un tercio y dos tercios ------------------------------------------------------------------------------

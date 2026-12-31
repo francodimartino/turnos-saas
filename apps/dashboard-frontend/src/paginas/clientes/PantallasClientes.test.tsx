@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarConSesion, montarPantalla } from "../../test/montar";
 import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -260,7 +261,7 @@ describe("packs en la ficha", () => {
     expect(within(ficha).queryByRole("button", { name: "Asignar pack" })).not.toBeInTheDocument();
   });
 
-  it("valida, avisa que guarda, conserva lo escrito si falla y confirma al asignar", async () => {
+  it("valida, avisa que guarda, si no se sabe cómo salió deja mirar y confirma al asignar", async () => {
     let intentos = 0;
     const primero = retenida(FALLO);
     const { backend, u } = montar({
@@ -288,11 +289,14 @@ describe("packs en la ficha", () => {
     await u.keyboard("{Escape}");
     expect(hoja).toBeInTheDocument();
     primero.soltar();
-    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
-    expect(within(hoja).getByLabelText("Cantidad de sesiones")).toHaveValue(10);
-    expect(hoja).toContainElement(document.activeElement as HTMLElement);
+    await mirarComoQuedo(u);
+    expect(screen.queryByRole("dialog")).toBeNull();
 
-    await u.click(within(hoja).getByRole("button", { name: "Asignar pack" }));
+    await u.click(await boton("Asignar pack"));
+    const otra = screen.getByRole("dialog");
+    await u.selectOptions(within(otra).getByLabelText("Servicio"), "s-1");
+    await u.type(within(otra).getByLabelText("Cantidad de sesiones"), "10");
+    await u.click(within(otra).getByRole("button", { name: "Asignar pack" }));
     expect(await screen.findByText("Pack asignado.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const posts = backend.llamadas.filter((l) => l.clave === "POST /packs");
@@ -302,7 +306,7 @@ describe("packs en la ficha", () => {
   });
 
   it("el error y la confirmación no pasan a otra hoja ni a otra ficha", async () => {
-    const { u } = montar({ "POST /packs": [FALLO, { status: 201, cuerpo: PACK }] });
+    const { u } = montar({ "POST /packs": [{ status: 409 }, { status: 201, cuerpo: PACK }] });
     await abrirFicha(u);
     async function completar() {
       await u.click(await boton("Asignar pack"));
@@ -330,7 +334,7 @@ describe("guardar un cliente", () => {
     ["alta", "Nuevo cliente", "POST /clientes"],
     ["edición", "Editar", "PATCH /clientes/c-1"],
   ])("%s: avisa que guarda y, si falla, no borra lo escrito", async (_caso, abrir, ruta) => {
-    const envio = retenida(FALLO);
+    const envio = retenida({ status: 409, cuerpo: { detail: { codigo: "otro", mensaje: "Rechazado." } } });
     const { u } = montar({ [ruta]: envio.manejador });
     if (abrir === "Editar") await abrirFicha(u);
     await u.click(await boton(abrir));
@@ -345,7 +349,7 @@ describe("guardar un cliente", () => {
     await u.keyboard("{Escape}");
     expect(hoja).toBeInTheDocument();
     envio.soltar();
-    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se guardó. Probá de nuevo.");
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent("Rechazado.");
     expect(within(hoja).getByLabelText("Nombre")).toHaveValue("Zoe");
     // Al reabrir no queda nada de ese intento.
     await u.keyboard("{Escape}");
@@ -534,33 +538,34 @@ describe("sin conexión o con el servidor caído al guardar", () => {
     return () => expect(within(hoja).getByLabelText(/para confirmar/)).toHaveValue("ANONIMIZAR");
   }
 
-  const NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
-  const GUARDADOS: [string, string, (u: Usuario) => Promise<() => void>, string][] = [
-    ["alta", "POST /clientes", (u) => completarCliente(u, "Nuevo cliente"), NO_SE_GUARDO],
-    ["edición", "PATCH /clientes/c-1", (u) => completarCliente(u, "Editar"), NO_SE_GUARDO],
-    ["pack", "POST /packs", completarPack, NO_SE_GUARDO],
-    [
-      "unión",
-      "POST /clientes/c-2/unir",
-      completarUnion,
-      "No pudimos confirmar si las fichas se unieron. Revisá la ficha y la lista antes de probar de nuevo.",
-    ],
-    [
-      "anonimización",
-      "POST /clientes/c-1/anonimizar",
-      completarAnonimizacion,
-      "No pudimos confirmar si la ficha se anonimizó. Revisá la lista antes de probar de nuevo.",
-    ],
+  const GUARDADOS: [string, string, (u: Usuario) => Promise<() => void>][] = [
+    ["alta", "POST /clientes", (u) => completarCliente(u, "Nuevo cliente")],
+    ["edición", "PATCH /clientes/c-1", (u) => completarCliente(u, "Editar")],
+    ["pack", "POST /packs", completarPack],
   ];
 
-  describe.each(GUARDADOS)("%s", (_nombre, ruta, completar, mensaje) => {
-    it.each(CAIDAS)("%s: avisa y conserva lo escrito", async (_caida, responder) => {
+  it.each([
+    ["unión", "POST /clientes/c-2/unir", completarUnion],
+    ["anonimización", "POST /clientes/c-1/anonimizar", completarAnonimizacion],
+  ])("%s sin respuesta: no ofrece repetir, solo ver cómo quedó", async (_nombre, ruta, completar) => {
+    for (const [, responder] of CAIDAS) {
       const { u } = montar({ [ruta]: responder });
-      const sigueEscrito = await completar(u);
-      const alerta = await within(screen.getByRole("dialog")).findByRole("alert");
-      expect(alerta.textContent).toBe(mensaje);
-      sigueEscrito();
-      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+      await completar(u);
+      const aviso = await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
+      expect(within(aviso).getAllByRole("button")).toHaveLength(1);
+      await u.click(within(aviso).getByRole("button", { name: "Ver cómo quedó" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      cleanup();
+    }
+  });
+
+  describe.each(GUARDADOS)("%s", (_nombre, ruta, completar) => {
+    it.each(CAIDAS)("%s: no afirma qué pasó; se mira cómo quedó y la hoja se cierra", async (_caida, responder) => {
+      const { u } = montar({ [ruta]: responder });
+      await completar(u);
+      await mirarComoQuedo(u);
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
   });
 });
@@ -788,7 +793,7 @@ describe("esperas, vacíos y avisos que faltaban", () => {
     await u.click(hoja.parentElement as HTMLElement);
     expect(hoja).toBeInTheDocument();
     envio.soltar();
-    expect(await within(hoja).findByRole("alert")).toHaveTextContent("No pudimos confirmar si la ficha se anonimizó.");
+    expect(await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeInTheDocument();
   });
 
   async function abrirBusqueda(u: Usuario) {

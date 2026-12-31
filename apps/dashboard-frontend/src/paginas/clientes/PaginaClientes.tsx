@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { LIMITE_CLIENTES, listarClientes, type ResultadoAnonimizar } from "../../api/clientes";
 import { cargarCamposExtra } from "../../compartido/camposExtra";
+import { pedirCierre } from "../../compartido/salidas";
 import { useCarga } from "../../compartido/useCarga";
 import { usePermiso } from "../../compartido/usePermiso";
 import { AvisoAnonimizado } from "./AnonimizarCliente";
@@ -173,7 +174,7 @@ export function PaginaClientes() {
                       aria-label={`Ver ${nombreVisible(c)}`}
                       aria-describedby={`cliente-datos-${c.id}`}
                       aria-current={c.id === seleccionado}
-                      onClick={() => seleccionar(c.id)}
+                      onClick={() => (c.id === seleccionado ? seleccionar(c.id) : pedirCierre(() => seleccionar(c.id)))}
                     >
                       <span className="clientes-datos">
                         <strong>{nombreVisible(c)}</strong>
@@ -232,11 +233,13 @@ export function PaginaClientes() {
             seleccionar(null);
           }}
           alFallarNotas={setFalloDeNotas}
-          alCerrar={() => {
-            setAviso(null);
-            filaACerrar.current = seleccionado;
-            seleccionar(null);
-          }}
+          alCerrar={() =>
+            pedirCierre(() => {
+              setAviso(null);
+              filaACerrar.current = seleccionado;
+              seleccionar(null);
+            })
+          }
         />
       )}
       {puedeEditar && creando && (
@@ -246,6 +249,10 @@ export function PaginaClientes() {
           alGuardar={() => {
             setCreando(false);
             setAltas((n) => n + 1);
+            setVersion((v) => v + 1);
+          }}
+          alDudar={() => {
+            setCreando(false);
             setVersion((v) => v + 1);
           }}
           alCancelar={() => setCreando(false)}

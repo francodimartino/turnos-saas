@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Permiso } from "../../api/generado/permisos";
-import { invitarStaff } from "../../api/staff";
+import { invitarStaff, listarStaff } from "../../api/staff";
 import { ErrorApi } from "../../api/cliente";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
-import { erroresAlGuardar, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { SelectorPermisos } from "./SelectorPermisos";
@@ -18,10 +19,12 @@ interface Props {
   alInvitar: (creado: boolean) => void;
   /** Sale del formulario después de un alta, solo si sigue abierto. */
   alTerminar: () => void;
+  /** No se sabe si la invitación salió: hay que volver a pedir el equipo. */
+  alDudar: () => void;
   alVolver: () => void;
 }
 
-export function FormularioInvitacion({ alInvitar, alTerminar, alVolver }: Props) {
+export function FormularioInvitacion({ alInvitar, alTerminar, alDudar, alVolver }: Props) {
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
   const [permisos, setPermisos] = useState<Permiso[]>(PERMISOS_INICIALES);
@@ -40,6 +43,12 @@ export function FormularioInvitacion({ alInvitar, alTerminar, alVolver }: Props)
 
   const hayCambios =
     nombre.trim() !== "" || email.trim() !== "" || [...permisos].sort().join() !== PERMISOS_INICIALES.join();
+
+  const duda = useSinSaber();
+  const verElEquipo = () => {
+    alDudar();
+    alTerminar();
+  };
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -68,7 +77,9 @@ export function FormularioInvitacion({ alInvitar, alTerminar, alVolver }: Props)
       // Sin email configurado, probar de nuevo no sirve: se muestra lo que dice el servidor.
       const sinEmail = err instanceof ErrorApi && err.codigo === "invitaciones_no_configuradas";
       if (nombreInvalido) setErrores({ campos: { nombre: err.message }, general: null });
-      else setErrores(sinEmail ? { campos: {}, general: err.message } : erroresAlGuardar(err));
+      else if (sinEmail) setErrores({ campos: {}, general: err.message });
+      else if (duda.preguntar(err, listarStaff, verElEquipo)) return;
+      else setErrores(erroresDeApi(err));
       enfocar();
     }
   }
@@ -100,6 +111,7 @@ export function FormularioInvitacion({ alInvitar, alTerminar, alVolver }: Props)
           {enviando ? "Mandando…" : "Enviar invitación"}
         </button>
       </form>
+      {duda.hoja}
     </FormularioDeSeccion>
   );
 }

@@ -2522,7 +2522,7 @@ export interface components {
              * Situacion
              * @enum {string}
              */
-            situacion: "sin_turnos" | "todo_lleno" | "todo_flojo" | "tranqui_a_full" | "a_full_a_tranqui" | "parejo";
+            situacion: "sin_turnos" | "cerrado" | "todo_lleno" | "todo_flojo" | "tranqui_a_full" | "a_full_a_tranqui" | "parejo";
             /** Turnos */
             turnos: number;
         };
