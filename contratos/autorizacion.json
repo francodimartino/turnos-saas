@@ -714,6 +714,41 @@
             "almacenamiento"
           ]
         },
+        "POST /mensajes/borradores/cambio": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/borradores/hueco": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/borradores/recordatorio": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/borradores/recuperacion": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
+        "POST /mensajes/envios": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "approve_bookings"
+        },
         "POST /packs": {
           "acceso": [
             "staff",

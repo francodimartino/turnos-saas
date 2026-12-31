@@ -542,6 +542,91 @@ export interface paths {
         patch: operations["modificar_settings_local_settings_patch"];
         trace?: never;
     };
+    "/mensajes/borradores/cambio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Borrador Cambio */
+        post: operations["borrador_cambio_mensajes_borradores_cambio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mensajes/borradores/hueco": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Borradores Hueco */
+        post: operations["borradores_hueco_mensajes_borradores_hueco_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mensajes/borradores/recordatorio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Borrador Recordatorio */
+        post: operations["borrador_recordatorio_mensajes_borradores_recordatorio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mensajes/borradores/recuperacion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Borrador Recuperacion */
+        post: operations["borrador_recuperacion_mensajes_borradores_recuperacion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mensajes/envios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirmar Envio */
+        post: operations["confirmar_envio_mensajes_envios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/packs": {
         parameters: {
             query?: never;
@@ -1202,6 +1287,76 @@ export interface components {
             /** Start At */
             start_at?: string | null;
         };
+        /** BorradorDeHueco */
+        BorradorDeHueco: {
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /**
+             * Professional Id
+             * Format: uuid
+             */
+            professional_id: string;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+        };
+        /** BorradorDeRecuperacion */
+        BorradorDeRecuperacion: {
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+        };
+        /** BorradorDeTurno */
+        BorradorDeTurno: {
+            /**
+             * Booking Id
+             * Format: uuid
+             */
+            booking_id: string;
+        };
+        /** BorradorOut */
+        BorradorOut: {
+            /** Aviso Hueco Id */
+            aviso_hueco_id: string | null;
+            /** Booking Id */
+            booking_id: string | null;
+            /** Customer Name */
+            customer_name: string | null;
+            /** Customer Phone */
+            customer_phone: string;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /** Enlace */
+            enlace: string;
+            /** Start At */
+            start_at: string | null;
+            /** Texto */
+            texto: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "recordatorio" | "cambio" | "aviso_hueco" | "recuperacion";
+            /** Whatsapp Url */
+            whatsapp_url: string;
+        };
+        /** BorradoresDeHuecoOut */
+        BorradoresDeHuecoOut: {
+            /** Borradores */
+            borradores: components["schemas"]["BorradorOut"][];
+            /** Sin Telefono */
+            sin_telefono: components["schemas"]["SinTelefonoOut"][];
+        };
         /** CalendarioLimpiezaOut */
         CalendarioLimpiezaOut: {
             /** Estado */
@@ -1540,6 +1695,47 @@ export interface components {
             secret: string;
             /** Uri */
             uri: string;
+        };
+        /** EnvioCuerpo */
+        EnvioCuerpo: {
+            /** Aviso Hueco Id */
+            aviso_hueco_id?: string | null;
+            /** Booking Id */
+            booking_id?: string | null;
+            /** End Customer Id */
+            end_customer_id?: string | null;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "recordatorio" | "cambio" | "aviso_hueco" | "recuperacion";
+        };
+        /** EnvioOut */
+        EnvioOut: {
+            /** Aviso Hueco Id */
+            aviso_hueco_id: string | null;
+            /** Booking Id */
+            booking_id: string | null;
+            /**
+             * Confirmado At
+             * Format: date-time
+             */
+            confirmado_at: string;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "recordatorio" | "cambio" | "aviso_hueco" | "recuperacion";
         };
         /** ErrorOut */
         ErrorOut: {
@@ -2184,6 +2380,16 @@ export interface components {
              * @enum {string}
              */
             siguiente_paso: "verificar_mfa" | "enrolar_mfa" | "listo";
+        };
+        /** SinTelefonoOut */
+        SinTelefonoOut: {
+            /** Customer Name */
+            customer_name: string | null;
+            /**
+             * End Customer Id
+             * Format: uuid
+             */
+            end_customer_id: string;
         };
         /** SolicitarCambioEmailIn */
         SolicitarCambioEmailIn: {
@@ -3737,6 +3943,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    borrador_cambio_mensajes_borradores_cambio_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BorradorDeTurno"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorradorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    borradores_hueco_mensajes_borradores_hueco_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BorradorDeHueco"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorradoresDeHuecoOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    borrador_recordatorio_mensajes_borradores_recordatorio_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BorradorDeTurno"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorradorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    borrador_recuperacion_mensajes_borradores_recuperacion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BorradorDeRecuperacion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorradorOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirmar_envio_mensajes_envios_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvioCuerpo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvioOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */

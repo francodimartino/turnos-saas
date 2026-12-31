@@ -78,6 +78,10 @@ def inicio_para(
     return None
 
 
+def fin_del_turno(inicio: datetime, duracion_minutos: int) -> datetime:
+    return inicio + timedelta(minutes=duracion_minutos)
+
+
 def _hueco(libre: Ventana, profesional_id: uuid.UUID, pedidos: Iterable[Any], desde: datetime | None) -> dict[str, Any]:
     """Un espacio libre con sus datos de hueco. `desde` en `None`: el día no admite reservas."""
     personas: set[uuid.UUID] = set()
@@ -97,6 +101,16 @@ def _intervalo(ventana: Ventana) -> dict[str, datetime]:
     return {"start_at": ventana.inicio, "end_at": ventana.fin}
 
 
+async def reservable_desde(conn: Any, tenant_id: uuid.UUID, dia: date, ahora: datetime) -> datetime | None:
+    """Desde qué instante se puede reservar ese día (ahora más la anticipación mínima del negocio), o `None` si el día
+    pasa la anticipación máxima."""
+    ajustes = await conn.fetchrow(SQL_AJUSTES, tenant_id)
+    maxima = interpretar(ajustes["maxima"], ANTICIPACION_MAXIMA_DIAS)
+    if dia > ultimo_dia_reservable(ahora.astimezone(ZONA_HORARIA).date(), maxima):
+        return None
+    return ahora + timedelta(minutes=interpretar(ajustes["anticipacion"], ANTICIPACION_MINIMA_MINUTOS))
+
+
 async def ver_agenda(conn: Any, tenant_id: uuid.UUID, dia: date, ahora: datetime) -> dict[str, Any]:
     """La agenda del día: apertura, cierre y, por profesional activo, sus ventanas y espacios libres."""
     inicio_dia = datetime.combine(dia, time(0), tzinfo=ZONA_HORARIA)
@@ -114,13 +128,7 @@ async def ver_agenda(conn: Any, tenant_id: uuid.UUID, dia: date, ahora: datetime
     turnos = await conn.fetch(SQL_TURNOS_DEL_DIA, tenant_id, rango.inicio, rango.fin)
     pedidos = await conn.fetch(SQL_PEDIDOS_DEL_DIA, tenant_id, dia)
 
-    desde = None
-    if pedidos:
-        ajustes = await conn.fetchrow(SQL_AJUSTES, tenant_id)
-        maxima = interpretar(ajustes["maxima"], ANTICIPACION_MAXIMA_DIAS)
-        if dia <= ultimo_dia_reservable(ahora.astimezone(ZONA_HORARIA).date(), maxima):
-            anticipacion = interpretar(ajustes["anticipacion"], ANTICIPACION_MINIMA_MINUTOS)
-            desde = ahora + timedelta(minutes=anticipacion)
+    desde = await reservable_desde(conn, tenant_id, dia, ahora) if pedidos else None
 
     ventanas = {i: espacios_libres(reglas[i], [], rango) for i in ids}
     bordes = [(v.inicio, v.fin) for lista in ventanas.values() for v in lista]
