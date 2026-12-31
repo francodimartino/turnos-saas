@@ -433,7 +433,7 @@ describe("ofrecer un hueco", () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     const { usuario, dialogo } = await ofrecer();
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
     expect(await within(dialogo).findByText(/Queda 1 persona más en espera\./)).toBeInTheDocument();
     expect(within(dialogo).queryByText("Listo, marcaste todos como enviados.")).toBeNull();
     await usuario.keyboard("{Escape}");
@@ -442,7 +442,7 @@ describe("ofrecer un hueco", () => {
     const segunda = screen.getByRole("dialog", { name: "Ofrecer este hueco" });
     expect(await within(segunda).findByRole("textbox", { name: "Mensaje para Lucía Inventada" })).toBeInTheDocument();
     await usuario.click(within(segunda).getByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(within(segunda).getByRole("button", { name: "Sí" }));
+    await usuario.click(within(segunda).getByRole("button", { name: "Sí, lo envié" }));
     expect(await within(segunda).findByText("Listo, marcaste todos como enviados.")).toBeInTheDocument();
     await usuario.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Lista de espera avisada" })).toHaveAttribute("aria-disabled", "true");

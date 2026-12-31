@@ -541,7 +541,7 @@ describe("hoja de mensajes", () => {
       "Avisarles",
     );
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
-    await usuario.click(within(dialogo).getByRole("button", { name: "Sí" }));
+    await usuario.click(within(dialogo).getByRole("button", { name: "Sí, lo envié" }));
     expect(await within(dialogo).findByText(/Queda 1 persona más en espera\./)).toBeInTheDocument();
     expect(within(dialogo).queryByText("Listo, marcaste todos como enviados.")).not.toBeInTheDocument();
     await usuario.keyboard("{Escape}");
