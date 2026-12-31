@@ -55,6 +55,20 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 - Los horarios de atención, los días cerrados y la ocupación salen de las reglas y los bloqueos de disponibilidad
   (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
   se piden salvo que se elija ese estado en el filtro.
+- Huecos libres (vista de día sin filtro de estado, `GET /agenda`): bloques "Hueco libre / Sin reservar" de los espacios
+  que no terminaron, de 30 minutos o más (o más cortos si alguien los espera). En el panel queda elegido el primero del
+  día. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
+  quién escribirle lo decide el servidor. "Lista de espera avisada" se recuerda solo mientras se está en ese día: la API
+  no lista los avisos enviados. Si `/agenda` falla, los turnos se ven igual y se puede reintentar.
+- "Mandar recordatorio" en un turno confirmado que no empezó usa la misma hoja de Hoy (`compartido/mensajes/`); con
+  `recordatorio_enviado` dice "Recordatorio enviado".
+- "Lista de espera" abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
+  baja de cada uno (`DELETE`).
+- Notas internas (`compartido/NotasInternas.tsx`), en el talón del turno y en la ficha del cliente: se editan con
+  `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
+  ficha y, si otra persona las cambió, no se pisan y se pregunta (entre esa lectura y el guardado queda una ventana
+  mínima).
+- Rechazar un turno por aprobar admite un motivo opcional (hasta 200 caracteres), que ve el cliente.
 - Pedidos que esperan respuesta (`approve_bookings`): una franja en la agenda abre la hoja "Esperan tu OK", con los
   turnos nuevos y los cambios de horario (`GET /turnos?cambio_pendiente=true`, sin rango de fechas), cada grupo por
   vencimiento. La grilla marca el turno que pide cambio y, mientras el pedido está vigente, el horario pedido, aunque
