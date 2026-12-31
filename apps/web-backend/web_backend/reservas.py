@@ -246,6 +246,8 @@ class TurnoPropio:
     fin_propuesto: datetime | None
     cambio_vence_en: datetime | None
     codigo: str
+    # qué pasó con el último pedido de cambio, mientras se informa (el horario de arriba es el que vale)
+    resultado_cambio: Literal["aprobado", "rechazado", "vencido"] | None = None
 
 
 @dataclass(frozen=True)
@@ -775,7 +777,9 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora
 
     Cada uno informa el cambio de horario que espera al negocio; uno ya vencido (a `ahora`) no se informa como vigente.
     """
-    filas = await conn.fetch(sql.SQL_MIS_TURNOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS, ahora)
+    filas = await conn.fetch(
+        sql.SQL_MIS_TURNOS, tenant_id, ficha_id, sql.TOPE_MIS_TURNOS, ahora, sql.DIAS_RESULTADO_VISIBLE
+    )
     return [
         TurnoPropio(
             f["id"],
@@ -788,6 +792,7 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora
             _local(f["fin_propuesto"]),
             _local(f["cambio_vence_en"]),
             f["codigo"],
+            f["resultado_cambio"],
         )
         for f in filas
     ]

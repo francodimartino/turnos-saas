@@ -34,6 +34,7 @@ function turno(cambios: Partial<Esquemas["TurnoPropioOut"]> = {}): Esquemas["Tur
     inicio_propuesto: null,
     fin_propuesto: null,
     cambio_vence_en: null,
+    resultado_cambio: null,
     ...cambios,
   };
 }
@@ -1027,5 +1028,36 @@ describe("rutas y negocios", () => {
     abrir();
     await screen.findByRole("article", { name: "Color" });
     expect(document.querySelector<HTMLElement>(".pagina-cliente")?.style.getPropertyValue("--negocio-acento")).toMatch(/^#[0-9A-F]{6}$/);
+  });
+});
+
+describe("Mis turnos: qué pasó con el pedido de cambio", () => {
+  it.each([
+    ["aprobado", "Cambio aprobado.", "Este es tu horario nuevo."],
+    ["rechazado", "No pudieron cambiarlo.", "Tu turno sigue en este horario."],
+    ["vencido", "Tu pedido de cambio venció.", "Tu turno sigue en este horario."],
+  ] as const)("un pedido %s se cuenta dentro de la tarjeta del turno, sin botón para cerrarlo", async (resultado, titulo, detalle) => {
+    backend({ [MIS_TURNOS]: [lista(turno({ resultado_cambio: resultado }), T_CORTE)] });
+    abrir();
+    const tarjeta = await screen.findByRole("article", { name: "Color" });
+    const franja = within(tarjeta).getByText(titulo).closest(".resultado-cambio") as HTMLElement;
+    expect(franja).toHaveClass(`resultado-cambio-${resultado}`);
+    expect(franja).toHaveTextContent(`${titulo} ${detalle}`);
+    expect(within(franja).queryByRole("button")).not.toBeInTheDocument();
+    // Debajo del servicio y antes del pie del talón (lo que va sobre la línea punteada).
+    const servicio = within(tarjeta).getByText("Color con Lucía Fernández");
+    expect(servicio.compareDocumentPosition(franja) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(franja.compareDocumentPosition(within(tarjeta).getByText("K7M4 · Agendado")) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(screen.getByRole("article", { name: "Corte de pelo" }).querySelector(".resultado-cambio")).toBeNull();
+  });
+
+  it.each([
+    ["sin resultado", turno()],
+    ["con un backend que todavía no informa el dato", { ...turno(), resultado_cambio: undefined as never }],
+  ])("%s no muestra ninguna franja", async (_caso, propio) => {
+    backend({ [MIS_TURNOS]: [lista(propio)] });
+    abrir();
+    const tarjeta = await screen.findByRole("article", { name: "Color" });
+    expect(tarjeta.querySelector(".resultado-cambio")).toBeNull();
   });
 });
