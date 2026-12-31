@@ -34,7 +34,7 @@ def _arboles(carpetas) -> list[ast.Module]:
         ast.parse(ruta.read_text(encoding="utf-8"))
         for carpeta in carpetas
         for ruta in sorted((RAIZ / carpeta).rglob("*.py"))
-        if "tests" not in ruta.parts and ruta.name != "testing.py"
+        if "tests" not in ruta.relative_to(RAIZ).parts and ruta.name != "testing.py"
     ]
 
 
