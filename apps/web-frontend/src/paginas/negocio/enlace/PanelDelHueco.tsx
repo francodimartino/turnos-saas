@@ -56,6 +56,8 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
   const [intento, setIntento] = useState(0);
   const [intentoDeSesion, setIntentoDeSesion] = useState(0);
   const [ocupado, setOcupado] = useState(false);
+  /** Lo que está en curso es el cierre de la sesión, no la confirmación. */
+  const [saliendo, setSaliendo] = useState(false);
   const [falla, setFalla] = useState<Falla | null>(null);
   const [avisoDeAcceso, setAvisoDeAcceso] = useState<string | null>(null);
   /** El servidor pide completar la ficha o aceptar la política antes de dar el turno. */
@@ -136,6 +138,22 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
     }
   };
 
+  /** Antes de que entre otra persona: no queda nada de la anterior, ni a la vista ni para mandar en el próximo pedido. */
+  const olvidarPersona = () => {
+    setDatos(DATOS_VACIOS);
+    setFicha(null);
+    setErrores({});
+    setEnfocarCampo(null);
+    setFalla(null);
+    emailIngresado.current = null;
+  };
+
+  const sesionPerdida = (aviso: string) => {
+    olvidarPersona();
+    setSesion({ autenticada: false });
+    setAvisoDeAcceso(aviso);
+  };
+
   /** El turno de la persona en este mismo horario, si figura: así se sabe si un pedido sin respuesta lo tomó. */
   const buscarPropio = async (hueco: HuecoOfrecido, senal: AbortSignal) => {
     try {
@@ -143,8 +161,8 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
       return (
         turnos.find((t) => Date.parse(t.inicio) === Date.parse(hueco.inicio) && t.servicio === hueco.servicio && t.profesional === hueco.profesional) ?? null
       );
-    } catch {
-      return null;
+    } catch (e) {
+      return e instanceof ErrorApi && e.estado === 401 ? ("sin_sesion" as const) : null;
     }
   };
 
@@ -186,12 +204,13 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
       // También ante "ocupado": quien lo ocupó pudo ser un intento propio cuya respuesta no llegó.
       const propio = await buscarPropio(hueco, senal);
       if (senal.aborted) return;
-      if (propio !== null) {
+      if (propio === "sin_sesion") {
+        sesionPerdida("No pudimos confirmar si el turno quedó a tu nombre. Tu sesión venció: pedí un código nuevo para ver cómo quedó.");
+      } else if (propio !== null) {
         const reserva = { id: propio.id, estado: propio.estado, servicio: propio.servicio, profesional: propio.profesional, inicio: propio.inicio, fin: propio.fin, vence_en: null };
         await tomado(reserva, propio.codigo, conocido, senal);
         return;
-      }
-      if (incierto) setFalla({ tipo: "incierto", mensaje: INCIERTO });
+      } else if (incierto) setFalla({ tipo: "incierto", mensaje: INCIERTO });
       else setVista({ tipo: "ocupado" });
     } else if (esHuecoNoDisponible(e)) {
       setVista({ tipo: "invalido", nota: "El enlace venció o se dio de baja antes de confirmar: con este intento no se tomó el turno." });
@@ -202,8 +221,7 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
     } else {
       const fallo = falloAlReservar(e);
       if (fallo.tipo === "sesion") {
-        setSesion({ autenticada: false });
-        setAvisoDeAcceso(fallo.mensaje);
+        sesionPerdida(fallo.mensaje);
       } else if (fallo.tipo === "datos") {
         if (fallo.campo === "aceptaPolitica") {
           setFicha((f) => f ?? "consentimiento");
@@ -252,15 +270,19 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
   const salir = () => {
     const deOtroEmail = falla?.tipo === "otro_email";
     return ejecutar(async (senal) => {
+      setSaliendo(true);
       try {
         await cerrarSesion(slug, senal);
       } catch (e) {
-        if (!senal.aborted) setFalla({ tipo: deOtroEmail ? "otro_email" : "no_cerro", mensaje: mensajeAlCerrarSesion(e) });
+        if (!senal.aborted) {
+          setSaliendo(false);
+          setFalla({ tipo: deOtroEmail ? "otro_email" : "no_cerro", mensaje: mensajeAlCerrarSesion(e) });
+        }
         return;
       }
       if (senal.aborted) return;
-      setDatos(DATOS_VACIOS);
-      setFicha(null);
+      setSaliendo(false);
+      olvidarPersona();
       setAvisoDeAcceso(null);
       setSesion({ autenticada: false });
       enfocar();
@@ -431,13 +453,13 @@ export function PanelDelHueco({ negocio, token }: { negocio: Negocio; token: str
                     mensaje={null}
                     enviando={ocupado}
                     textoBoton="Confirmar turno"
-                    textoEnviando="Confirmando…"
+                    textoEnviando={saliendo ? "Confirmar turno" : "Confirmando…"}
                     enfocar={enfocarCampo}
                     onEnviar={() => alConfirmar(ofrecido, conSesion.datos?.nombre ?? null)}
                   />
                 ) : (
                   <button type="button" className="reserva-principal" disabled={ocupado} onClick={() => alConfirmar(ofrecido, conSesion.datos?.nombre ?? null)}>
-                    {ocupado ? "Confirmando…" : falla === null || falla.tipo === "no_cerro" ? "Confirmar turno" : "Reintentar"}
+                    {ocupado && !saliendo ? "Confirmando…" : falla === null || falla.tipo === "no_cerro" ? "Confirmar turno" : "Reintentar"}
                   </button>
                 ))}
               {(falla?.tipo === "incierto" || falla?.tipo === "sin_boton") && misTurnos("reserva-enlace")}

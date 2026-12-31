@@ -6,7 +6,11 @@ export function CargandoEnlace({ texto }: { texto: string }) {
   return (
     <div role="status" aria-busy="true" className="enlace-cargando">
       <span className="solo-lectores">{texto}</span>
-      <div className="esqueleto enlace-esqueleto" aria-hidden="true" />
+      <div className="enlace-forma" aria-hidden="true">
+        <div className="esqueleto enlace-esqueleto" />
+        <div className="esqueleto enlace-esqueleto-titulo" />
+        <div className="esqueleto enlace-esqueleto-boton" />
+      </div>
     </div>
   );
 }

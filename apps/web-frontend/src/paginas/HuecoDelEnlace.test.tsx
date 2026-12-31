@@ -89,8 +89,10 @@ const tocar = async (nombre: string) => userEvent.click(await boton(nombre));
 const enlaceA = (nombre: string) => screen.getByRole("link", { name: nombre });
 const sinConfirmar = () => expect(screen.queryByRole("button", { name: /Confirmar turno|Reintentar/ })).not.toBeInTheDocument();
 
-async function ingresar() {
-  await userEvent.type(await screen.findByLabelText("Email"), "marta@correo.com");
+const ingresar = () => ingresarCon("marta@correo.com");
+
+async function ingresarCon(email: string) {
+  await userEvent.type(await screen.findByLabelText("Email"), email);
   await tocar("Mandame el código");
   await userEvent.type(await screen.findByRole("textbox"), "123456");
 }
@@ -344,6 +346,140 @@ describe("/<slug>/hueco: tomar", () => {
     await tocar("Confirmar turno");
     await titulo("Listo, Marta.");
     expect(b.llamadas.filter((l) => l.clave === TOMAR).at(-1)!.cuerpo).toMatchObject({ acepta_politica: true, version_politica: VERSION_POLITICA });
+  });
+});
+
+describe("/<slug>/hueco: nada de la persona anterior", () => {
+  const RASTROS = ["Marta", "marta@correo.com", "3415551234", "K7M4"];
+  const sinRastros = () => {
+    const escrito = [...document.querySelectorAll("input")].map((i) => i.value).join(" ");
+    for (const rastro of RASTROS) expect(`${document.body.textContent} ${escrito}`).not.toContain(rastro);
+  };
+
+  type Camino = { nombre: string; tomar: RespuestaFalsa; turnos?: RespuestaFalsa; salida?: string };
+  it.each<Camino>([
+    { nombre: "401 al confirmar", tomar: error(401, "sesion_invalida") },
+    { nombre: "401 al buscar el turno después de un 500", tomar: error(500, "error_interno"), turnos: error(401, "sesion_invalida") },
+    { nombre: "401 al buscar el turno después de un 409", tomar: error(409, "horario_ocupado"), turnos: error(401, "sesion_invalida") },
+    { nombre: "Ingresar con otro email", tomar: error(403, "hueco_de_otro_email"), salida: "Ingresar con otro email" },
+    { nombre: "No soy Marta", tomar: error(422, "telefono_invalido"), salida: "No soy Marta" },
+  ])("$nombre: entra otra persona, con su respuesta retenida y después fallida", async ({ tomar, turnos, salida }) => {
+    const deLaOtra = retenida();
+    let pedidos = 0;
+    const b = sinSesion({
+      [SESION]: [CON_SESION, { cuerpo: { autenticada: true, email_enmascarado: "o***@correo.com" } }],
+      [TOMAR]: () => {
+        pedidos += 1;
+        if (pedidos === 1) return error(422, "datos_requeridos");
+        return pedidos === 2 ? tomar : deLaOtra.manejar();
+      },
+      [TURNOS]: [turnos ?? { cuerpo: { turnos: [], cancelados: [] } }],
+      [CERRAR]: [{ cuerpo: { cerrada: true } }],
+    });
+    abrir();
+    await tocar("Confirmar turno");
+    await userEvent.type(await screen.findByLabelText("Nombre"), "Marta");
+    await userEvent.type(screen.getByLabelText("WhatsApp"), "3415551234");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await tocar("Confirmar turno");
+    if (salida !== undefined) await tocar(salida);
+    await screen.findByLabelText("Email");
+    sinRastros();
+
+    await userEvent.type(screen.getByLabelText("Email"), "otra@correo.com");
+    await tocar("Mandame el código");
+    await userEvent.type(await screen.findByRole("textbox"), "654321");
+    await deLaOtra.llego;
+    sinRastros();
+    expect(b.llamadas.filter((l) => l.clave === TOMAR).at(-1)!.cuerpo).toEqual({ token: TOKEN, nombre: null, telefono: null, acepta_politica: false, version_politica: null });
+    await deLaOtra.soltar(error(422, "datos_requeridos"));
+    expect(await screen.findByLabelText("Nombre")).toHaveValue("");
+    expect(screen.getByLabelText("WhatsApp")).toHaveValue("");
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    sinRastros();
+  });
+
+  it("si lo de la otra persona falla con un 500, tampoco aparece nada de la anterior", async () => {
+    const deLaOtra = retenida();
+    let pedidos = 0;
+    sinSesion({ [SESION]: [CON_SESION], [TOMAR]: () => (++pedidos === 1 ? error(401, "sesion_invalida") : deLaOtra.manejar()) });
+    abrir();
+    await tocar("Confirmar turno");
+    await ingresarCon("otra@correo.com");
+    await deLaOtra.llego;
+    sinRastros();
+    await deLaOtra.soltar(error(500, "error_interno"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si el turno quedó a tu nombre.");
+    sinRastros();
+  });
+});
+
+describe("/<slug>/hueco: carga y textos de espera", () => {
+  it("bloques con la forma final, anunciados y a la vista recién a los 300 ms", async () => {
+    const negocio = retenida();
+    const hueco = retenida();
+    backend({ [NEGOCIO]: negocio.manejar, [VER]: hueco.manejar });
+    abrir();
+    const primera = (await screen.findByText("Cargando…")).parentElement!;
+    expect(primera).toHaveAttribute("aria-busy", "true");
+    await negocio.soltar({ cuerpo: negocioDePrueba() });
+    const segunda = (await screen.findByText("Cargando el horario…")).parentElement!;
+    expect(segunda).toHaveAttribute("aria-busy", "true");
+    expect([...segunda.querySelectorAll(".esqueleto")].map((e) => e.className)).toEqual([
+      "esqueleto enlace-esqueleto",
+      "esqueleto enlace-esqueleto-titulo",
+      "esqueleto enlace-esqueleto-boton",
+    ]);
+    const css = (ruta: string) => readFileSync(join(import.meta.dirname, "..", ruta), "utf8").replace(/\r/g, "");
+    for (const hoja of [css("compartido/negocio/negocio.css"), css("paginas/negocio/enlace/enlace.css")]) {
+      expect(hoja).toMatch(/aparecer 0s linear 0\.3s backwards/);
+      expect(hoja).toMatch(/\.esqueleto \{\n {2}background: var\(--linea\);/);
+    }
+  });
+
+  it("Mandando… al pedir el código, Confirmando… con el código y Mandando… al reenviarlo", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-30T09:00:00-03:00") });
+    const pedido = retenida();
+    const reenvio = retenida();
+    const canje = retenida();
+    let pedidos = 0;
+    sinSesion({ [CODIGOS]: () => (++pedidos === 1 ? pedido.manejar() : reenvio.manejar()), [INGRESAR]: canje.manejar });
+    abrir();
+    await userEvent.type(await screen.findByLabelText("Email"), "marta@correo.com");
+    await tocar("Mandame el código");
+    expect(await boton("Mandando…")).toBeDisabled();
+    await pedido.soltar({ cuerpo: { vigencia_minutos: 10 } });
+    await screen.findByRole("textbox");
+    vi.setSystemTime(new Date("2026-12-30T09:00:31-03:00"));
+    await userEvent.click(await screen.findByRole("button", { name: "Reenviar código" }, { timeout: 3000 }));
+    expect(await boton("Mandando…")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Confirmando…" })).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    await reenvio.soltar({ cuerpo: { vigencia_minutos: 10 } });
+    await screen.findByText("Listo, va otro.");
+    await userEvent.type(screen.getByRole("textbox"), "123456");
+    expect(await boton("Confirmando…")).toBeDisabled();
+    await canje.soltar({ cuerpo: { autenticada: true } });
+    await titulo("Listo.");
+    vi.useRealTimers();
+  });
+
+  it("Confirmando… también con el formulario; mientras se cierra la sesión no dice que confirma", async () => {
+    const confirmacion = retenida();
+    const cierre = retenida();
+    let pedidos = 0;
+    backend({ [TOMAR]: () => (++pedidos === 1 ? error(422, "consentimiento_requerido") : confirmacion.manejar()), [CERRAR]: cierre.manejar });
+    abrir();
+    await tocar("Confirmar turno");
+    await userEvent.click(await screen.findByRole("checkbox"));
+    await tocar("Confirmar turno");
+    expect(await boton("Confirmando…")).toBeDisabled();
+    await confirmacion.soltar(error(500, "error_interno"));
+    await tocar("No soy Marta");
+    expect(await boton("Confirmar turno")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Confirmando…" })).not.toBeInTheDocument();
+    await cierre.soltar({ cuerpo: { cerrada: true } });
+    expect(await screen.findByLabelText("Email")).toHaveValue("");
   });
 });
 

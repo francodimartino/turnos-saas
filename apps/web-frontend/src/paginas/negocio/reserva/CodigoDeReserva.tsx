@@ -36,6 +36,7 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
   const [ahora, setAhora] = useState(enviadoEn);
   const [reenviado, setReenviado] = useState(false);
   const [verificando, setVerificando] = useState(false);
+  const [reenviando, setReenviando] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
 
   const restan = Math.max(0, Math.ceil(ESPERA_DE_REENVIO_SEG - (ahora - enviadoEn) / 1000));
@@ -82,7 +83,11 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
 
   const reenviar = async (token: string | null) => {
     setVerificando(false);
+    // El enlace queda deshabilitado mientras se manda: el foco no se cae a la página.
+    campo.current?.focus();
+    setReenviando(true);
     const fallo = await onReenviar(token);
+    setReenviando(false);
     if (fallo !== null) {
       setAviso({ tipo: "otro", texto: textoDelPedido(fallo) });
       return;
@@ -134,7 +139,7 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
         }}
       />
       <button type="submit" className="reserva-principal" disabled={enviando || (!gastado && codigo.length !== 6)}>
-        {enviando ? "Confirmando…" : gastado ? "Mandame otro código" : "Confirmar turno"}
+        {reenviando ? "Mandando…" : enviando ? "Confirmando…" : gastado ? "Mandame otro código" : "Confirmar turno"}
       </button>
       {verificando && <VerificacionDeReenvio onToken={(token) => void reenviar(token)} />}
       {reenviado && (
