@@ -10,6 +10,8 @@ interface Props {
   errores: ErroresDelFormulario;
   /** Pide nombre y WhatsApp (con sesión, a veces solo falta la aceptación). */
   conDatos?: boolean;
+  /** Pide la aceptación de la política. */
+  conPolitica?: boolean;
   /** Pide también el email (sin sesión: es adonde se manda el código). */
   conEmail: boolean;
   /** Mensaje general del último intento (error del servidor o aviso), anunciado a los lectores de pantalla. */
@@ -32,7 +34,7 @@ const ID_DE: Record<CampoDelFormulario, string> = {
 };
 
 /** Nombre, WhatsApp, email y aceptación de la política. No guarda nada: los valores son del padre. */
-export function FormularioDeDatos({ datos, onDatos, errores, conDatos = true, conEmail, mensaje, enviando, textoBoton, textoEnviando, extra, enfocar, onEnviar }: Props) {
+export function FormularioDeDatos({ datos, onDatos, errores, conDatos = true, conPolitica = true, conEmail, mensaje, enviando, textoBoton, textoEnviando, extra, enfocar, onEnviar }: Props) {
   const formulario = useRef<HTMLFormElement>(null);
 
   const alEnviar = (e: FormEvent) => {
@@ -99,7 +101,7 @@ export function FormularioDeDatos({ datos, onDatos, errores, conDatos = true, co
       {conEmail && (
         <CampoEmail valor={datos.email} onCambio={(email) => onDatos({ ...datos, email })} error={errores.email} ayuda="Ahí te llega el código para confirmar." />
       )}
-      <div className="campo campo-casilla">
+      {conPolitica && <div className="campo campo-casilla">
         <label className="casilla" htmlFor="reserva-politica">
           <input
             id="reserva-politica"
@@ -117,7 +119,7 @@ export function FormularioDeDatos({ datos, onDatos, errores, conDatos = true, co
           </span>
         </label>
         {error("aceptaPolitica")}
-      </div>
+      </div>}
       {extra}
       <button type="submit" className="reserva-principal" disabled={enviando}>
         {enviando ? textoEnviando : textoBoton}
