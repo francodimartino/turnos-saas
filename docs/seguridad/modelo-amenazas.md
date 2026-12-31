@@ -88,6 +88,7 @@ Se protege: todos los negocios.
 | STRIDE | Amenaza | Control |
 |---|---|---|
 | S | Tomar la cuenta del administrador | MFA TOTP obligatorio, reautenticación en acciones críticas, sesión de 8 horas como máximo |
+| T | Usar una sesión de administrador abierta para cambiar su contraseña y dejar afuera al dueño de la cuenta | Administrador vigente, `aal2`, código TOTP reciente y contraseña actual, con tope de intentos fallidos por cuenta y por IP; aviso por email al titular, `auth_password_changed` en `audit_log` y cierre de las demás sesiones. **Límite:** los access tokens ya emitidos valen hasta su vencimiento (1 hora como máximo) |
 | T | Cambiar el slug de un negocio para suplantar a otro | Solo el administrador lo cambia, con reautenticación; la lista de nombres reservados incluye bancos y entidades públicas |
 | R | Negar una baja o una impersonación | Auditoría con cadena de hashes; verificación de la cadena desde el panel |
 | I | Ver datos de negocios sin necesidad | Rol de solo lectura para las consultas; el acceso a un negocio deja evento `acceso_admin_negocio` |

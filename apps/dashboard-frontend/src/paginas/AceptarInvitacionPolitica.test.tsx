@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { instalarBackend, type RespuestaFalsa } from "../test/falsoBackend";
 import { montarPantalla } from "../test/montar";
-import { TEXTO_POLITICA } from "../compartido/politicaContrasena";
+import { TEXTO_POLITICA } from "../compartido/contrasena/politicaContrasena";
 import { AceptarInvitacion } from "./AceptarInvitacion";
 
 const continuar = vi.hoisted(() => vi.fn());

@@ -1,4 +1,5 @@
 import { useSesion } from "../../auth/SesionContext";
+import { TEXTO_CAMBIAR, TEXTO_CIERRA_SESIONES, TEXTO_PIDE_CODIGO } from "../../compartido/contrasena/useCambioContrasena";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { FormularioContrasena } from "./FormularioContrasena";
 import { FormularioEmail } from "./FormularioEmail";
@@ -12,12 +13,12 @@ export function PaginaCuenta() {
     <section className="ajustes">
       <VolverAHoy />
       <h1>Mi cuenta</h1>
-      <h2>Cambiar contraseña</h2>
+      <h2>{TEXTO_CAMBIAR}</h2>
       <p>
         {estado.sesion.isOwner || estado.sesion.aal === "aal2"
-          ? "Para cambiarla te vamos a pedir, además de tu contraseña actual, un código de tu app autenticadora."
+          ? TEXTO_PIDE_CODIGO
           : "Para cambiarla confirmá tu contraseña actual."}{" "}
-        Al cambiarla, cerramos tus sesiones en los otros dispositivos.
+        {TEXTO_CIERRA_SESIONES}
       </p>
       <FormularioContrasena />
       <h2>Cambiar email</h2>
