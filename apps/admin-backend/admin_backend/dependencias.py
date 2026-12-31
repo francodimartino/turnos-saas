@@ -10,6 +10,9 @@ lo da el rol Postgres `platform_admin` del pool.
                               (`turnos_sesion/reautenticacion.py`): 403 `reautenticacion_requerida` si no. Lo llevan las
                               acciones críticas.
 
+La verificación y el enrolamiento del segundo factor (`deps.sesion_enrollment`) no pasan por el guardia global, así que
+cuentan acá para el tope de pedidos de la sesión (`tope_pedidos`), con el token ya verificado y antes de tocar la base.
+
 Los logs de un request autenticado llevan `actor_type=platform_admin` (sin `tenant_id`: no hay uno único).
 """
 
@@ -18,8 +21,15 @@ from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from platform_auth import SesionAdmin, VerificadorJWT, dependencia_admin
-from turnos_http import error_http
+from platform_auth import (
+    ErrorAuth,
+    IdentidadJWT,
+    SesionAdmin,
+    VerificadorJWT,
+    dependencia_admin,
+    extraer_bearer,
+)
+from turnos_http import error_http, http_desde_error_auth
 from turnos_sesion import DependenciasSesion, sesion_de_app
 from turnos_sesion import dependencias_de as _dependencias_de
 from turnos_sesion.reautenticacion import ReautenticacionRequerida, exigir_totp_reciente
@@ -28,11 +38,36 @@ ACTOR_TYPE = "platform_admin"
 _log = logging.getLogger("admin_backend")
 
 
+def _enrolamiento_con_tope(
+    verificador: VerificadorJWT, obtener_pool: Callable[[], Any], contar_sesion: Callable[[IdentidadJWT], None]
+) -> Callable[..., Any]:
+    """La dependencia de `/auth/mfa/*`, que primero cuenta el pedido si el token es el de un administrador.
+
+    Solo cuenta lo verificado: con un token inválido o ajeno no hay cupo que gastar y responde la dependencia."""
+    de_enrolamiento = dependencia_admin(verificador, obtener_pool, enrollment=True)
+
+    async def _dependencia(request: Request) -> SesionAdmin:
+        try:
+            identidad = verificador.verificar(extraer_bearer(request.headers.get("authorization")))
+        except ErrorAuth as e:
+            raise http_desde_error_auth(e) from None
+        if identidad.is_platform_admin:
+            contar_sesion(identidad)
+        return await de_enrolamiento(request)
+
+    return _dependencia
+
+
 class DependenciasAdmin(DependenciasSesion):
-    def __init__(self, verificador: VerificadorJWT, obtener_pool: Callable[[], Any]):
+    def __init__(
+        self,
+        verificador: VerificadorJWT,
+        obtener_pool: Callable[[], Any],
+        contar_sesion: Callable[[IdentidadJWT], None],
+    ):
         super().__init__(
             dependencia_admin(verificador, obtener_pool),
-            dependencia_admin(verificador, obtener_pool, enrollment=True),
+            _enrolamiento_con_tope(verificador, obtener_pool, contar_sesion),
             actor_type=ACTOR_TYPE,
         )
 

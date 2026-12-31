@@ -63,6 +63,7 @@ from admin_backend.rutas_auth import servicios_auth
 from admin_backend.rutas_impersonacion import router as router_impersonacion
 from admin_backend.rutas_panel import router as router_panel
 from admin_backend.rutas_visores import router as router_visores
+from admin_backend.tope_pedidos import TopePedidos
 
 SERVICIO = "admin-backend"
 
@@ -73,6 +74,9 @@ RUTAS_PUBLICAS = frozenset({("GET", "/health"), ("POST", "/auth/login"), ("POST"
 RUTAS_CON_AUTENTICACION_PROPIA = frozenset(
     {("POST", "/auth/refrescar"), ("POST", "/auth/mfa/enrolar"), ("POST", "/auth/mfa/verificar")}
 )
+# Las únicas rutas con credencial que no cuentan para el tope de pedidos (`tope_pedidos`); las públicas tampoco.
+# `/auth/refrescar` presenta el refresh token, no una sesión, y ya tiene su propio tope por IP.
+RUTAS_SIN_TOPE_DE_PEDIDOS = frozenset({("POST", "/auth/refrescar")})
 TIMEOUT_HEALTH_SEG = 3.0
 _log = logging.getLogger("admin_backend")
 
@@ -210,6 +214,8 @@ def crear_app(
             exigir_mfa(identidad)
         except ErrorAuth as error:
             raise http_desde_error_auth(error) from None
+        # Recién con la identidad verificada: un token que no pasa no gasta el cupo de nadie.
+        request.app.state.tope_pedidos.contar_sesion(identidad)
 
     guardia = crear_guardia(
         publicas=RUTAS_PUBLICAS,
@@ -225,7 +231,8 @@ def crear_app(
         dependencies=[Depends(guardia)],
     )
     cliente = cliente_auth or ClienteSupabaseAuth.desde_config(config)
-    deps = DependenciasAdmin(verificador, contenedor.obtener)
+    deps = DependenciasAdmin(verificador, contenedor.obtener, lambda i: app.state.tope_pedidos.contar_sesion(i))
+    app.state.tope_pedidos = TopePedidos(config.pedidos_limite_sesion)
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, verificador, verificador_turnstile, contenedor.obtener)
     app.state.config = config
@@ -324,6 +331,7 @@ def crear_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
+        expose_headers=["Retry-After"],
     )
     # Más externo que CORS y que todo lo demás, salvo headers de seguridad y logs: el 403 también lleva los headers.
     app.add_middleware(MiddlewareOrigenVerificado, config=config.origen, config_ip=config.config_ip)

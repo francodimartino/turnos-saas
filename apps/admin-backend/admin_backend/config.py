@@ -39,6 +39,10 @@ Variables:
   RESEND_API_KEY / EMAIL_REMITENTE
                            clave de Resend y remitente de los avisos por email de alta y baja de un factor (defensa de
                            seguridad). Obligatorias en producción; fuera de ella, las dos juntas o ninguna.
+  ADMIN_LIMITE_PEDIDOS_SESION
+                           pedidos por minuto de una sesión a la API autenticada (`tope_pedidos`); pasado el tope
+                           responde 429 `demasiados_pedidos`. Defecto 300. Entero positivo; si es inválido el servicio
+                           no arranca.
   TURNSTILE_SECRET_KEY     secret de Cloudflare Turnstile. Obligatoria en producción (sin ella no arranca); fuera de
                            producción, vacía = captcha apagado. Con valor, el login exige `turnstile_token` válido
                            y en producción también que el hostname sea el de `ADMIN_ORIGIN`.
@@ -77,6 +81,8 @@ from turnos_seguridad_http import ConfigOrigen
 from turnos_sesion import CookiesSesion, PoliticaSesion
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
 
+from admin_backend.tope_pedidos import LIMITE_SESION_DEFECTO
+
 # Duración de la sesión del panel (30 minutos sin uso y 8 horas desde el ingreso): la única definición; la cookie de
 # refresco nunca vive más que el máximo. Cambiarla cambia lo que se avisa en `docs/deploy.md`.
 POLITICA_SESION = PoliticaSesion(inactividad_seg=30 * 60, maximo_seg=8 * 3600)
@@ -110,6 +116,7 @@ class Config:
     login_ventana_seg: int = 900
     refresco_limite_ip: int = 60
     reautenticacion_totp_seg: int = REAUTENTICACION_TOTP_DEFECTO_SEG
+    pedidos_limite_sesion: int = LIMITE_SESION_DEFECTO
     turnstile_secret_key: str = field(default="", repr=False)
     turnstile_hostname: str = ""
     config_ip: ConfigIp = ConfigIp()
@@ -165,6 +172,9 @@ class Config:
             login_ventana_seg=entero(entorno.get("LOGIN_VENTANA_SEG"), "LOGIN_VENTANA_SEG", 900),
             refresco_limite_ip=entero(entorno.get("LOGIN_LIMITE_REFRESCO"), "LOGIN_LIMITE_REFRESCO", 60),
             reautenticacion_totp_seg=_ventana_reautenticacion(entorno.get("REAUTENTICACION_TOTP_SEG")),
+            pedidos_limite_sesion=entero(
+                entorno.get("ADMIN_LIMITE_PEDIDOS_SESION"), "ADMIN_LIMITE_PEDIDOS_SESION", LIMITE_SESION_DEFECTO
+            ),
             turnstile_secret_key=turnstile_secret,
             turnstile_hostname=turnstile_hostname,
             config_ip=config_ip,
