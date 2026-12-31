@@ -23,7 +23,8 @@ def _fuentes() -> list[Path]:
         ruta
         for base in ("apps", "platform")
         for ruta in (RAIZ / base).rglob("*.py")
-        if not {"tests", "node_modules", ".venv"} & set(ruta.parts) and not ruta.name.startswith("test_")
+        if not {"tests", "node_modules", ".venv"} & set(ruta.relative_to(RAIZ).parts)
+        and not ruta.name.startswith("test_")
     ]
 
 

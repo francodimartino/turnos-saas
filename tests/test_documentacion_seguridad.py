@@ -304,6 +304,11 @@ def test_el_mapa_cubre_nombres_e_invitaciones_pendientes():
         assert dato in mapa, dato
 
 
+def _es_codigo_del_admin(relativa: Path) -> bool:
+    partes = relativa.parts
+    return any("admin" in x for x in partes) and "tests" not in partes and not relativa.name.startswith("test_")
+
+
 def test_la_cuenta_del_administrador_no_se_revoca_con_el_reset_de_owners():
     claves = _leer("claves.md")
     fila = next(x for x in claves.splitlines() if x.startswith("| Contraseña y segundo factor de la cuenta"))
@@ -311,7 +316,7 @@ def test_la_cuenta_del_administrador_no_se_revoca_con_el_reset_de_owners():
     assert "usuario_no_es_owner" in "".join(
         p.read_text(encoding="utf-8")
         for p in (RAIZ / "apps").rglob("*.py")
-        if "admin" in p.as_posix() and "test" not in p.as_posix()
+        if _es_codigo_del_admin(p.relative_to(RAIZ))
     )
     assert "No usar\n  `docs/reset-totp-owner.md`" in _leer("runbook-incidentes.md")
 
@@ -411,7 +416,11 @@ def test_el_tope_por_chat_del_bot_esta_en_las_amenazas():
 def test_el_mapa_nombra_todos_los_puntos_donde_se_llama_a_turnstile():
     acciones: set[str] = set()
     constantes: dict[str, str] = {}
-    archivos = [r for r in (RAIZ / "apps").rglob("*.py") if "tests" not in r.parts and not r.name.startswith("test_")]
+    archivos = [
+        r
+        for r in (RAIZ / "apps").rglob("*.py")
+        if "tests" not in r.relative_to(RAIZ).parts and not r.name.startswith("test_")
+    ]
     for ruta in archivos:
         for m in re.finditer(r"^(ACCION_TURNSTILE_\w+)\s*=\s*\"([a-z_]+)\"", ruta.read_text(encoding="utf-8"), re.M):
             constantes[m.group(1)] = m.group(2)
@@ -1065,7 +1074,9 @@ def test_la_cabecera_de_origen_es_codigo_pero_su_regla_de_cloudflare_es_del_depl
     deploy = (RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8")
     assert "Regla en Cloudflare (Rules > Transform Rules > Modify Request Header" in deploy
     assert "MiddlewareOrigenVerificado" in "".join(
-        p.read_text(encoding="utf-8") for p in (RAIZ / "apps/shared").rglob("*.py") if "tests" not in p.parts
+        p.read_text(encoding="utf-8")
+        for p in (RAIZ / "apps/shared").rglob("*.py")
+        if "tests" not in p.relative_to(RAIZ).parts
     )
     fila = next(x for x in _leer("diagrama.md").splitlines() if x.startswith("| Cloudflare a Render"))
     assert "se hacen en el deploy" in fila and "checklist" in fila

@@ -167,7 +167,7 @@ def test_un_log_con_campos_de_la_persona_los_descarta(logs):
 def _claves_extra_de_logs() -> set[str]:
     claves = set()
     for ruta in PAQUETE.rglob("*.py"):
-        if "tests" in ruta.parts:
+        if "tests" in ruta.relative_to(PAQUETE).parts:
             continue
         for nodo in ast.walk(ast.parse(ruta.read_text(encoding="utf-8"))):
             if isinstance(nodo, ast.Call):
@@ -269,7 +269,7 @@ METODOS_DE_LOG = {"debug", "info", "warning", "error", "exception", "critical"}
 def test_el_codigo_no_pasa_datos_a_texto_libre():
     """Sobre el código real: ningún tag, contexto ni mensaje, y los mensajes de log son literales (sin formato)."""
     for ruta in PAQUETE.rglob("*.py"):
-        if "tests" in ruta.parts:
+        if "tests" in ruta.relative_to(PAQUETE).parts:
             continue
         for nodo in ast.walk(ast.parse(ruta.read_text(encoding="utf-8"))):
             if not (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute)):
