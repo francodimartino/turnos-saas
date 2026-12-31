@@ -117,6 +117,10 @@ def _valores() -> dict[str, str]:
         "Resend": "r" + "e_" + "AbCdEfGh1234" + "_" + "x" * 20,
         "age": "AGE-SECRET" + "-KEY-1" + "Q" * 58,
         "Turnstile": "0x4" + "AAAAAAA" + "abcdefghij0123456789_-XYZ",
+        "Google acceso": "ya" + "29." + "a0" + "Ab3_-x9Z" * 8,
+        "Google renovacion": "1/" + "/0" + "gAb3_-x9Z" * 8,
+        "Google renovacion en URL": "1%2F" + "%2F0" + "gAb3_-x9Z" * 8,
+        "Google renovacion en JSON": "1\\/" + "\\/0" + "gAb3_-x9Z" * 8,
     }
 
 
@@ -132,6 +136,10 @@ NOMBRES = {
     "Resend": "API key de Resend",
     "age": "clave privada de age",
     "Turnstile": "secret key de Turnstile",
+    "Google acceso": "token de acceso de Google (OAuth)",
+    "Google renovacion": "token de renovación de Google (OAuth)",
+    "Google renovacion en URL": "token de renovación de Google (OAuth)",
+    "Google renovacion en JSON": "token de renovación de Google (OAuth)",
 }
 
 # Claves con forma de clave real aunque contengan [<{$] pasada la zona de la clave.
@@ -187,6 +195,13 @@ NEGATIVOS = [
     + "hbGciOiJIUzI1NiJ9.ey"
     + "J"
     + "pc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSJ9.firmaDemo1234567",
+    # tokens de Google: valores de prueba cortos, el prefijo solo y el mismo tramo dentro de un hash o una ruta
+    "TOKEN=" + "ya" + "29.token-de-prueba",
+    "# los tokens de acceso empiezan con " + "ya" + "29. y los de renovacion con 1/" + "/0",
+    "REFRESH=" + "1/" + "/0renovacion-de-prueba",
+    "integrity: sha512-Qm9x" + "1/" + "/0" + "gAb3x9Z" * 8 + "==",
+    "integrity: sha512-Qm9x+" + "1/" + "/0" + "gAb3x9Z" * 8 + "==",
+    "https://ejemplo.com/v1/" + "/0" + "gAb3x9Z" * 8,
 ]
 
 
