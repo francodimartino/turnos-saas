@@ -29,6 +29,22 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 (`src/api/tipos.ts`); cualquier campo renombrado en el contrato rompe `npm run typecheck`. Las respuestas sin cuerpo
 (204) usan `solicitarSinContenido`.
 
+## Hoy
+
+`/` (`src/paginas/hoy/`) es la pantalla de inicio: la fecha y la hora del servidor, el titular en dos líneas, la onda del
+día (una barra por media hora, con el hueco destacado) y hasta tres tareas en el orden en que llegan: pedidos por
+aprobar, hueco libre, turnos de hoy sin confirmar (solo los que todavía no empezaron) y cliente para recuperar. Todo sale de `GET /hoy`; los textos del titular no
+se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
+
+- Aprobar y enviar requieren `approve_bookings`; sin él los talones solo informan.
+- "Revisar" abre la hoja "Esperan tu OK", la misma de la Agenda (`src/compartido/turnos/`, lo que usan las dos áreas).
+  Lo resuelto sale de la lista sin esperar la recarga, y si la red o el servidor fallan al actuar no se afirma que no se
+  hizo: se avisa que no se pudo confirmar y se vuelve a pedir.
+- "Avisarles", "Recordarles" y "Escribirle" abren una hoja con las personas y el mensaje de cada una, editable. El
+  borrador se pide recién al abrir (`POST /mensajes/borradores/...`). "Abrir WhatsApp" abre el chat en otra pestaña y no
+  anota nada; solo "Sí" a "¿Lo enviaste?" registra el envío (`POST /mensajes/envios`, con `Idempotency-Key`). Con todas
+  las personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
+
 ## Turnos y cambios de horario
 
 - `/turnos` (pestaña "Agenda"): el día en una grilla por profesional (uno por vez en celular) o la semana, el talón de
@@ -38,18 +54,37 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 - Los horarios de atención, los días cerrados y la ocupación salen de las reglas y los bloqueos de disponibilidad
   (`paginas/turnos/horarios.ts`). Si no se pueden leer, la agenda se muestra igual y lo avisa. Los turnos cancelados no
   se piden salvo que se elija ese estado en el filtro.
+- Huecos libres (vista de día sin filtro de estado, `GET /agenda`): bloques "Hueco libre / Sin reservar" de los espacios
+  que no terminaron, de 30 minutos o más (o más cortos si alguien los espera). En el panel queda elegido el primero del
+  día. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
+  quién escribirle lo decide el servidor. "Lista de espera avisada" se recuerda solo mientras se está en ese día: la API
+  no lista los avisos enviados. Si `/agenda` falla, los turnos se ven igual y se puede reintentar.
+- "Mandar recordatorio" en un turno confirmado que no empezó usa la misma hoja de Hoy (`compartido/mensajes/`); con
+  `recordatorio_enviado` dice "Recordatorio enviado".
+- "Lista de espera" abre una hoja con los pedidos de hoy en adelante (`GET /lista-espera`) y, con `approve_bookings`, la
+  baja de cada uno (`DELETE`).
+- Notas internas (`compartido/NotasInternas.tsx`), en el talón del turno y en la ficha del cliente: se editan con
+  `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
+  ficha y, si otra persona las cambió, no se pisan y se pregunta (entre esa lectura y el guardado queda una ventana
+  mínima).
+- Cerrar la hoja o salir de la ficha guarda lo escrito. Si cambió la persona o el negocio, o venció la sesión, se
+  descarta sin mandar nada (`api/personaActiva.ts`).
+- Rechazar un turno por aprobar admite un motivo opcional (hasta 200 caracteres), que ve el cliente.
 - Pedidos que esperan respuesta (`approve_bookings`): una franja en la agenda abre la hoja "Esperan tu OK", con los
   turnos nuevos y los cambios de horario (`GET /turnos?cambio_pendiente=true`, sin rango de fechas), cada grupo por
   vencimiento. La grilla marca el turno que pide cambio y, mientras el pedido está vigente, el horario pedido, aunque
   caiga otro día (esto se ve también sin el permiso de aprobar).
 - Si al aprobar el horario pedido ya está ocupado, se dice "Ese horario ya no está libre." y queda solo rechazar. Ante un
-  corte de red o un 5xx al guardar un turno o una acción se dice "No se guardó. Probá de nuevo.", sin borrar lo escrito.
+  corte de red o un 5xx en una acción sobre un turno (aprobar, rechazar, mover, cancelar, completar, resolver un cambio)
+  no se afirma que no se hizo: se dice que no se pudo confirmar y se vuelve a pedir la agenda. Lo mismo al crear un turno,
+  que además conserva lo escrito y reintenta con la misma `Idempotency-Key`. "No se guardó" no se usa para estos casos; un
+  rechazo (4xx) muestra su motivo.
 - Aprobar un cambio se aplica al tocar y rechazarlo pide confirmación (`POST /turnos/{id}/cambio/aprobar` y `/rechazar`).
   Un cambio vencido (venció, el horario propuesto ya pasó o el turno original ya empezó: la misma regla del servidor,
   `cambioVencido` en `fechas.ts`) solo admite rechazar.
 - Un turno confirmado se puede mover y cancelar; desde su hora de inicio también marcar como completado, con
   confirmación porque no se puede deshacer.
-- El estado "en vuelo" se comparte por turno (`paginas/turnos/enVuelo.tsx`): mientras una de sus acciones espera al
+- El estado "en vuelo" se comparte por turno (`compartido/turnos/enVuelo.tsx`): mientras una de sus acciones espera al
   servidor, todos los botones de ese turno quedan deshabilitados, en el talón y en la hoja de pedidos.
 - Los 409 `cambio_no_pendiente`, `cambio_vencido` y `turno_vencido` vuelven a pedir los datos y dejan el mensaje arriba,
   porque el pedido puede desaparecer (un proceso revierte los vencidos); `horario_ocupado`, `operacion_concurrente`, 403,
@@ -60,7 +95,7 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
   (`aviso` de la respuesta). Con `programado` (se envía al instante) y `no_aplica` no hay texto. `pendiente_de_envio` dice
   que el aviso quedó en cola, sin envío inmediato (no afirma cuántos canales tiene el cliente ni cuándo se manda);
   `error`, `sin_integracion`, `cliente_anonimizado` y `sin_canal` tienen su propio texto. Los textos salen de
-  `avisoDeResultado` (`paginas/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
+  `avisoDeResultado` (`compartido/turnos/errores.ts`) y `errores.test.ts` comprueba que cada estado siga existiendo en el backend.
 
 - `/cancelar-por-email` (`approve_bookings`): cancelación en bloque de los turnos futuros de un cliente por su email, en
   tres pasos ("Paso n de 3"): buscar el email, ver cuántos turnos hay y confirmar con un motivo.
@@ -299,4 +334,4 @@ emails y teléfonos en los mensajes de error. Los datos de Sentry se guardan en 
 `X-Frame-Options`, `Referrer-Policy`). En Vercel: framework Vite, directorio raíz `apps/dashboard-frontend`,
 variables `VITE_API_URL`, `VITE_SENTRY_DSN` y, opcional, `VITE_TURNSTILE_SITE_KEY`. La CSP es la misma política estricta de la web, sin `unsafe-inline` ni `unsafe-eval` (`src/seguridad.test.ts` fija el texto exacto): el propio origen, el backend (`https://api.agendemos.ar`) y la ingesta de Sentry (`https://*.ingest.us.sentry.io`) en `connect-src`, `https://challenges.cloudflare.com` solo en `script-src` y `frame-src`, y, en `img-src`, `blob:` (vista previa del logo antes de subirlo) y el host del proyecto de Supabase (`https://<proyecto>.supabase.co`, donde el bucket público `logos` sirve el logo guardado); si cambia el proyecto, hay que actualizar ese host en `vercel.json`.
 
-**Sin patrones XSS ni navegación armada con datos** (ARCHITECTURE.md §3.8): las reglas de eslint (`no-restricted-syntax` y `no-restricted-globals`) y `src/seguridadXss.test.ts` (recorre las fuentes y prueba una lista de fragmentos de ataque; una vía nueva se agrega ahí) rechazan: `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function` y `javascript:`; un `href` JSX que no sea un literal ni un `mailto:` con una constante; el `to` de `<Link>`, `<NavLink>` y `<Navigate>` y el argumento de `navigate()` que no sean un literal o una plantilla que empiece con `/` (excepciones declaradas en `eslint.config.js`: `s.ruta`, `destinoMfa` y `rutaDe(...)`); un spread de props sobre `a`, `form`, `<Link>`, `<NavLink>` y `<Navigate>`; una propiedad `href` en un objeto (spread JSX, `createElement`); asignar `.href` o `location` (también con `['href']` o `['location']`); `setAttribute`; `open`, `location.assign` y `location.replace`; y `open`, `location`, `self`, `top` y `parent` como globales. La única excepción es `src/compartido/navegacion.ts`, el único módulo que navega hacia afuera: `irAUrlExterna` lanza un error si la URL no es `https` y recién entonces llama a `location.assign` (`src/compartido/navegacion.test.ts`). Límites: no se detecta una plantilla `/${x}` cuyo `x` empiece con `/` (los `x` son ids y slugs del propio sitio) ni el acceso al objeto global por un alias que no sea `window`, `self`, `globalThis`, `top`, `parent` o `document`.
+**Sin patrones XSS ni navegación armada con datos** (ARCHITECTURE.md §3.8): las reglas de eslint (`no-restricted-syntax` y `no-restricted-globals`) y `src/seguridadXss.test.ts` (recorre las fuentes y prueba una lista de fragmentos de ataque; una vía nueva se agrega ahí) rechazan: `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function` y `javascript:`; un `href` JSX que no sea un literal ni un `mailto:` con una constante; el `to` de `<Link>`, `<NavLink>` y `<Navigate>` y el argumento de `navigate()` que no sean un literal o una plantilla que empiece con `/` (excepciones declaradas en `eslint.config.js`: `s.ruta`, `destinoMfa` y `rutaDe(...)`); un spread de props sobre `a`, `form`, `<Link>`, `<NavLink>` y `<Navigate>`; una propiedad `href` en un objeto (spread JSX, `createElement`); asignar `.href` o `location` (también con `['href']` o `['location']`); `setAttribute`; `open`, `location.assign` y `location.replace`; y `open`, `location`, `self`, `top` y `parent` como globales. La única excepción es `src/compartido/navegacion.ts`, el único módulo que navega hacia afuera: `irAUrlExterna` lanza un error si la URL no es `https` y recién entonces llama a `location.assign`, y `abrirWhatsapp` abre en otra pestaña (`noopener,noreferrer`) un destino fijo, `https://wa.me/`, al que solo le agrega los dígitos del teléfono y el texto codificado (`src/compartido/navegacion.test.ts`). Límites: no se detecta una plantilla `/${x}` cuyo `x` empiece con `/` (los `x` son ids y slugs del propio sitio) ni el acceso al objeto global por un alias que no sea `window`, `self`, `globalThis`, `top`, `parent` o `document`.

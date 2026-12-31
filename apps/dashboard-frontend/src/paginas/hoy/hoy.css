@@ -1,0 +1,258 @@
+/*
+ * Hoy (`docs/diseno/`): la fecha, el titular en dos líneas, la onda del día y los talones de las tareas; debajo, las
+ * hojas que se abren desde ahí.
+ */
+
+.hoy p,
+.hoy h1,
+.hoy h2 {
+  margin: 0;
+}
+
+.hoy-fecha {
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+}
+
+.hoy-titular {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.hoy .hoy-titular {
+  margin-top: var(--ui-e3);
+}
+
+.hoy-linea1 {
+  font-family: var(--f-titulo);
+  font-size: clamp(2.3125rem, 7vw, 5.75rem);
+  font-weight: 800;
+  letter-spacing: -0.032em;
+  line-height: 0.98;
+}
+
+.hoy-linea2 {
+  color: var(--violeta);
+  font-family: var(--f-voz);
+  font-size: clamp(2.75rem, 8.5vw, 7rem);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.018em;
+  line-height: 1;
+}
+
+.hoy .hoy-cerrado {
+  margin-top: var(--ui-e5);
+  font-weight: 700;
+}
+
+.hoy-onda {
+  margin-top: 1.75rem;
+}
+
+.hoy-barras,
+.hoy-horas {
+  display: flex;
+  gap: 5px;
+}
+
+.hoy-barras {
+  align-items: flex-end;
+  height: 104px;
+}
+
+.hoy-barra {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--r-pill);
+}
+
+.hoy-barra-alta {
+  background: var(--violeta);
+}
+
+.hoy-barra-baja {
+  background: var(--violeta-suave);
+}
+
+.hoy-barra-hueco {
+  border: 2px dashed var(--violeta);
+  background: var(--blanco);
+}
+
+.hoy-barra-cerrada {
+  background: var(--linea);
+}
+
+.hoy-horas {
+  position: relative;
+  height: 1.25rem;
+  margin-top: var(--ui-e2);
+  color: var(--ui-tinta-2);
+  font-size: 0.8125rem;
+}
+
+.hoy-horas span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.hoy-horas .hoy-hora-final {
+  position: absolute;
+  right: 0;
+}
+
+.hoy .hoy-al-dia {
+  margin-top: var(--ui-e7);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.hoy-tareas {
+  display: grid;
+  gap: var(--e-tarjetas);
+  margin-top: var(--ui-e7);
+}
+
+.hoy-tarea {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hoy-tarea .ui-talon-cuerpo {
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 9.25rem;
+}
+
+.hoy .hoy-tarea-aprobar {
+  background: var(--lila);
+}
+
+.hoy .hoy-tarea-hueco {
+  background: var(--amarillo);
+}
+
+.hoy .hoy-tarea-confirmar {
+  background: var(--durazno);
+}
+
+.hoy .hoy-tarea-recuperar {
+  background: var(--menta);
+}
+
+.hoy .hoy-cifra {
+  margin-bottom: var(--ui-e3);
+  font-family: var(--f-titulo);
+  font-size: 2.75rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.hoy-tarea-titulo {
+  font-family: var(--f-texto);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.hoy-tarea-detalle {
+  font-size: 0.875rem;
+}
+
+.hoy .ui-boton[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.hoy-cargando,
+.hoy-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-e3);
+}
+
+.hoy-cargando .hoy-tareas {
+  width: 100%;
+  margin-top: var(--ui-e4);
+}
+
+.hoy-error h1 {
+  font-family: var(--f-titulo);
+  font-size: 2.25rem;
+  font-weight: 800;
+}
+
+.hoy-bloque {
+  display: block;
+  width: 100%;
+  border-radius: var(--ui-radio);
+  background: var(--linea);
+}
+
+.hoy-bloque-fecha {
+  width: 40%;
+  height: 0.875rem;
+}
+
+.hoy-bloque-linea1 {
+  width: 80%;
+  height: 3.5rem;
+}
+
+.hoy-bloque-linea2 {
+  width: 60%;
+  height: 3.5rem;
+}
+
+.hoy-bloque-onda {
+  height: 6.5rem;
+}
+
+.hoy-bloque-tarea {
+  height: 13.375rem;
+}
+
+.hoy .hoy-franja {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-e3);
+  margin-bottom: var(--ui-e4);
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  font-weight: 700;
+}
+
+/* La hoja de mensajes y el aviso de "Esperan tu OK" van en un portal, fuera de `.hoy`. */
+.hoy-aviso {
+  margin: 0;
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--ui-exito-fondo);
+  font-weight: 700;
+}
+
+.hoy-aviso[role="alert"] {
+  background: var(--ui-error-fondo);
+  color: var(--ui-error);
+}
+
+@media (min-width: 768px) {
+  .hoy-tareas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--e-tarjetas);
+  }
+}
+
+@media (max-width: 767px) {
+  .hoy-barras,
+  .hoy-horas {
+    gap: 2px;
+  }
+}

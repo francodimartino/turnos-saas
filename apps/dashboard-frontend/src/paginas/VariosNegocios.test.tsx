@@ -38,7 +38,7 @@ interface Opciones {
   negocios?: (typeof NORTE)[];
   conSesion?: boolean;
   /** Respuestas que reemplazan a las de siempre, por "METODO /ruta". */
-  rutas?: Record<string, (negocio: string | null) => RespuestaFalsa | undefined>;
+  rutas?: Record<string, (negocio: string | null) => RespuestaFalsa | Promise<RespuestaFalsa> | undefined>;
 }
 
 /** Un backend con estado: responde según el `X-Negocio-Id` de cada pedido. */
@@ -46,7 +46,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
   const pedidos: Pedido[] = [];
   let ingresado = conSesion;
 
-  function responder(clave: string, negocio: string | null): RespuestaFalsa {
+  function responder(clave: string, negocio: string | null): RespuestaFalsa | Promise<RespuestaFalsa> {
     const propia = rutas[clave]?.(negocio);
     if (propia) {
       if (clave === "POST /auth/login" || clave === "POST /auth/invitacion/aceptar") ingresado = true;
@@ -85,7 +85,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
       const cabeceras = new Headers(init?.headers);
       const negocio = cabeceras.get("X-Negocio-Id");
       pedidos.push({ clave, negocio, claveIdempotencia: cabeceras.get("Idempotency-Key") });
-      const r = responder(clave, negocio);
+      const r = await responder(clave, negocio);
       const status = r.status ?? 200;
       return new Response(status === 204 ? null : JSON.stringify(r.cuerpo ?? {}), { status });
     }),
@@ -154,7 +154,7 @@ describe("elegir negocio al ingresar", () => {
     montar("/");
     expect(await screen.findByRole("banner")).toHaveTextContent(NORTE.nombre);
     expect(screen.queryByRole("button", { name: /Cambiar de negocio/ })).not.toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(screen.queryByText(/Sesión iniciada como/)).not.toBeInTheDocument();
   });
 
@@ -267,7 +267,7 @@ describe("cambiar de negocio desde el encabezado", () => {
     await usuario.click(within(lista).getByRole("button", { name: SUR.nombre }));
 
     await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
-    expect(screen.getByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(screen.queryByText("Clienta de Norte")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: `Cambiar de negocio. Ahora: ${NORTE.nombre}` }),
@@ -278,13 +278,102 @@ describe("cambiar de negocio desde el encabezado", () => {
     expect(despues.every((p) => p.negocio === SUR.id)).toBe(true);
   });
 
+  it("en Hoy, con una hoja recién cerrada, no queda nada del negocio anterior", async () => {
+    const ve = (tenant: string | null) => ({ tenant_id: tenant, is_owner: false, permisos: ["view_bookings", "approve_bookings"] });
+    const hoy = (negocio: string | null) => ({
+      cuerpo: {
+        dia: "2030-03-06",
+        ahora: "2030-03-06T09:10:00-03:00",
+        cerrado: false,
+        titular: { linea1: negocio === NORTE.id ? "Titular de Norte." : "Titular de Sur.", linea2: "Vas bien." },
+        onda: [],
+        hueco: null,
+        tareas:
+          negocio === NORTE.id
+            ? [{ tipo: "recuperar", cantidad: 1, destinatarios: [{ end_customer_id: "c-1", customer_name: "Clienta de Norte", dias_desde_ultima: 56, intervalo_dias: 35, enviado: false }] }]
+            : [],
+      },
+    });
+    const { usuario } = await enNorte({
+      rutas: {
+        "GET /auth/sesion": (negocio) => ({ cuerpo: { user_id: "u-1", aal: "aal1", factor_mfa_id: null, ...ve(negocio) } }),
+        [`POST /auth/negocios/${NORTE.id}/entrar`]: () => ({ cuerpo: ve(NORTE.id) }),
+        [`POST /auth/negocios/${SUR.id}/entrar`]: () => ({ cuerpo: ve(SUR.id) }),
+        "GET /hoy": hoy,
+      },
+    });
+    expect(await screen.findByRole("heading", { name: "Titular de Norte. Vas bien." })).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Escribirle" }));
+    expect(screen.getByRole("dialog", { name: "Escribirle" })).toHaveTextContent("Clienta de Norte");
+    await usuario.keyboard("{Escape}");
+
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+
+    expect(await screen.findByRole("heading", { name: "Titular de Sur. Vas bien." })).toBeInTheDocument();
+    expect(screen.queryByText(/Norte\.|Clienta de Norte|Julia|Clienta/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("con notas sin guardar pregunta, y lo del negocio anterior no queda en pantalla ni se guarda en el nuevo", async () => {
+    conAncho(1366);
+    const fila = {
+      id: "c-1",
+      name: "Clienta de Norte",
+      phone: "+5491155500101",
+      email: null,
+      sin_cliente_identificable: false,
+      canales: [],
+      ultima_visita: null,
+      proximo_turno: null,
+      para_recuperar: false,
+    };
+    const ficha = { ...fila, visitas: 0, intervalo_dias: null, extra_data: {}, notas: "Nota de Norte" };
+    let soltar: () => void = () => undefined;
+    let lecturas = 0;
+    const retenida = new Promise<RespuestaFalsa>((ok) => (soltar = () => ok({ cuerpo: ficha })));
+    const puede = { is_owner: false, permisos: ["view_bookings", "manage_customers"] };
+    const { backend, usuario } = await enNorte(
+      {
+        rutas: {
+          "GET /auth/sesion": (negocio) => ({
+            cuerpo: { user_id: "u-1", tenant_id: negocio, aal: "aal1", factor_mfa_id: null, ...puede },
+          }),
+          [`POST /auth/negocios/${SUR.id}/entrar`]: () => ({ cuerpo: { tenant_id: SUR.id, ...puede } }),
+          "GET /clientes": (negocio) => ({ cuerpo: { clientes: negocio === NORTE.id ? [fila] : [], limite: 50, offset: 0 } }),
+          // La primera lectura abre la ficha; la segunda es la de antes de guardar, y queda retenida.
+          "GET /clientes/c-1": () => (++lecturas === 1 ? { cuerpo: ficha } : retenida),
+          "PATCH /clientes/c-1": () => ({ cuerpo: {} }),
+          "GET /packs": () => ({ cuerpo: { packs: [] } }),
+          "GET /servicios": () => ({ cuerpo: [] }),
+        },
+      },
+      "/clientes",
+    );
+    await usuario.click(await screen.findByRole("button", { name: /Clienta de Norte/ }));
+    await usuario.type(await screen.findByRole("textbox", { name: "Notas internas" }), " y algo más");
+
+    await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
+    await elegir(usuario, SUR.nombre);
+    expect(await screen.findByText("Tenés cambios sin guardar.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Salir igual" }));
+    await waitFor(() => expect(enElEncabezado(SUR)).toBeInTheDocument());
+    await act(async () => soltar());
+
+    expect(backend.de("PATCH /clientes/c-1")).toHaveLength(0);
+    expect(backend.de("GET /clientes/c-1").every((p) => p.negocio === NORTE.id)).toBe(true);
+    expect(screen.queryByText(/de Norte/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Notas internas" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Notas de|Nota de/)).not.toBeInTheDocument();
+  });
+
   it("el negocio nuevo no aparece nunca con la pantalla en la que estaba el anterior", async () => {
     const { backend, usuario } = await enNorte({ rutas: { "GET /clientes": () => ({ cuerpo: { clientes: [] } }) } }, "/clientes");
     await waitFor(() => expect(backend.de("GET /clientes")).toHaveLength(1));
 
     await usuario.click(screen.getByRole("button", { name: /Cambiar de negocio/ }));
     await elegir(usuario, SUR.nombre);
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
 
     // Si en algún render intermedio se viera Clientes ya con el negocio nuevo, habría pedido sus clientes.
     expect(backend.de("GET /clientes").map((p) => p.negocio)).toEqual([NORTE.id]);
@@ -505,7 +594,7 @@ describe("segundo factor a medias", () => {
     expect(screen.queryByRole("heading", { name: "Configurá la verificación en dos pasos" })).not.toBeInTheDocument();
 
     await usuario.click(screen.getByRole("button", { name: "Ir al inicio" }));
-    await screen.findByRole("heading", { name: "Panel" });
+    await screen.findByRole("region", { name: "Hoy" });
     vencida = true;
     await act(() => solicitar("/clientes").catch(() => undefined));
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
@@ -514,7 +603,7 @@ describe("segundo factor a medias", () => {
   it("desde el alta del segundo factor hay una salida al panel que lo abandona", async () => {
     const { usuario } = await elegirSurDesdeElPanel();
     await usuario.click(screen.getByRole("link", { name: "Volver al panel" }));
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(paso()).toBe(LIMPIO);
     expect(enElEncabezado(NORTE)).toBeInTheDocument();
   });
@@ -536,7 +625,7 @@ describe("segundo factor a medias", () => {
     await elegir(usuario, SUR.nombre);
     await screen.findByRole("heading", { name: "Verificación en dos pasos" });
     await usuario.click(screen.getByRole("link", { name: "Volver al panel" }));
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(paso()).toBe(LIMPIO);
   });
 

@@ -357,6 +357,28 @@ describe("sin sesión: código por email", () => {
     const [primero, segundo] = cuerpos(b, ANOTAR);
     expect(segundo).toEqual(primero);
   });
+
+  it("al reabrirla sin poder leer sus datos, el pedido sale con lo que había escrito", async () => {
+    let sesiones = 0;
+    const b = backend({
+      [SESION]: () => (sesiones++ === 0 ? SIN_SESION : CON_SESION),
+      [MIS_DATOS]: [errorDePrueba(500, "error_interno")],
+      [CODIGOS]: [CODIGO_ENVIADO],
+      [INICIAR]: [SESION_INICIADA],
+      [ANOTAR]: [errorDePrueba(503, "no_disponible_temporal"), { cuerpo: pedido() }],
+    });
+    await abrirHoja();
+    await escribirDatos();
+    await tocar(BOTON);
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
+    await screen.findByRole("button", { name: "Reintentar" });
+    await tocar("Cerrar");
+    await tocar(ENTRADA);
+    await tocar(BOTON);
+    await screen.findByText("Listo. Quedaste en la lista de espera.");
+    const [primero, segundo] = cuerpos(b, ANOTAR);
+    expect(segundo).toEqual(primero);
+  });
 });
 
 describe("con sesión", () => {
@@ -650,13 +672,12 @@ describe("pedidos activos y su baja", () => {
     await tocar("Ver o dar de baja mis pedidos");
     expect(screen.getByLabelText("Email")).toHaveFocus();
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
-    await tocar("Enviarme el código");
+    await tocar("Mandame el código");
     await codigos.llego;
-    expect(await screen.findByRole("button", { name: "Enviando el código…" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Mandando…" })).toBeDisabled();
     await sigueAbierta();
     await codigos.soltar(CODIGO_ENVIADO);
-    await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await tocar("Confirmar");
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
     expect(await screen.findByRole("button", { name: NOMBRE_BAJA })).toBeEnabled();
     expect(within(hoja()).getByRole("button", { name: "Cerrar" })).toBeEnabled();
     expect(hoja()).toContainElement(document.activeElement as HTMLElement);
@@ -710,9 +731,8 @@ describe("vence la sesión y entra otra persona", () => {
 
     await tocar("Ver o dar de baja mis pedidos");
     await userEvent.type(screen.getByLabelText("Email"), "beto@ejemplo.com");
-    await tocar("Enviarme el código");
-    await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await tocar("Confirmar");
+    await tocar("Mandame el código");
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
     await screen.findByText("Beto Gómez");
     await nueva.llego;
     expectCargando("Cargando tus pedidos…", 2);
@@ -839,9 +859,8 @@ describe("reenvío del código y confirmación del ingreso", () => {
     await abrirHoja();
     await tocar("Ver o dar de baja mis pedidos");
     await userEvent.type(screen.getByLabelText("Email"), "ana@ejemplo.com");
-    await tocar("Enviarme el código");
-    await userEvent.type(await screen.findByLabelText("Código"), "123456");
-    await tocar("Confirmar");
+    await tocar("Mandame el código");
+    await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
     await canje.llego;
     const confirmando = screen.getByRole("button", { name: "Confirmando…" });
     expect(confirmando).toBeDisabled();

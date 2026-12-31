@@ -7,8 +7,8 @@ y como mucho `MAXIMO_TAREAS`:
 - **aprobar:** turnos nuevos y cambios de horario que esperan la respuesta del negocio y no vencieron, de cualquier día.
 - **hueco:** las personas en lista de espera a las que les sirve el hueco destacado; `enviado` si ya se les avisó de
   un hueco de ese profesional que se pisa con él.
-- **confirmar:** turnos de hoy no cancelados ni por aprobar, con recordatorio enviado y sin respuesta del cliente;
-  `enviado` si ya se le volvió a recordar (dos o más envíos).
+- **confirmar:** turnos de hoy que todavía no empezaron, no cancelados ni por aprobar, con recordatorio enviado y sin
+  respuesta del cliente; `enviado` si ya se le volvió a recordar (dos o más envíos).
 - **recuperar:** un solo cliente. Si hoy ya se le escribió a uno para recuperarlo, ese (`enviado`); si no, el más
   atrasado respecto de su intervalo, sin los que ya recibieron el mensaje desde su última visita.
 
@@ -211,7 +211,8 @@ async def _avisar_del_hueco(
     return {"tipo": "hueco", "cantidad": len(destinatarios), "destinatarios": destinatarios}
 
 
-def _sin_confirmar(filas: list[Any], dia: date) -> dict[str, Any] | None:
+def _sin_confirmar(filas: list[Any], ahora: datetime) -> dict[str, Any] | None:
+    """A quién recordarle todavía tiene sentido: el turno empieza después de `ahora`."""
     destinatarios = [
         {
             "booking_id": f["id"],
@@ -223,10 +224,7 @@ def _sin_confirmar(filas: list[Any], dia: date) -> dict[str, Any] | None:
             "start_at": _local(f["inicio"]),
         }
         for f in filas
-        if f["inicio"].astimezone(ZONA_HORARIA).date() == dia
-        and f["status"] != "pending"
-        and f["recordatorios"]
-        and not f["cliente_confirmo"]
+        if f["inicio"] > ahora and f["status"] != "pending" and f["recordatorios"] and not f["cliente_confirmo"]
     ]
     if not destinatarios:
         return None
@@ -291,7 +289,7 @@ async def ver_hoy(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[str,
         for tarea in (
             await _por_aprobar(conn, tenant_id, ahora),
             await _avisar_del_hueco(conn, tenant_id, dia, ahora, hueco),
-            _sin_confirmar(turnos, dia),
+            _sin_confirmar(turnos, ahora),
         )
         if tarea is not None
     ]

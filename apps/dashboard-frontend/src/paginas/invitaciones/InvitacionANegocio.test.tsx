@@ -97,7 +97,7 @@ describe("aceptar la invitación a un negocio", () => {
     montar();
     await aceptarCuandoSePuede(usuario);
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.orden).toEqual(["aceptar", "refrescar", "entrar"]);
     expect(invitacionPendiente()).toBeNull();
   });
@@ -128,7 +128,7 @@ describe("aceptar la invitación a un negocio", () => {
     expect(await screen.findByText("Ingresá para aceptar la invitación.")).toBeInTheDocument();
     await ingresar(usuario);
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     const login = backend.llamadas.find((l) => l.clave === "POST /auth/login");
     expect(login?.cuerpo).toMatchObject({ tenant_user_id: ID });
     expect(backend.orden).toEqual(["aceptar", "refrescar", "entrar"]);
@@ -154,7 +154,7 @@ describe("aceptar la invitación a un negocio", () => {
     await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Verificar" }));
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.orden).toEqual(["aceptar", "refrescar", "entrar"]);
   });
 
@@ -208,7 +208,7 @@ describe("aceptar la invitación a un negocio", () => {
       }
 
       await usuario.click(await screen.findByRole("link", { name: "Ir al panel" }));
-      expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+      expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     },
   );
 

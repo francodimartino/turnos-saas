@@ -123,7 +123,7 @@ let cambiosEnCurso = 0;
 let persona: string | null = null;
 let alCambiarDePersona: (() => void) | null = null;
 
-export function anotarPersona(userId: string): void {
+export function recordarPersona(userId: string): void {
   persona = userId;
 }
 

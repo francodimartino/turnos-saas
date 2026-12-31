@@ -94,12 +94,15 @@ describe("solicitar: renovación ante 401", () => {
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
   });
 
-  it("un 429 del refresh no se reintenta", async () => {
+  it("un 429 del refresh no se reintenta ni da la sesión por perdida", async () => {
     const backend = instalarBackend({
       "GET /a": [SIN_SESION],
       "POST /auth/refrescar": [{ status: 429, cuerpo: { detail: { codigo: "demasiados_intentos" } } }],
     });
-    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 401 });
+    const alPerder = vi.fn();
+    registrarAlPerderSesion(alPerder);
+    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 429, codigo: "demasiados_intentos" });
+    expect(alPerder).not.toHaveBeenCalled();
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
   });
 

@@ -1,4 +1,4 @@
-import { anotarPersona, cambiandoDeSesion, cambiarDeSesion, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
 import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
@@ -142,6 +142,6 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
   const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
-  anotarPersona(sesion.userId);
+  recordarPersona(sesion.userId);
   return sesion;
 }

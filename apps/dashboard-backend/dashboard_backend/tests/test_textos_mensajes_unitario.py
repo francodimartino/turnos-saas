@@ -1,0 +1,89 @@
+"""El saludo de los textos de WhatsApp: un nombre que parece un enlace o una dirección no entra al mensaje.
+
+El nombre de la ficha lo escribe quien reserva, y WhatsApp vuelve clickeable lo que tenga forma de dirección. Cada caso
+se prueba en los cuatro textos que arma el módulo.
+"""
+
+from datetime import datetime, timezone
+
+import pytest
+
+from dashboard_backend import textos_mensajes as textos
+
+INICIO = datetime(2030, 3, 4, 13, 0, tzinfo=timezone.utc)  # noqa: UP017 (10:00 en Buenos Aires)
+ENLACE = "https://agendemos.ar/estetica-inventada"
+
+ARMADORES = {
+    "recordatorio": lambda n: textos.recordatorio(n, "Local", "Corte", "Profesional", INICIO, ENLACE),
+    "cambio": lambda n: textos.cambio(n, "Local", "Corte", "Profesional", INICIO, ENLACE),
+    "aviso_hueco": lambda n: textos.aviso_hueco(n, "Local", "Corte", "Profesional", INICIO, ENLACE),
+    "recuperacion": lambda n: textos.recuperacion(n, "Local", ENLACE),
+}
+
+CON_DIRECCION = {
+    "enlace_https": "https://premio-falso.example/x",
+    "enlace_http": "http://premio-falso.example",
+    "dominio_sin_esquema": "premio-falso.example",
+    "dominio_con_ruta": "premio-falso.example/x",
+    "dominio_corto": "bit.ly",
+    "www": "www.premio-falso.example",
+    "mayusculas": "PREMIO-FALSO.EXAMPLE",
+    "dominio_despues_del_nombre": "Juana premio-falso.example",
+    "dominio_internacional": "premio.рф",
+    "punycode": "premio.xn--p1ai",
+    "direccion_ip": "192.0.2.10",
+    "arroba": "juana@premio",
+    "arroba_suelta": "Juana @premio",
+    "barra": "Juana/premio",
+    "barra_invertida": "Juana\\premio",
+    "dos_puntos": "tel:12345",
+    "nombre_con_punto_entre_palabras": "Ana.Maria",
+    "punto_ideografico": "premio-falso。example",
+    "punto_de_ancho_completo": "premio-falso．example",
+    "punto_ideografico_angosto": "premio-falso｡example",
+    "punto_guia": "premio-falso․example",
+    "letras_de_ancho_completo": "ｐｒｅｍｉｏ．ｃｏｍ",
+    "barra_de_ancho_completo": "premio／x",
+    "barra_de_fraccion": "premio⁄x",
+    "barra_de_division": "premio∕x",
+    "arroba_de_ancho_completo": "juana＠premio",
+    "dos_puntos_de_ancho_completo": "tel：12345",
+    "dos_puntos_de_proporcion": "tel∶12345",
+    "espacio_de_ancho_cero": "premio-falso.\u200bexample",
+    "guion_blando": "premio-falso\u00ad.ex\u00adample",
+    "marca_invisible_combinante": "premio-falso.\u034fexample",
+    "selector_de_variacion": "premio-falso.\ufe0fexample",
+    "relleno_hangul": "premio-falso.\u3164example",
+    "control": "premio-falso.\x00example",
+}
+
+NOMBRES_REALES = {
+    "María José": "María",
+    "D'Angelo": "D'Angelo",
+    "O’Connor": "O’Connor",
+    "Pérez-Gómez": "Pérez-Gómez",
+    "J. P. López": "J.",
+    "J.P. López": "J.P.",
+    "Ma. Eugenia": "Ma.",
+    "M.ª José": "M.ª",
+    "Juana.": "Juana.",
+    "Agustín Núñez Jr.": "Agustín",
+    "Zoë": "Zoë",
+    "Jose\u0301": "Jose\u0301",
+    "Gal·la": "Gal·la",
+    "Ana 💅": "Ana",
+}
+
+
+@pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
+@pytest.mark.parametrize("nombre", CON_DIRECCION.values(), ids=CON_DIRECCION)
+def test_un_nombre_con_forma_de_direccion_no_entra_al_texto(armar, nombre):
+    texto = armar(nombre)
+    assert texto.startswith("Hola. ")
+    assert texto == armar(None)
+
+
+@pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
+@pytest.mark.parametrize(("nombre", "de_pila"), NOMBRES_REALES.items(), ids=NOMBRES_REALES)
+def test_un_nombre_real_se_conserva_en_el_saludo(armar, nombre, de_pila):
+    assert armar(nombre).startswith(f"Hola {de_pila}. " if not de_pila.endswith(".") else f"Hola {de_pila}")

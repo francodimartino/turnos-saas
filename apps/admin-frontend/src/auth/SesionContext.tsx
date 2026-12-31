@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { contarSesiones, registrarAlCambiarDePersona, registrarAlPerderSesion } from "../api/cliente";
+import { contarSesiones, ErrorApi, registrarAlCambiarDePersona, registrarAlPerderSesion } from "../api/cliente";
 import { cerrarSesion, esSinAcceso, obtenerSesion, type Sesion } from "../api/auth";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -9,6 +9,8 @@ export type EstadoSesion =
   | { estado: "anonima" }
   /** Hay sesión de Supabase pero la cuenta no es admin de la plataforma: nunca ve el panel. */
   | { estado: "sin_acceso" }
+  /** El servidor respondió 429: no se sabe quién es, y no es lo mismo que no haber ingresado. */
+  | { estado: "limitada" }
   | { estado: "activa"; sesion: Sesion };
 
 interface ValorSesion {
@@ -25,6 +27,12 @@ interface ValorSesion {
 }
 
 const Contexto = createContext<ValorSesion | null>(null);
+
+/** Un 429 no cierra lo que está abierto; sin sesión cargada, se avisa y se deja reintentar. */
+function trasElError(e: unknown): (antes: EstadoSesion) => EstadoSesion {
+  if (e instanceof ErrorApi && e.estado === 429) return (antes) => (antes.estado === "activa" ? antes : { estado: "limitada" });
+  return () => estadoDeError(e);
+}
 
 function estadoDeError(e: unknown): EstadoSesion {
   // 401 (sin sesión o refresh vencido), 403 por falta de MFA (aal1) o red caída: no hay sesión utilizable.
@@ -56,7 +64,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       return sesion;
     } catch (e) {
       // Con otra sesión en el medio, este error no dice nada de la de ahora.
-      if (contarSesiones() === alEmpezar) setEstado(estadoDeError(e));
+      if (contarSesiones() === alEmpezar) setEstado(trasElError(e));
       return null;
     }
   }, [aplicarSesion]);
@@ -68,7 +76,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     const sigue = () => vigente && contarSesiones() === alEmpezar;
     obtenerSesion().then(
       (sesion) => sigue() && aplicarSesion(sesion),
-      (e: unknown) => sigue() && setEstado(estadoDeError(e)),
+      (e: unknown) => sigue() && setEstado(trasElError(e)),
     );
     return () => {
       vigente = false;

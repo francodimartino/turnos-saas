@@ -4,10 +4,13 @@
  */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cerrarSesion, login, obtenerSesion } from "../api/auth";
 import { ErrorApi, registrarAlCambiarDePersona, registrarAlPerderSesion, solicitar } from "../api/cliente";
+import { mensajeDeError } from "../compartido/mensajesDeError";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
+import { RutaProtegida } from "./RutaProtegida";
 import { ProveedorSesion, useSesion } from "./SesionContext";
 
 interface Respuesta {
@@ -297,5 +300,52 @@ describe("otra persona ingresó en otra pestaña", () => {
     await waitFor(() => expect(api.cuantas("GET /auth/sesion")).toBe(3));
     await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
     expect(screen.getByTestId("paso")).toHaveTextContent("ninguno");
+  });
+});
+
+describe("tope de pedidos (429)", () => {
+  const TOPE: Respuesta = { status: 429, cuerpo: { detail: { codigo: "demasiados_pedidos" } } };
+  const panel = () =>
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <Routes>
+            <Route path="/login" element={<p>Ingreso</p>} />
+            <Route element={<RutaProtegida />}>
+              <Route index element={<p>Panel</p>} />
+            </Route>
+          </Routes>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+
+  it("al cargar la sesión avisa y deja reintentar, sin mandar al ingreso", async () => {
+    let cargas = 0;
+    backend({ "GET /auth/sesion": () => (++cargas === 1 ? TOPE : SESION) });
+    panel();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("demasiados pedidos");
+    expect(screen.queryByText("Ingreso")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Panel")).toBeInTheDocument();
+  });
+
+  it("al volver a cargarla con el panel abierto no lo cierra", async () => {
+    let cargas = 0;
+    const api = backend({ "GET /auth/sesion": () => (++cargas === 1 ? SESION : TOPE) });
+    await montar();
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(api.cuantas("GET /auth/sesion")).toBe(2));
+    expect(screen.getByTestId("estado")).toHaveTextContent("activa");
+  });
+
+  it("en el refresco no da la sesión por perdida", async () => {
+    backend({ "GET /tenants": () => SIN_SESION, "POST /auth/refrescar": () => TOPE });
+    const perdida = vi.fn();
+    registrarAlPerderSesion(perdida);
+    const error = await solicitar("/tenants").catch((e: unknown) => e);
+    expect(error).toMatchObject({ estado: 429, codigo: "demasiados_pedidos" });
+    expect(mensajeDeError(error)).toContain("demasiados pedidos");
+    expect(perdida).not.toHaveBeenCalled();
   });
 });

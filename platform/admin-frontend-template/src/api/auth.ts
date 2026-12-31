@@ -1,5 +1,5 @@
 import { mensajeDeError } from "../compartido/mensajesDeError";
-import { anotarPersona, cambiandoDeSesion, cambiarDeSesion, ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
 import type { Esquemas } from "./tipos";
 
 export type RespuestaLogin = Esquemas["SiguientePasoOut"];
@@ -91,7 +91,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
   const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
-  anotarPersona(sesion.userId);
+  recordarPersona(sesion.userId);
   return sesion;
 }
 

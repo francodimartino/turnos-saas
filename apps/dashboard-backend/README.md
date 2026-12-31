@@ -95,8 +95,8 @@ contadores viven en el proceso: con varias instancias cada una cuenta por separa
 | `LOGIN_LIMITE_IP` | 20 | Intentos por IP en la ventana (entero >= 1). |
 | `LOGIN_LIMITE_EMAIL` | 5 | Intentos fallidos por email en la ventana (entero >= 1). |
 | `LOGIN_LIMITE_REFRESCO` | 60 | Intentos por IP en la ventana en `/auth/refrescar`, con contador propio (entero >= 1). |
-| `PANEL_LIMITE_PEDIDOS_SESION` | 300 | Pedidos por minuto de una sesión a la API autenticada (`tope_pedidos.py`): 429 `demasiados_pedidos` con `Retry-After` (entero >= 1). |
-| `PANEL_LIMITE_PEDIDOS_NEGOCIO` | 300 | Lo mismo por negocio, sumando sus sesiones; se cuenta con la pertenencia ya validada (entero >= 1). En memoria: cada instancia cuenta por separado. El aviso `tope_de_pedidos` dice el `tenant_id` cuando se conoce; en el de sesión es el último negocio validado en ella (en memoria, hasta 10.000 sesiones) y falta si no hay ninguno o el pedido declara otro. |
+| `PANEL_LIMITE_PEDIDOS_SESION` | 300 | Pedidos por minuto de una sesión a la API autenticada (`tope_pedidos.py` sobre `turnos_http.tope_pedidos`): 429 `demasiados_pedidos` con `Retry-After` (entero >= 1). |
+| `PANEL_LIMITE_PEDIDOS_NEGOCIO` | 900 | Lo mismo por negocio, sumando sus sesiones (una sola sesión llega antes a su propio tope); se cuenta con la pertenencia ya validada (entero >= 1). En memoria: cada instancia cuenta por separado. El aviso `tope_de_pedidos` dice el `tenant_id` cuando se conoce; en el de sesión es el último negocio validado en ella (en memoria, hasta 10.000 sesiones) y falta si no hay ninguno o el pedido declara otro. |
 | `LOGIN_VENTANA_SEG` | 900 | Ventana de ambos límites, en segundos (entero >= 1). |
 | `REAUTENTICACION_TOTP_SEG` | 300 | Antigüedad máxima del último código TOTP para cambiar la propia contraseña o el email (de 30 a 43200; fuera de rango el servicio no arranca). |
 | `RESEND_API_KEY`, `EMAIL_REMITENTE` | (obligatorias en producción) | Emails de la cuenta: el enlace del cambio de email y el aviso al viejo. En desarrollo pueden faltar las dos juntas (el cambio responde 503); una sola es un error. |
@@ -310,7 +310,7 @@ No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); bo
 | Método y ruta | Permiso (§2.4) | Resultado |
 |---|---|---|
 | `GET /turnos?desde=&hasta=&estado=&professional_id=&cambio_pendiente=` | `view_bookings` | Turnos que se superponen con el rango (fechas con zona horaria), vía `turnos_queries`. Con `cambio_pendiente=true` solo los que tienen un cambio de horario por resolver (vigente, o vencido que el job todavía no revirtió) y el rango es opcional; sin esa marca `desde` y `hasta` son obligatorios (422 `rango_requerido`). Cada turno trae `starts_at_propuesto`, `ends_at_propuesto` y `cambio_pendiente_expira_at` (nulos si no hay cambio), `recordatorio_enviado` y `cliente_confirmo`; nunca las notas. |
-| `GET /turnos/{id}` | `view_bookings` | Detalle, con `recordatorio_enviado`, `cliente_confirmo` y las `notas` internas de la ficha. 404 si no existe o es de otro tenant. |
+| `GET /turnos/{id}` | `view_bookings` | Detalle, con `recordatorio_enviado`, `cliente_confirmo` y las `notas` internas de la ficha. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva (§6.3 de `ARCHITECTURE.md`); el listado de turnos no. |
 | `POST /turnos` | `approve_bookings` | Alta del negocio: nace `confirmed`, dura lo que el servicio; `booking_pack_id` opcional consume una sesión. |
 | `POST /turnos/{id}/aprobar`, `/rechazar` | `approve_bookings` o el profesional vinculado (`professionals.tenant_user_id`) | `pending` a `confirmed` / `cancelled`. `/rechazar` admite un cuerpo opcional `{motivo}`: hasta 200 caracteres y sin caracteres de control (422 si no cumple). El cliente lo ve en el aviso y en sus turnos de la web. |
 | `POST /turnos/{id}/cambio/aprobar`, `/rechazar` | `approve_bookings` (el profesional vinculado solo no alcanza) | Resuelven con `turnos_dominio` el cambio de horario que pidió el cliente: aprobar mueve el turno al horario propuesto, rechazar conserva el original (también si ya venció). Dejan `audit_log` (`booking_change_approved` / `booking_change_rejected`) y encolan, en la misma transacción, el aviso `cambio_horario_aprobado` / `cambio_horario_rechazado` al cliente por la regla única de canales; tras el COMMIT se sincroniza Calendar y se envía solo si la ficha tiene un único Telegram verificado (si no, `aviso: pendiente_de_envio`). Errores: 404 `turno_no_encontrado`, 409 `cambio_no_pendiente` (sin cambio o ya resuelto), 409 `cambio_vencido` (venció o el turno ya empezó; solo se puede rechazar), 409 `horario_ocupado` (el horario nuevo lo ocupó otro turno) y 409 `operacion_concurrente`. |
@@ -345,17 +345,17 @@ Las reglas y el SQL están en `agenda.py` y `lista_espera.py`, sin FastAPI; el d
 
 ## Mensajes de WhatsApp a mano (`rutas_mensajes.py`)
 
-Todas exigen `approve_bookings`. El sistema no manda nada; un borrador no registra ningún envío (`ARCHITECTURE.md` §7.1).
+Todas exigen `approve_bookings`. El sistema no manda nada; un borrador no registra ningún envío (`ARCHITECTURE.md` §7.1). El texto saluda sin nombre si el de la ficha tiene forma de enlace o de dominio, una arroba, barras o dos puntos.
 
 | Método y ruta | Cuerpo | Resultado |
 |---|---|---|
 | `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`). |
 | `POST /mensajes/borradores/cambio` | `{booking_id}` | Igual, para turnos `pending` o `confirmed` sin empezar. |
 | `POST /mensajes/borradores/recuperacion` | `{end_customer_id}` | Igual, con la página de reservas del negocio (sin token). |
-| `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}]}`: un aviso de hueco por persona compatible. 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`. |
+| `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}]}`: un aviso de hueco por persona compatible. 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`, y 422 `parametros_invalidos` con fechas fuera de los años 2000 a 2100. |
 | `POST /mensajes/envios` | `{tipo, booking_id \| aviso_hueco_id \| end_customer_id}` e `Idempotency-Key` | 201 `{id, tipo, end_customer_id, booking_id, aviso_hueco_id, confirmado_at}`. Sin la cabecera, 422 `clave_idempotencia_requerida`; referencia que no es la del tipo, 422 `referencia_invalida`. |
 
-Una ficha anonimizada o sin teléfono válido es 409 (`ficha_anonimizada`, `sin_telefono`); lo de otro negocio, 404. Los enlaces se arman con `WEB_ORIGIN` (por defecto `https://agendemos.ar`). Tope por negocio y hora: 300 borradores y 300 envíos (429 `demasiados_mensajes`).
+Una ficha anonimizada o sin teléfono válido es 409 (`ficha_anonimizada`, `sin_telefono`); lo de otro negocio, 404. Los enlaces se arman con `WEB_ORIGIN` (por defecto `https://agendemos.ar`). Tope por negocio y hora: 300 borradores y 300 envíos (429 `demasiados_mensajes`). Un hueco toma el cupo de todos sus enlaces antes de emitir el primero: si no alcanza, no emite ninguno ni gasta cupo.
 
 ## Altas idempotentes (`idempotencia.py`)
 

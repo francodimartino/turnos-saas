@@ -84,7 +84,7 @@ let cambiosEnCurso = 0;
 let persona: string | null = null;
 let alCambiarDePersona: (() => void) | null = null;
 
-export function anotarPersona(userId: string): void {
+export function recordarPersona(userId: string): void {
   persona = userId;
 }
 
@@ -156,15 +156,19 @@ function renovarSesion(): Promise<boolean> {
   const sesion = sesiones;
   const promesa: Promise<boolean> = (async () => {
     let ok = false;
+    let limite: Response | null = null;
     try {
       const r = await fetch(`${URL_API}/auth/refrescar`, { method: "POST", credentials: "include" });
       if (r.ok) ok = true;
+      else if (r.status === 429) limite = r;
     } catch {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
     }
     // La sesión cambió mientras se renovaba: el resultado no dice nada de la de ahora.
     if (sesion !== sesiones) return false;
     if (ok) return sigueLaMismaPersona(sesion);
+    // Un tope de pedidos no dice nada de la sesión: no se la da por perdida.
+    if (limite !== null) throw await errorDeRespuesta(limite);
     sesionPerdida = true;
     sesiones += 1;
     persona = null;

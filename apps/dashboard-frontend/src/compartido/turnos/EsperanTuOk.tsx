@@ -1,13 +1,15 @@
 import { useId, type ReactNode } from "react";
 import { LIMITE_TURNOS, type Turno } from "../../api/turnos";
-import { Boton } from "../../compartido/ui/Boton";
-import { EstadoCargando } from "../../compartido/ui/Estados";
-import { Hoja } from "../../compartido/ui/Hoja";
+import { Boton } from "../ui/Boton";
+import { EstadoCargando } from "../ui/Estados";
+import { Hoja } from "../ui/Hoja";
+import { TrasUnMomento } from "../TrasUnMomento";
 import { AccionesTurno } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, horaDe } from "./fechas";
 import { nombreCompleto, pedidoVencido } from "./personas";
 import type { Pedidos } from "./usePedidos";
+import "./turnos.css";
 
 /** "mié 30 10:00" */
 const corto = (iso: string) => `${diaCorto(diaDe(iso))} ${horaDe(iso)}`;
@@ -51,15 +53,21 @@ interface Props {
   alCerrar: () => void;
   /** Lo que se hizo o falló: se muestra dentro de la hoja mientras está abierta. */
   aviso: ReactNode;
+  /** Ver `Hoja`: mientras se espera al servidor no se cierra. */
+  bloqueada?: boolean;
 }
 
 /** Hoja "Esperan tu OK": turnos nuevos y cambios de horario, cada grupo ordenado por vencimiento. */
-export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Props) {
+export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloqueada }: Props) {
   const { nuevos, cambios, carga, error, reintentar } = pedidos;
   return (
-    <Hoja titulo="Esperan tu OK" alCerrar={alCerrar}>
+    <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={bloqueada}>
       {aviso}
-      {carga === "cargando" && <EstadoCargando />}
+      {carga === "cargando" && (
+        <TrasUnMomento>
+          <EstadoCargando />
+        </TrasUnMomento>
+      )}
       {error && (
         <>
           <p role="alert">{error}</p>

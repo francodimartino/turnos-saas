@@ -608,12 +608,22 @@ def test_los_topes_del_panel_que_declara_la_documentacion_son_los_que_tiene_el_c
     panel = RAIZ / "apps/dashboard-backend/dashboard_backend"
     assert "contar_negocio(" in (panel / "dependencias.py").read_text(encoding="utf-8")
     modulo = (panel / "tope_pedidos.py").read_text(encoding="utf-8")
-    assert "LIMITE_SESION_DEFECTO = 300" in modulo and "LIMITE_NEGOCIO_DEFECTO = 300" in modulo
-    assert "VENTANA_SEG = 60" in modulo and "LimitadorIntentos(" in modulo
+    comun = (RAIZ / "apps/shared/turnos_http/tope_pedidos.py").read_text(encoding="utf-8")
+    assert "LIMITE_SESION_DEFECTO = 300" in comun and "LIMITE_NEGOCIO_DEFECTO = 900" in modulo
+    assert "VENTANA_SEG = 60" in comun and "LimitadorIntentos(" in comun
+    assert (
+        "class TopePedidos(TopePorSesion[IdentidadDashboard]):" in modulo
+        and "LimitadorIntentos(por_negocio, VENTANA_SEG" in modulo
+    )
+    administracion = RAIZ / "apps/admin-backend/admin_backend"
+    assert "app.state.tope_pedidos = TopePorSesion(" in (administracion / "app.py").read_text(encoding="utf-8")
+    assert "LIMITE_SESION_DEFECTO" in (administracion / "config.py").read_text(encoding="utf-8")
     fila = next(x for x in _leer("modelo-amenazas.md").splitlines() if x.startswith("| D | Un negocio consume"))
+    assert "La API de administración tiene el suyo, solo por sesión (300 por minuto" in fila
     for texto in (
         "tope de pedidos por sesión y por negocio",
-        "300 por minuto",
+        "300 por minuto por sesión",
+        "900 por negocio",
         "demasiados_pedidos",
         "invitaciones de staff",
         "cambio de email",
@@ -768,21 +778,21 @@ def test_web_reservas_se_describe_con_los_privilegios_que_tiene_el_inventario():
     assert "`id`, `name` y `settings`" in fila
 
 
-def test_el_tope_global_de_pedidos_de_codigo_es_un_seudonimo_sin_plazo_garantizado():
+def test_el_tope_global_de_pedidos_de_codigo_es_un_seudonimo_que_poda_el_job_con_su_plazo():
     migracion = (RAIZ / "supabase/migrations/20260103004570_pedidos_codigo_web_global.sql").read_text(encoding="utf-8")
     assert (
         "email_hash text not null" in migracion and "tenant_id" not in migracion.split("create table")[1].split(");")[0]
     )
-    # la única poda está dentro de la función; el job de vencimiento no la incluye
-    assert "delete from public.pedidos_codigo_web_global" in migracion
-    poda = (RAIZ / "supabase/migrations/20260103004630_poda_global_web.sql").read_text(encoding="utf-8")
-    assert "pedidos_codigo_web_global" not in poda
+    proceso = (RAIZ / "apps/jobs/jobs_vencimiento/proceso.py").read_text(encoding="utf-8")
+    assert "select public.podar_pedidos_codigo_web_global()" in proceso
     mapa = _leer("mapa-datos.md")
     fila = next(x for x in mapa.splitlines() if x.startswith("| Hash de email e IP en topes anti-abuso"))
-    for dato in ("`email_hash`", "seudónimo", "no la poda ese job", "sin pedidos nuevos quedan sin plazo"):
+    for dato in ("`email_hash`", "seudónimo", "`pedidos_codigo_web_global`", "60 minutos", "15 minutos"):
         assert dato in fila, dato
     cobertura = next(x for x in mapa.splitlines() if x.startswith("| `pedidos_codigo_web_global`"))
-    assert "seudónimo" in cobertura and "sin plazo" in cobertura and "solo conteos" not in mapa
+    for dato in ("seudónimo", "job de vencimiento", "60 minutos", "15 minutos"):
+        assert dato in cobertura, dato
+    assert "sin plazo" not in fila + cobertura and "solo conteos" not in mapa
 
 
 def test_deploy_no_repite_la_verificacion_de_la_regla_de_borde_y_architecture_no_promete_proteger_main():

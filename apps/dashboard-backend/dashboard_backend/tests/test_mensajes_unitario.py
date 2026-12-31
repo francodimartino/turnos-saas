@@ -178,8 +178,20 @@ async def test_el_nombre_no_mete_lineas_ni_caracteres_de_control_en_el_texto():
     r = await _pedir(app, headers, "/mensajes/borradores/recuperacion", {"end_customer_id": str(ficha)})
 
     texto = r.json()["texto"]
-    assert texto.startswith("Hola Juana.") and "Local falso" in texto
+    assert texto.startswith("Hola. ") and "Local falso" in texto and "otro" not in texto
     assert not any(c in texto for c in "‮\x00\n\r")
+
+
+async def test_un_nombre_con_direccion_no_se_saluda_pero_se_muestra_como_esta_en_la_ficha():
+    conn = ConnMensajes()
+    ficha = conn.ficha(nombre="premio-falso.example")
+    app, headers = armar(conn)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/recuperacion", {"end_customer_id": str(ficha)})
+
+    b = r.json()
+    assert b["texto"].startswith("Hola. ") and "premio-falso" not in b["texto"] + b["whatsapp_url"]
+    assert b["customer_name"] == "premio-falso.example"
 
 
 async def test_sin_nombre_saluda_igual():
@@ -380,6 +392,39 @@ async def test_un_rango_al_reves_o_sin_zona_es_422():
     for cuerpo in (invertido, sin_zona):
         r = await _pedir(app, headers, "/mensajes/borradores/hueco", cuerpo)
         assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("campo", ["start_at", "end_at"])
+@pytest.mark.parametrize("fecha", ["0001-01-01T00:00:00", "9999-12-31T23:59:00"])
+@pytest.mark.parametrize("desfase", ["Z", "+14:00", "-12:00", "-03:00"])
+async def test_una_fecha_extrema_en_un_hueco_es_422(campo, fecha, desfase):
+    conn = ConnMensajes()
+    ana = conn.atiende()
+    conn.espera()
+    app, headers = armar(conn)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/hueco", {**_hueco(ana, 9, 12), campo: fecha + desfase})
+
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["codigo"] == "parametros_invalidos"
+    assert conn.avisos == []
+
+
+async def test_un_hueco_que_no_entra_en_el_cupo_no_emite_enlaces_ni_lo_consume():
+    conn = ConnMensajes()
+    profesional = conn.atiende()
+    ficha = conn.espera()
+    conn.espera()
+    app, headers = armar(conn)
+    app.state.tope_mensajes = m.TopeMensajes(borradores=1, envios=1)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/hueco", _hueco(profesional, 9, 12))
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (429, "demasiados_mensajes")
+    assert int(r.headers["Retry-After"]) > 0
+    assert conn.avisos == [] and conn.auditoria == []
+    otro = await _pedir(app, headers, "/mensajes/borradores/recuperacion", {"end_customer_id": str(ficha)})
+    assert otro.status_code == 200, otro.text
 
 
 # --- confirmación del envío -----------------------------------------------------------------------------------------

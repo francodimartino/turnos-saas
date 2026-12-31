@@ -47,10 +47,9 @@ describe("temaDelNegocio", () => {
     for (const valor of Object.values(variablesDelTema(tema))) expect(valor).toMatch(/^#[0-9A-F]{6}$/);
   });
 
-  it("el color por defecto es el violeta de la marca, cumple AA con su texto y no hay color secundario", () => {
+  it("el color por defecto es el violeta de la marca y no hay color secundario", () => {
     const tema = temaDelNegocio(null);
     expect(tema.principal).toBe("#3A1FC4");
-    expect(contraste(tema.principal, tema.textoPrincipal)).toBeGreaterThanOrEqual(4.5);
     expect(variablesDelTema(tema)).not.toHaveProperty("--secundario");
   });
 });
@@ -58,7 +57,7 @@ describe("temaDelNegocio", () => {
 describe("contraste AA con cualquier color del negocio", () => {
   const colores = muestra();
 
-  it("el texto de botones y horarios elegidos (blanco o negro) tiene al menos 4,5:1 sobre el color principal", () => {
+  it("el texto sobre un color (blanco o negro) tiene al menos 4,5:1", () => {
     for (const color of colores) {
       const texto = textoSobre(color);
       expect(contraste(color, texto), `${color} con ${texto}`).toBeGreaterThanOrEqual(4.5);
@@ -91,19 +90,8 @@ describe("contraste AA con cualquier color del negocio", () => {
   });
 });
 
-describe("el color del negocio ocupa el lugar del violeta", () => {
-  it("pisa las variables de marca y conserva el resto de la paleta", () => {
-    const variables = variablesDelTema(temaDelNegocio("#0B4F8A"));
-    expect(variables["--violeta"]).toBe("#0B4F8A");
-    expect(variables["--ui-boton"]).toBe("#0B4F8A");
-    for (const nombre of ["--tinta", "--papel", "--amarillo", "--durazno", "--menta", "--lila", "--linea", "--ui-fondo", "--ui-tinta"])
-      expect(variables).not.toHaveProperty(nombre);
-  });
-
-  it("el texto sobre ese color tiene al menos 4,5:1", () => {
-    for (const color of muestra()) {
-      const variables = variablesDelTema(temaDelNegocio(color));
-      expect(contraste(variables["--violeta"]!, variables["--sobre-violeta"]!), color).toBeGreaterThanOrEqual(4.5);
-    }
+describe("en las páginas sobre el papel", () => {
+  it("el color del negocio solo llega al talón: no pisa los colores de la marca", () => {
+    expect(variablesDelTema(temaDelNegocio("#0B4F8A"))).toEqual({ "--negocio-acento": "#0B4F8A" });
   });
 });

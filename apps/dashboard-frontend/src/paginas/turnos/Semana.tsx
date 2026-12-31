@@ -1,7 +1,7 @@
 import type { Turno } from "../../api/turnos";
 import { clases } from "../../compartido/ui/clases";
-import { diaDeColumna, horaDe } from "./fechas";
-import { nombreCompleto, nombreDePila, pideCambio } from "./personas";
+import { diaDeColumna, horaDe } from "../../compartido/turnos/fechas";
+import { nombreCompleto, nombreDePila, pideCambio } from "../../compartido/turnos/personas";
 
 export interface DiaDeSemana {
   dia: string;

@@ -20,6 +20,7 @@ import {
 import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
+import { anotarPersona } from "../api/personaActiva";
 import { atarInvitacionASesion, invitacionConSesion, olvidarInvitacion } from "./invitacionPendiente";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -178,6 +179,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   /** Guarda el resultado y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
   const aplicar = useCallback((r: Resultado) => {
     if (r.factorMfaId !== null) recordarFactorMfa(r.factorMfaId);
+    anotarPersona(r.estado.estado === "activa" ? r.estado.sesion : null);
     setNegocios(r.negocios);
     setEstado(r.estado);
   }, []);
@@ -280,6 +282,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const limpiarSesion = useCallback(
     (olvidarLaInvitacion: boolean) => {
       huboSesion.current = false;
+      anotarPersona(null);
       olvidarNegocio();
       reiniciarClavesPendientes();
       // En una computadora compartida, la próxima cuenta no tiene que retomar la invitación de esta.
