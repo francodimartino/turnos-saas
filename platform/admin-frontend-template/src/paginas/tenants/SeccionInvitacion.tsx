@@ -77,7 +77,7 @@ export function SeccionInvitacion({
       <h3>Invitación</h3>
       {pendiente && (
         <>
-          <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla. Si el email ya tiene cuenta, se le suma el negocio sin invitación nueva.</p>
+          <p>La invitación al dueño no se pudo enviar. El nombre y el email ya están guardados: alcanza con reenviarla. Si el email tiene una cuenta ya confirmada, se le suma el negocio sin invitación nueva.</p>
           <Campo
             etiqueta="Corregir el nombre del dueño (opcional)"
             maxLength={120}

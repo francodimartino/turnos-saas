@@ -468,14 +468,44 @@ async def test_alta_con_un_slug_repetido_es_409_y_no_invita_a_nadie_aunque_el_se
     assert conn.auditoria == []
 
 
-async def test_alta_con_el_email_de_una_cuenta_existente_no_llama_al_servicio_de_invitaciones():
-    app, conn, auth, _ = _app_panel(AuthAdminSimulada(FALLAS["http_503"]))
+def _alta_de_quien_ya_tiene_cuenta(respuesta_del_invite):
+    """El email ya tiene cuenta y una invitación pendiente en otro negocio."""
+    app, conn, auth, _ = _app_panel(AuthAdminSimulada(respuesta_del_invite, solo="invitar"))
     conn.crear_negocio(con_cuenta=False, email_pendiente=EMAIL_OWNER.upper(), slug="otro")
     conn.cuentas[EMAIL_OWNER.lower()] = cuenta = uuid.uuid4()
+    return app, conn, auth, cuenta
+
+
+def _vinculados(conn, cuenta):
+    return [o["auth_user_id"] for o in conn.owners.values()].count(cuenta)
+
+
+async def test_alta_con_una_cuenta_confirmada_la_vincula_y_avisa_en_vez_de_invitar():
+    app, conn, auth, cuenta = _alta_de_quien_ya_tiene_cuenta(
+        lambda request: httpx.Response(422, json={"error_code": "email_exists"})
+    )
     r = await http(app).post("/tenants", json=CUERPO_ALTA, headers=bearer())
     assert r.status_code == 201 and r.json()["estado_invitacion"] == "ok" and r.json()["cuenta_existente"] is True
-    assert auth.llamadas == [] and len(conn.tenants) == 2
-    assert [o["auth_user_id"] for o in conn.owners.values()].count(cuenta) == 1
+    assert auth.pasos() == ["invitar"] and len(conn.tenants) == 2
+    assert _vinculados(conn, cuenta) == 1
+
+
+async def test_alta_con_una_cuenta_sin_confirmar_invita_y_responde_como_con_una_cuenta_nueva():
+    app, conn, auth, cuenta = _alta_de_quien_ya_tiene_cuenta(
+        lambda request: httpx.Response(200, json={"id": str(conn.cuentas[EMAIL_OWNER.lower()])})
+    )
+    r = await http(app).post("/tenants", json=CUERPO_ALTA, headers=bearer())
+    assert r.status_code == 201 and r.json()["estado_invitacion"] == "ok" and r.json()["cuenta_existente"] is False
+    assert auth.pasos() == ["invitar"]
+    assert _vinculados(conn, cuenta) == 1
+
+
+async def test_alta_con_una_cuenta_existente_y_la_api_caida_queda_pendiente_de_reenviar():
+    # Sin respuesta de la API no se sabe si la cuenta confirmó: no se vincula, para que el reenvío pueda invitarla.
+    app, conn, auth, cuenta = _alta_de_quien_ya_tiene_cuenta(FALLAS["http_503"])
+    r = await http(app).post("/tenants", json=CUERPO_ALTA, headers=bearer())
+    assert r.status_code == 201 and r.json()["estado_invitacion"] == "invite_pendiente"
+    assert r.json()["cuenta_existente"] is False and _vinculados(conn, cuenta) == 0
 
 
 async def test_altas_simultaneas_del_mismo_slug_con_el_servicio_roto_crean_un_solo_negocio():

@@ -12,7 +12,7 @@ interface Creado {
   tenantId: string;
   /** `"ok"` o `"invite_pendiente"` (el contrato lo publica como string). */
   estado: string;
-  /** El email ya tenía cuenta: se le sumó el negocio, sin invitación nueva. */
+  /** La cuenta del email ya estaba confirmada: se le sumó el negocio, sin invitación nueva. */
   cuentaExistente: boolean;
   /** A quién se le mandó la invitación; solo se muestra en la confirmación. */
   email: string;
@@ -144,7 +144,7 @@ export function NuevoTenant() {
           />
           <Campo
             etiqueta="Email del dueño"
-            ayuda="Recibe la invitación para entrar al panel del negocio. Si el email ya tiene cuenta, se le suma el negocio sin invitación nueva."
+            ayuda="Recibe la invitación para entrar al panel del negocio. Si el email tiene una cuenta ya confirmada, se le suma el negocio sin invitación nueva."
             error={errores.email}
             name="email"
             type="email"
