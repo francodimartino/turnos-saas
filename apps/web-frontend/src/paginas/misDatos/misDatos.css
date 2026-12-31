@@ -113,3 +113,19 @@
 .mis-datos-volver {
   gap: 4px;
 }
+
+/* Bloques color línea con la forma del formulario: tres campos y el botón. */
+.forma-de-datos {
+  display: grid;
+  gap: 16px;
+}
+
+.forma-de-datos .esqueleto {
+  height: 50px;
+  background: var(--linea);
+}
+
+.forma-de-datos .esqueleto-guardar {
+  height: 48px;
+  border-radius: 999px;
+}

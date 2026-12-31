@@ -148,8 +148,9 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
   vuelven a pedir los horarios.
 - **Respuesta incierta** (red caída, tiempo agotado o 5xx al cancelar o cambiar): no se dice que falló. Se relee la lista y
   se informa cómo quedó; si tampoco se puede leer, se dice que no se pudo confirmar.
-- **Sesión vencida a mitad de una acción** (401): se pide el código y, al volver, la misma hoja sigue abierta; nada se
-  confirma solo.
+- **Cambio de persona.** Cuando la sesión vence (401), al "Salir" y al volver a ingresar, la pantalla se monta desde cero:
+  no queda lista, hoja, aviso, error ni pedido en vuelo de antes. La hoja que estaba abierta al vencer la sesión se reabre
+  solo si la lista de quien entra trae ese mismo turno; nada se confirma solo.
 - Un solo pedido a la vez: mientras hay uno en vuelo ningún botón actúa y la hoja no se cierra.
 
 ## Turno desde el enlace
@@ -182,8 +183,11 @@ con las rutas `POST /negocios/{slug}/enlace-turno` y sus `confirmar`, `cancelar`
 - **Código reciente.** Ver, cambiar o borrar exige, además de la sesión, un código verificado hace menos de 10 minutos. Si
   el servidor responde 403 `requiere_codigo_reciente`, no es un error: la pantalla pide el email, el Turnstile y un código
   nuevo y lo canjea con `POST /sesion/reautenticar` (`reautenticar` en `src/api/sesion.ts`); después vuelve a pedir los
-  datos, y lo que estaba escrito se conserva sin mandarse solo. Sin sesión (401 `sesion_invalida`) hace el ingreso completo
+  datos. Sin sesión (401 `sesion_invalida`) hace el ingreso completo
   (`POST /sesion`). Los dos usan `src/compartido/acceso/AccesoConCodigo.tsx`, el mismo de "Mis turnos".
+- **Cambio de persona.** Cuando la sesión vence y en cada ingreso, el contenido se monta desde cero: datos, formulario,
+  errores, mensajes, paso del código y pedidos en vuelo. Lo escrito sin guardar vuelve (sin mandarse solo) únicamente si
+  entra quien tiene el mismo email que la ficha en la que se escribió; si no se puede saber, se borra.
 - **Editar** (`EditarDatos.tsx`). `PATCH /negocios/{slug}/mis-datos` lleva solo lo que cambió (nombre y teléfono, este
   normalizado). El email se cambia aparte: `POST .../mis-datos/email/codigos` (con Turnstile) manda un código a la dirección
   nueva y `POST .../mis-datos/email` lo confirma. Ante una respuesta incierta se releen los datos y nunca se afirma que no

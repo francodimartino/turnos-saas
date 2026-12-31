@@ -296,7 +296,11 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
       {vista.tipo === "cargando" && (
         <div role="status" aria-busy="true" className="enlace-cargando">
           <span className="solo-lectores">Cargando tu turno…</span>
-          <div className="esqueleto enlace-esqueleto" aria-hidden="true" />
+          <div className="enlace-forma" aria-hidden="true">
+            <div className="esqueleto enlace-esqueleto" />
+            <div className="esqueleto enlace-esqueleto-titulo" />
+            <div className="esqueleto enlace-esqueleto-boton" />
+          </div>
         </div>
       )}
 
@@ -401,7 +405,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
                   })
                 }
               >
-                {ocupado === "releer" ? "Confirmando…" : "Ver cómo quedó"}
+                {ocupado === "releer" ? "Revisando…" : "Ver cómo quedó"}
               </button>
             )}
             {editable && !listo.confirmado && (

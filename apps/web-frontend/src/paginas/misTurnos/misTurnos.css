@@ -181,3 +181,8 @@
 .esqueleto-turno {
   height: 144px;
 }
+
+/* Bloques color línea. */
+.mis-turnos-cargando .esqueleto {
+  background: var(--linea);
+}

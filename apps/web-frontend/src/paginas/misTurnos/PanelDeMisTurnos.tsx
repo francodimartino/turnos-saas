@@ -15,6 +15,8 @@ import { HojaDeTurno, type PanelDeTurno } from "./HojaDeTurno";
 import { FilaAnterior, TarjetaDeTurno } from "./TarjetaDeTurno";
 import "./misTurnos.css";
 
+const SESION_VENCIDA = "Tu sesión venció. Pedí un código nuevo para seguir.";
+
 type Lista =
   | { tipo: "cargando" }
   | { tipo: "sin_sesion" }
@@ -35,24 +37,53 @@ function porInicio(turnos: readonly TurnoPropio[]): TurnoPropio[] {
 
 const mismoInstante = (a: string | null, b: string) => a !== null && Date.parse(a) === Date.parse(b);
 
+/** Con qué empieza la pantalla después de un cambio de persona: nada de la anterior, salvo lo que dice acá. */
+interface Entrada {
+  vuelta: number;
+  /** Ya se sabe que no hay sesión: se muestra el ingreso, con su aviso, sin pedir los turnos. */
+  sinSesion: boolean;
+  aviso: string | null;
+  /**
+   * La hoja que estaba abierta cuando se perdió la sesión. Solo se reabre si la lista de quien entra trae ese mismo turno:
+   * es la única forma segura de saber que es la misma persona.
+   */
+  pendiente: Accion | null;
+}
+
 /**
- * "Mis turnos" de un negocio: los turnos de la persona con sesión (mover, cancelar y cerrar sesión, y lo que no salió en los últimos 7 días) o, sin sesión o con la
- * sesión vencida, el ingreso por código. Si la sesión vence en medio de una acción, se pide el código y al volver la misma
- * hoja sigue abierta: no se pierde qué se estaba haciendo (nada se confirma solo). Si cancelar o mover no responde o el
- * servidor falla, se relee la lista y nunca se afirma que no se hizo.
+ * "Mis turnos" de un negocio: los turnos de la persona con sesión (mover, cancelar y cerrar sesión, y lo que no salió en los
+ * últimos 7 días) o, sin sesión o con la sesión vencida, el ingreso por código. Si cancelar o mover no responde o el servidor
+ * falla, se relee la lista y nunca se afirma que no se hizo.
+ *
+ * Cada vez que la persona puede cambiar (la sesión vence, "Salir" o un ingreso nuevo) la pantalla se vuelve a montar desde
+ * cero: datos, errores, mensajes, formularios y pedidos en vuelo de antes desaparecen.
  */
 export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
+  const [entrada, setEntrada] = useState<Entrada>({ vuelta: 0, sinSesion: false, aviso: null, pendiente: null });
+  const cambiar = useCallback((nueva: Omit<Entrada, "vuelta">) => setEntrada((e) => ({ ...nueva, vuelta: e.vuelta + 1 })), []);
+  return <TurnosDeUnaPersona key={`${negocio.slug}:${entrada.vuelta}`} negocio={negocio} entrada={entrada} onCambioDePersona={cambiar} />;
+}
+
+function TurnosDeUnaPersona({ negocio, entrada, onCambioDePersona }: { negocio: Negocio; entrada: Entrada; onCambioDePersona: (nueva: Omit<Entrada, "vuelta">) => void }) {
   const slug = negocio.slug;
   const zona = zonaValida(negocio.zona_horaria);
-  const [lista, setLista] = useState<Lista>({ tipo: "cargando" });
-  const [intento, setIntento] = useState(0);
-  const [accion, setAccion] = useState<Accion | null>(null);
+  const [lista, setLista] = useState<Lista>(entrada.sinSesion ? { tipo: "sin_sesion" } : { tipo: "cargando" });
+  /** `null`: no hay nada que pedir todavía (falta ingresar). */
+  const [intento, setIntento] = useState<number | null>(entrada.sinSesion ? null : 0);
+  const [accion, setAccion] = useState<Accion | null>(entrada.pendiente);
   const [errorDeAccion, setErrorDeAccion] = useState<{ turnoId: string; mensaje: string; sinSalida: boolean } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [avisoDeIngreso, setAvisoDeIngreso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [foco, setFoco] = useState(0);
   const titulo = useRef<HTMLHeadingElement>(null);
+  /** Ya se vieron los turnos de alguien: si después no hay sesión, es un cambio de persona. */
+  const vioTurnos = useRef(false);
+
+  // Tras un cambio de persona el foco va al título: lo que lo tenía ya no existe.
+  const vuelta = entrada.vuelta;
+  useEffect(() => {
+    if (vuelta > 0) titulo.current?.focus();
+  }, [vuelta]);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
 
@@ -69,24 +100,28 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
 
   // Los turnos de la persona: sin sesión el servidor responde 401 y eso es "hay que ingresar", no un error.
   useEffect(() => {
+    if (intento === null) return;
     const c = new AbortController();
     verMisTurnos(slug, c.signal).then(
       ({ turnos, cancelados }) => {
         if (c.signal.aborted) return;
+        vioTurnos.current = true;
         setLista({ tipo: "listo", turnos: porInicio(turnos), cancelados });
         // La hoja abierta de un turno que ya no está en la lista se cierra.
         setAccion((a) => (a !== null && turnos.some((t) => t.id === a.turnoId) ? a : null));
       },
       (e: unknown) => {
         if (c.signal.aborted) return;
-        if (e instanceof ErrorApi && e.estado === 401) setLista({ tipo: "sin_sesion" });
-        else setLista({ tipo: "error", mensaje: mensajeAlListar(e) });
+        if (e instanceof ErrorApi && e.estado === 401) {
+          if (vioTurnos.current) onCambioDePersona({ sinSesion: true, aviso: SESION_VENCIDA, pendiente: null });
+          else setLista({ tipo: "sin_sesion" });
+        } else setLista({ tipo: "error", mensaje: mensajeAlListar(e) });
       },
     );
     return () => c.abort();
-  }, [slug, intento]);
+  }, [slug, intento, onCambioDePersona]);
 
-  const recargar = useCallback(() => setIntento((n) => n + 1), []);
+  const recargar = useCallback(() => setIntento((n) => (n ?? 0) + 1), []);
 
   /** Un solo pedido a la vez: el segundo toque llega antes de que los botones se deshabiliten y no hace nada. */
   const ejecutar = async (tarea: (senal: AbortSignal) => Promise<void>) => {
@@ -103,16 +138,12 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
     }
   };
 
-  const sesionVencida = useCallback((mensaje: string) => {
-    setAvisoDeIngreso(mensaje);
-    setAviso(null);
-    setLista({ tipo: "sin_sesion" });
-  }, []);
+  const sesionVencida = (mensaje: string, pendiente: Accion | null) => onCambioDePersona({ sinSesion: true, aviso: mensaje, pendiente });
 
   const manejarFallo = (fallo: FalloDeTurno, turnoId: string) => {
     switch (fallo.tipo) {
       case "sesion":
-        sesionVencida(fallo.mensaje);
+        sesionVencida(fallo.mensaje, accion);
         break;
       case "fuera_de_plazo":
         // No se arregla con otro horario ni reintentando: queda el mensaje y cerrar el panel.
@@ -153,8 +184,11 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
       leido = await verMisTurnos(slug, senal);
     } catch (e) {
       if (senal.aborted) return;
-      if (e instanceof ErrorApi && e.estado === 401) sesionVencida(`${duda} Tu sesión venció: pedí un código nuevo para ver cómo quedó.`);
-      else setLista({ tipo: "error", mensaje: `${duda} Revisá tu conexión y fijate cómo quedó antes de volver a intentar.` });
+      if (e instanceof ErrorApi && e.estado === 401) {
+        sesionVencida(`${duda} Tu sesión venció: pedí un código nuevo para ver cómo quedó.`, null);
+        return;
+      }
+      setLista({ tipo: "error", mensaje: `${duda} Revisá tu conexión y fijate cómo quedó antes de volver a intentar.` });
       setAccion(null);
       return;
     }
@@ -212,10 +246,7 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
         return;
       }
       if (senal.aborted) return;
-      setAccion(null);
-      setAvisoDeIngreso("Cerraste tu sesión.");
-      setAviso(null);
-      setLista({ tipo: "sin_sesion" });
+      onCambioDePersona({ sinSesion: true, aviso: "Cerraste tu sesión.", pendiente: null });
     });
 
   const abrir = (turno: TurnoPropio, tipo: PanelDeTurno["tipo"]) => {
@@ -269,12 +300,8 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
         <AccesoConCodigo
           slug={slug}
           introduccion="Poné tu email y te mandamos un código."
-          aviso={avisoDeIngreso}
-          onSesion={() => {
-            setAvisoDeIngreso(null);
-            setLista({ tipo: "cargando" });
-            recargar();
-          }}
+          aviso={entrada.aviso}
+          onSesion={() => onCambioDePersona({ sinSesion: false, aviso: null, pendiente: accion })}
         />
       )}
 
@@ -333,7 +360,7 @@ export function PanelDeMisTurnos({ negocio }: { negocio: Negocio }) {
           onConfirmarMover={() => {
             if (accion.panel.tipo === "mover" && accion.panel.elegido !== null) void confirmarMover(abierto, accion.panel.elegido);
           }}
-          onSesionVencida={() => sesionVencida("Tu sesión venció. Pedí un código nuevo para seguir.")}
+          onSesionVencida={() => sesionVencida(SESION_VENCIDA, accion)}
           onActualizar={(motivo) => {
             terminar(motivo);
             recargar();
