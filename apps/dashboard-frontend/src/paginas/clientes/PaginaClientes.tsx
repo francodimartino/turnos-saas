@@ -251,6 +251,10 @@ export function PaginaClientes() {
             setAltas((n) => n + 1);
             setVersion((v) => v + 1);
           }}
+          alDudar={() => {
+            setCreando(false);
+            setVersion((v) => v + 1);
+          }}
           alCancelar={() => setCreando(false)}
           alVerExistente={() => setCreando(false)}
         />

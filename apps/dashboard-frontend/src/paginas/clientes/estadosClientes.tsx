@@ -4,7 +4,6 @@ import { ErrorApi } from "../../api/cliente";
 /** Demora antes de dibujar los bloques de carga: una respuesta rápida no llega a parpadear. */
 export const DEMORA_ESQUELETO_MS = 300;
 
-export const MENSAJE_NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
 
 /** Bloques con la forma de lo que se está cargando, sin giradores. */
 export function Esqueleto({ que, filas = 3 }: { que: string; filas?: number }) {

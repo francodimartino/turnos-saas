@@ -811,6 +811,16 @@ describe("salida de las confirmaciones dentro de una hoja", () => {
 });
 
 describe("alta de turnos", () => {
+  it("la Agenda no tiene la lista de packs ni el formulario para asignarlos", async () => {
+    conAncho(1366);
+    backend();
+    const { a } = await montar();
+    await within(a).findByRole("button", { name: /Lucía P\./ });
+    expect(screen.queryByRole("region", { name: "Packs" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Asignar pack" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Asignar pack" })).toBeNull();
+  });
+
   async function abrirAlta() {
     const u = userEvent.setup();
     montarConSesion(<PaginaTurnos />);

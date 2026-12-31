@@ -8,6 +8,7 @@ import { SECCIONES } from "../../layout/secciones";
 import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarConSesion, montarPantalla } from "../../test/montar";
 import { PaginaAvisos } from "./PaginaAvisos";
+import { mirarComoQuedo } from "../../test/sinSaber";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -254,6 +255,12 @@ describe("guardar cambios", () => {
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
     await u.click(screen.getByRole("button", { name: "Guardar" }));
+    if (status >= 500) {
+      await mirarComoQuedo(u);
+      expect(await screen.findByLabelText("Recibe avisos: Ana Pérez")).toBeChecked();
+      expect(screen.queryByText("Guardado")).toBeNull();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(/^No se guardó\./);
     expect(alerta).toHaveTextContent(mensaje);
@@ -282,7 +289,7 @@ describe("guardar cambios", () => {
     expect(alerta).not.toHaveTextContent(TEXTO_DEL_BACKEND);
   });
 
-  it("guardar: sin conexión muestra el aviso de red", async () => {
+  it("guardar: sin conexión no afirma qué pasó", async () => {
     base({
       "PUT /local/avisos": () => {
         throw new TypeError("Failed to fetch");
@@ -292,7 +299,7 @@ describe("guardar cambios", () => {
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Ana Pérez"));
     await u.click(screen.getByRole("button", { name: "Guardar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo conectar con el servidor/);
+    await mirarComoQuedo(u);
   });
 
   it("un error se borra al volver a intentar y al tener éxito no queda ninguno", async () => {
@@ -360,6 +367,11 @@ describe("volver al default", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByRole("button", { name: "Volver al default: Beto Gómez" }));
+    if (status >= 500) {
+      await mirarComoQuedo(u);
+      expect(await screen.findByRole("button", { name: "Volver al default: Beto Gómez" })).toBeEnabled();
+      return;
+    }
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(/^No se pudo volver a esa persona a la configuración por defecto\./);
     expect(alerta).not.toHaveTextContent(/No se guardaron los cambios/);
@@ -369,7 +381,7 @@ describe("volver al default", () => {
     expect(screen.getByRole("button", { name: "Volver al default: Beto Gómez" })).toBeEnabled();
   });
 
-  it("sin conexión muestra el aviso de red", async () => {
+  it("sin conexión no afirma qué pasó", async () => {
     base({
       "PUT /local/avisos": () => {
         throw new TypeError("Failed to fetch");
@@ -378,7 +390,7 @@ describe("volver al default", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByRole("button", { name: "Volver al default: Beto Gómez" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo conectar con el servidor/);
+    await mirarComoQuedo(u);
   });
 
   it("en vuelo deshabilita los controles y un segundo clic no repite el pedido", async () => {
@@ -488,7 +500,7 @@ describe("estados de Avisos", () => {
 
 describe("foco después de cada acción", () => {
   it("al guardar va a Guardado y al fallar, al mensaje", async () => {
-    base({ "PUT /local/avisos": [{ status: 500 }, avisos(ANA, BETO, PENDIENTE)] });
+    base({ "PUT /local/avisos": [error(409, "otro_codigo"), avisos(ANA, BETO, PENDIENTE)] });
     const u = userEvent.setup();
     montarPantalla(<PaginaAvisos />);
     await u.click(await screen.findByLabelText("Recibe avisos: Beto Gómez"));
