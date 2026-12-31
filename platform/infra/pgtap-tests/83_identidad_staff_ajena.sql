@@ -1,7 +1,7 @@
 -- Un negocio ve el email y el nombre actuales de la cuenta solo de quien aceptó y sigue activo; si no, lo que él ya
 -- conocía. Se prueba sobre identidad_staff_de_tenant, la consulta que get_tenant_staff_identity entrega al panel.
 begin;
-select plan(20);
+select plan(22);
 
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000083a1', 'viejo-pend-83@prueba.invalid', '{"full_name": "Nombre Viejo"}'::jsonb),
@@ -106,6 +106,21 @@ select is_empty(
   'y también sobre lo conocido');
 select ok(not has_function_privilege('dashboard_service', 'public.tenant_users_conocer_identidad()', 'EXECUTE'),
   'el disparador no se llama a mano');
+
+-- Invitación dada de baja sin confirmar: confirmar la cuenta después la acepta sola, pero no la descongela
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000083a6', 'viejo-otro-83@prueba.invalid');
+insert into public.tenant_users (id, tenant_id, auth_user_id) values
+  ('00000000-0000-0000-0000-0000000083b6', '00000000-0000-0000-0000-0000000083f1',
+   '00000000-0000-0000-0000-0000000083a6');
+update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000083b6';
+update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000083a6';
+update auth.users set email = 'nuevo-otro-83@prueba.invalid' where id = '00000000-0000-0000-0000-0000000083a6';
+select ok((select aceptada_at is not null and identidad_congelada from public.tenant_users
+            where id = '00000000-0000-0000-0000-0000000083b6'),
+  'la confirmación acepta la dada de baja y sigue congelada');
+update public.tenant_users set is_active = true where id = '00000000-0000-0000-0000-0000000083b6';
+select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b6'),
+  'viejo-otro-83@prueba.invalid', 'al reactivar, el negocio no ve los datos actuales');
 
 -- El relleno de la migración (las mismas sentencias) sobre filas como las anteriores a ella
 update public.tenant_users set email_conocido = null, identidad_congelada = false

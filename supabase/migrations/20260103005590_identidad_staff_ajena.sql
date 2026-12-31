@@ -3,7 +3,8 @@
 -- él mismo cargó o ya conocía, aunque la persona haya cambiado después sus datos desde otro negocio.
 --
 --   * tenant_users.identidad_congelada: la baja congela la identidad. Desde ahí el negocio ve solo lo conocido, aunque
---     la reactive; se descongela únicamente con una aceptación nueva de la persona (aceptada_at cambia a otro valor).
+--     la reactive; se descongela únicamente con una aceptación nueva de la persona (aceptada_at cambia a otro valor) sobre
+--     una pertenencia activa.
 --   * tenant_users.email_conocido y nombre_conocido (text, null): lo que este negocio conoce de la persona. Sin grants
 --     nuevos: el panel del negocio no las lee ni las escribe (platform_admin las alcanza por su permiso de tabla). Las
 --     completa el disparador tenant_users_conocer_identidad (SECURITY DEFINER, porque lee auth.users y el rol del panel
@@ -54,8 +55,9 @@ begin
       end if;
       new.identidad_congelada := true;
     end if;
-    -- Solo una aceptación nueva de la persona descongela
-    if new.aceptada_at is not null and new.aceptada_at is distinct from old.aceptada_at then
+    -- Solo una aceptación nueva con la pertenencia activa descongela: confirmar la cuenta acepta también las dadas de
+    -- baja (20260103005490), y esa aceptación no puede abrirle al negocio los datos actuales
+    if new.is_active and new.aceptada_at is not null and new.aceptada_at is distinct from old.aceptada_at then
       new.identidad_congelada := false;
     end if;
     if old.auth_user_id is not distinct from new.auth_user_id then
