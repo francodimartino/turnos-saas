@@ -129,19 +129,19 @@
   min-height: 9.25rem;
 }
 
-.hoy-tarea-aprobar {
+.hoy .hoy-tarea-aprobar {
   background: var(--lila);
 }
 
-.hoy-tarea-hueco {
+.hoy .hoy-tarea-hueco {
   background: var(--amarillo);
 }
 
-.hoy-tarea-confirmar {
+.hoy .hoy-tarea-confirmar {
   background: var(--durazno);
 }
 
-.hoy-tarea-recuperar {
+.hoy .hoy-tarea-recuperar {
   background: var(--menta);
 }
 
@@ -257,6 +257,7 @@
   padding: var(--ui-e2) var(--ui-e3);
   border: 3px solid transparent;
   border-bottom: 1px solid var(--ui-linea);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
