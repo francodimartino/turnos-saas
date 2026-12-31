@@ -25,6 +25,7 @@ fila de auditoría (`auth_password_changed`,
 `auth_email_changed`) en cada negocio activo de la cuenta (`auditoria_auth`).
 """
 
+import functools
 import logging
 import math
 from typing import Annotated, Any
@@ -35,10 +36,10 @@ from platform_tenancy import tenant_tx
 from pydantic import BaseModel, ConfigDict, Field
 from turnos_email import ErrorEmail
 from turnos_http import error_http
-from turnos_sesion import avisos
+from turnos_sesion import cambio_contrasena
 from turnos_sesion import eventos as eventos_sesion
-from turnos_sesion.contrasenas import contexto_de_email, cumple_la_politica
-from turnos_supabase_proxy import ContrasenaDebil, ErrorSupabaseAuth, MismaContrasena, SesionesNoCerradas
+from turnos_sesion.cambio_contrasena import CambiarContrasenaIn, CambiarContrasenaOut
+from turnos_supabase_proxy import SesionesNoCerradas
 
 from dashboard_backend import cambio_email, correos_cuenta, eventos
 from dashboard_backend.auditoria_auth import AUDIT_CONTRASENA_CAMBIADA, AUDIT_EMAIL_CAMBIADO
@@ -51,17 +52,6 @@ _log = logging.getLogger("dashboard_backend.cuenta")
 router = APIRouter(prefix="/cuenta", tags=["cuenta"])
 
 
-class CambiarContrasenaIn(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    contrasena_actual: str = Field(min_length=1, max_length=1024)
-    contrasena_nueva: str = Field(min_length=1, max_length=1024)
-
-
-class CambiarContrasenaOut(BaseModel):
-    otras_sesiones_cerradas: bool
-
-
 @router.post("/contrasena", response_model=CambiarContrasenaOut)
 async def cambiar_contrasena(
     datos: CambiarContrasenaIn,
@@ -70,61 +60,35 @@ async def cambiar_contrasena(
     sesion: Annotated[SesionDashboard, Depends(reautenticar)],
 ) -> Any:
     ip = eventos_sesion.ip_de(request, request.app.state.config.config_ip)
-    # Lo que no necesita a Supabase se rechaza antes: la contraseña débil no gasta un intento ni un pedido.
-    if not cumple_la_politica(datos.contrasena_nueva):
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_DEBIL, ip=ip)
-        raise ContrasenaDebil()
-    await confirmar_contrasena_actual(request, sesion, datos.contrasena_actual)
-    if datos.contrasena_nueva == datos.contrasena_actual:
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_IGUAL, ip=ip)
-        raise MismaContrasena()
     servicios = request.app.state.auth
     acceso = extraer_bearer(request.headers.get("authorization"))
-    # Con la persona identificada: no puede ser su email ni el nombre de su negocio.
-    if not cumple_la_politica(datos.contrasena_nueva, contexto=await _contexto_de_la_cuenta(request, sesion, acceso)):
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_DEBIL, ip=ip)
-        raise ContrasenaDebil()
-    try:
-        await servicios.cliente.cambiar_contrasena(acceso, datos.contrasena_nueva)
-    except ContrasenaDebil:
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_DEBIL, ip=ip)
-        raise
-    except MismaContrasena:
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_IGUAL, ip=ip)
-        raise
-    # Desde acá la contraseña ya cambió: el evento y la auditoría salen aunque no se puedan cerrar las otras sesiones.
-    eventos.cambio_credenciales(sesion, eventos.MOTIVO_CONTRASENA_CAMBIADA, ok=True, ip=ip)
-    await servicios.auditar(AUDIT_CONTRASENA_CAMBIADA, sesion, None)
-    await avisos.avisar_al_titular(
-        request.app.state.cliente_email, servicios.cliente, acceso, avisos.CONTRASENA_CAMBIADA
+
+    async def auditar() -> None:
+        await servicios.auditar(AUDIT_CONTRASENA_CAMBIADA, sesion, None)
+
+    resultado = await cambio_contrasena.cambiar_contrasena(
+        cliente=servicios.cliente,
+        correo=request.app.state.cliente_email,
+        acceso=acceso,
+        datos=datos,
+        confirmar_actual=functools.partial(confirmar_contrasena_actual, request, sesion),
+        registrar=lambda motivo, ok: eventos.cambio_credenciales(sesion, motivo, ok=ok, ip=ip),
+        auditar=auditar,
+        palabras_propias=functools.partial(_nombre_del_negocio, request, sesion),
     )
-    try:
-        await servicios.cliente.cerrar_otras_sesiones(acceso)
-    except SesionesNoCerradas:
-        _log.error("cuenta_sesiones_no_cerradas", extra={"codigo_error": SesionesNoCerradas.codigo})
-        eventos.cambio_credenciales(sesion, eventos.MOTIVO_SESIONES_NO_CERRADAS, ip=ip)
-        raise
     respuesta.headers["Cache-Control"] = "no-store"
-    return {"otras_sesiones_cerradas": True}
+    return resultado
 
 
-async def _contexto_de_la_cuenta(request: Request, sesion: SesionDashboard, acceso: str) -> tuple[str, ...]:
-    """Palabras que no pueden ser la contraseña: el email (entero y por partes) y el nombre del negocio. De mejor
-    esfuerzo: lo que no se pueda leer no suma contexto, y nunca rompe el cambio."""
-    palabras: list[str] = []
-    try:
-        email = await request.app.state.auth.cliente.email_de_la_cuenta(acceso)
-        palabras += contexto_de_email(email)
-    except ErrorSupabaseAuth:
-        _log.warning("cuenta_contexto_sin_email")
+async def _nombre_del_negocio(request: Request, sesion: SesionDashboard) -> tuple[str, ...]:
+    """El nombre del negocio tampoco puede ser la contraseña. De mejor esfuerzo: nunca rompe el cambio."""
     try:
         async with tenant_tx(pool_actual(request), sesion.tenant_id, sesion.user_id) as conn:
             nombre = await conn.fetchval("select name from public.tenants where id = $1", sesion.tenant_id)
-        if isinstance(nombre, str):
-            palabras.append(nombre)
     except Exception as e:  # noqa: BLE001 - el contexto es un refuerzo: sin él se aplica el resto de la política
         _log.warning("cuenta_contexto_sin_negocio", extra={"error_tipo": type(e).__name__})
-    return tuple(palabras)
+        return ()
+    return (nombre,) if isinstance(nombre, str) else ()
 
 
 class SolicitarCambioEmailIn(BaseModel):

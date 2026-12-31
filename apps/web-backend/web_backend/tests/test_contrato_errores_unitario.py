@@ -34,6 +34,7 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
+from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
 from web_backend.lista_espera import MAX_PEDIDOS_ACTIVOS, MAX_PEDIDOS_IP_HORA
 from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _con_cookie, _equivocado, _pedir, _sesion_abierta
@@ -136,7 +137,7 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
             "reserva_no_completada",
         },
         422: {"parametros_invalidos", "clave_idempotencia_invalida"},
-        429: {"demasiadas_reservas"},
+        429: {"demasiadas_reservas", "reintentar_reserva"},
     },
     MIS_TURNOS: {**COMUNES, **SESION_INVALIDA},
     CANCELAR: {
@@ -170,6 +171,7 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         **SESION_INVALIDA,
         403: {"origen_no_permitido", "requiere_codigo_reciente"},
         422: {"parametros_invalidos", "sin_cambios", "nombre_invalido", "telefono_invalido"},
+        429: {"demasiados_intentos"},
     },
     PEDIR_CAMBIO: {
         **COMUNES,
@@ -217,7 +219,7 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         403: {"origen_no_permitido", "hueco_de_otro_email"},
         404: {"no_disponible", "hueco_no_disponible"},
         409: {"horario_ocupado"},
-        429: {"demasiados_intentos"},
+        429: {"demasiados_intentos", "reintentar_reserva"},
     },
     VER_ENLACE: ENLACE,
     CONFIRMAR_ENLACE: {**ENLACE, 409: {"turno_no_modificable"}},
@@ -400,6 +402,11 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     cookie = await _entrar(app)
     await _reservar(app, cookie, inicio=LUNES_10)
     r.append((RESERVAR, await _reservar(app, cookie, inicio=LUNES_11)))
+    # Con otra reserva de la misma red en curso: 429 para reintentar, al reservar y al tomar un hueco.
+    app, pool = _escenario()
+    cookie = await _entrar(app)
+    pool.conn.acceso.candados_ocupados = True
+    r.append((RESERVAR, await _reservar(app, cookie)))
     # Reservar con clave: el reintento (201 con `Idempotent-Replayed`), la clave con otro pedido, el turno que ya no
     # está vigente, la clave inválida y las dos formas en que la base no deja decidir la reserva.
     app, pool = _escenario()
@@ -449,6 +456,13 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     pool.conn.acceso.avanzar(11 * 60)
     for ruta in (EDITAR_DATOS, PEDIR_CAMBIO):
         r.append((ruta, await _pedir_a(app, _base(ruta, **_con_cookie(token)))))
+    # Editar en bucle: el tope de cambios por ficha y por hora.
+    app, _ = _escenario()
+    token = await _sesion_abierta(app)
+    for n in range(MAX_CAMBIOS_DE_DATOS_HORA + 1):
+        pedido = _con(_base(EDITAR_DATOS, **_con_cookie(token)), json={"nombre": f"Ana {n % 2}"})
+        respuesta = await _pedir_a(app, pedido)
+    r.append((EDITAR_DATOS, respuesta))
     # Tope de pedidos de código del cambio.
     app, _ = _escenario(limite_codigos_por_email=1)
     token = await _sesion_abierta(app)
@@ -502,6 +516,9 @@ async def _de_la_lista_de_espera() -> list[tuple[tuple[str, str], httpx.Response
     r.append((VER_AVISO, await _leer(app, token)))
     otra = await _entrar(app, email="otra.persona@ejemplo.test")
     r.append((TOMAR_HUECO, await _confirmar(app, otra, token)))
+    pool.conn.acceso.candados_ocupados = True  # otra reserva de la misma red en curso
+    r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
+    pool.conn.acceso.candados_ocupados = False
     r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
     r.append((TOMAR_HUECO, await _confirmar(app, cookie, token)))
     for _ in range(11):

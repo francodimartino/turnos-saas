@@ -42,14 +42,15 @@ from turnos_observabilidad import (
     iniciar_sentry,
     nuevo_id_de_pedido,
 )
-from turnos_proteccion_login import VerificadorTurnstile
+from turnos_proteccion_login import LimitadorIntentos, PedidosSimultaneos, VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareOrigen
 
 from web_backend import eventos
 from web_backend.config import Config
 from web_backend.contrato import declarar_cuerpos
-from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE
+from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
+from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE, MAX_PEDIDOS_SIMULTANEOS_IP
 from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.rutas_acceso import router as router_acceso
@@ -277,6 +278,8 @@ def crear_app(
     app.state.reloj = reloj
     app.state.turnstile = turnstile
     app.state.cliente_email = cliente_email
+    app.state.pedidos_simultaneos = PedidosSimultaneos(MAX_PEDIDOS_SIMULTANEOS_IP)
+    app.state.tope_cambios_de_datos = LimitadorIntentos(MAX_CAMBIOS_DE_DATOS_HORA, 3600)
 
     def _parametros_invalidos(campos: list[str]) -> JSONResponse:
         return JSONResponse(

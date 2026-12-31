@@ -14,6 +14,8 @@ usuario (ver `turnos_sesion.eventos`).
                        un dato inexistente, no un acceso ajeno
   acceso_admin_negocio quien administra la plataforma ve los datos de un negocio: la impersonación de solo lectura y su
                        registro de auditoría (recurso `negocio`, motivo la vista)
+  cambio_credenciales  la contraseña de quien administra: el cambio hecho y cada rechazo (`rutas_cuenta`, con
+                       `turnos_sesion.eventos.cambio_credenciales`)
   fallo_integracion    Supabase Auth, la Auth Admin API, Turnstile y la base: lo que no respondió
 
 `cambio_permisos`, `baja_staff`, `borrado_datos` y `ejecucion_job` no ocurren en este servicio: el alta, la
