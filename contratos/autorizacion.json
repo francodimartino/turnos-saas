@@ -474,7 +474,10 @@
             "staff",
             "owner"
           ],
-          "permiso": "manage_customers"
+          "permiso": "manage_customers",
+          "cuerpo": {
+            "name": "Nombre cambiado desde la matriz"
+          }
         },
         "PATCH /local/apariencia": {
           "acceso": [

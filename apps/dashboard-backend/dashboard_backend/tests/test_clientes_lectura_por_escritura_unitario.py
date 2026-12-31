@@ -107,6 +107,24 @@ async def test_editar_sin_mandar_cambios_es_422_sin_datos(eventos, cuerpo, ve):
     assert conn.auditoria == [] and eventos.de("lectura_cliente") == []
 
 
+async def test_editar_sin_cambios_responde_igual_exista_o_no_la_ficha(eventos):
+    """El 422 sale antes de buscar la ficha: no sirve para saber si un id existe ni de qué negocio es."""
+    app, conn = _app(ve=True)
+    propia = _ficha(conn)
+    ajena = conn._fila(tenant_id=uuid.uuid4(), phone="+5491155500103", name="Eva")
+    conn.clientes[ajena["id"]] = ajena
+
+    respuestas = [
+        await http(app).patch(f"/clientes/{ficha}", json={}, headers=_h(escribe=True))
+        for ficha in (propia, ajena["id"], uuid.uuid4())
+    ]
+
+    assert {(r.status_code, r.content, r.headers["content-length"]) for r in respuestas} == {
+        (422, respuestas[0].content, respuestas[0].headers["content-length"])
+    }
+    assert not conn.sentencias_que_contienen("end_customers")
+
+
 async def test_una_edicion_que_falla_no_cuenta_como_lectura(eventos):
     app, _ = _app(ve=True)
 
