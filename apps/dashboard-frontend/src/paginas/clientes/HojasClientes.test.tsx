@@ -382,9 +382,8 @@ describe.each(EN_CURSO)("hoja con un pedido en curso: $nombre", (caso) => {
     expect(backend.cuantas(caso.ruta)).toBe(1);
 
     await act(async () => envio.soltar());
-    // Unir y anonimizar no dejan repetir: se mira cómo quedó.
-    if (caso.nombre === "Unir" || caso.nombre === "Anonimizar") await screen.findByRole("alertdialog");
-    else await within(hoja).findByRole("alert");
+    // Sin saber cómo salió no se ofrece repetir: se mira cómo quedó.
+    await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." });
     expect(within(hoja).getByRole("button", { name: caso.cerrar })).toBeEnabled();
   });
 });

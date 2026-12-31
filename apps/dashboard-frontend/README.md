@@ -68,7 +68,9 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
   ficha y, si otra persona las cambió, no se pisan y se pregunta (entre esa lectura y el guardado queda una ventana
   mínima).
-- Cerrar la hoja o salir de la ficha guarda lo escrito. Si cambió la persona o el negocio, o venció la sesión, se
+- Cerrar la hoja, salir de la ficha o elegir otro turno guarda lo escrito y espera a que el guardado termine: si la
+  nota cambió mientras tanto o no se pudo guardar, la vista no se cierra y se elige qué hacer. Cada pedido del guardado
+  se da por sin respuesta a los 15 segundos. Si cambió la persona o el negocio, o venció la sesión, se
   descarta sin mandar nada (`api/personaActiva.ts`).
 - Rechazar un turno por aprobar admite un motivo opcional (hasta 200 caracteres), que ve el cliente.
 - Pedidos que esperan respuesta (`approve_bookings`): una franja en la agenda abre la hoja "Esperan tu OK", con los
@@ -109,6 +111,14 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   - Si al confirmar se corta la red o responde un 5xx, la pantalla dice que no se sabe si se cancelaron y manda a revisar
     la agenda: no afirma que no se canceló.
 
+## Guardados con resultado desconocido
+
+Ante un corte de red, un 5xx o `pedido_en_curso`, ningún guardado del panel dice que no se hizo ni ofrece repetirlo:
+muestra "No sabemos si se guardó." con un solo botón, "Ver cómo quedó", que vuelve a pedir los datos
+(`compartido/useSinSaber.tsx`). Bloqueos y horarios semanales conservan lo escrito y, ya releído, dicen si quedó
+guardado. Servicios, profesionales, clientes, packs de la ficha e invitaciones cierran el formulario y muestran lo
+que hay en el servidor. La excepción son los cambios de "Mi cuenta" (contraseña y email).
+
 ## Clientes, equipo y Google Calendar
 
 - `/clientes` (`view_bookings`): lista y ficha. Desde 900 px la ficha va al costado de la lista; más angosto es una
@@ -128,7 +138,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   - Anonimizar (`delete_customers`): irreversible; se confirma escribiendo ANONIMIZAR (y, según la cuenta, con la
     contraseña actual o un código TOTP). Después se vuelve a la lista.
   - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Sin conexión o con una falla del
-    servidor, el alta, la edición y asignar pack dicen "No se guardó. Probá de nuevo.", sin borrar lo escrito. Unir y
+    servidor, el alta, la edición y asignar pack dicen "No sabemos si se guardó." (ver abajo). Unir y
     anonimizar no se pueden deshacer: dicen que no se pudo confirmar y, al cerrar la hoja, vuelven a pedir la ficha y la
     lista.
   - Un error de campo marca el campo y le da el foco. Después de guardar, asignar un pack, unir o anonimizar, el foco
@@ -198,7 +208,7 @@ Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pa
   - El color secundario no se muestra ni se envía: el que el negocio tenga guardado queda como está (la web de
     reservas ya no lo usa).
   - Color del negocio (`color_principal`, `#RRGGBB`, vacío = sin color propio) y plazo de cancelación (entero de 0 a 720 horas, vacío = 2 horas):
-    `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). Sin conexión el aviso es "No se guardó. Probá de nuevo." con el motivo. `logo_ruta` no se edita por
+    `PATCH /local/apariencia`, que solo recibe lo que cambió (`null` borra la clave). Con un resultado desconocido se avisa "No sabemos si se guardó." y el formulario se vuelve a armar con lo guardado. `logo_ruta` no se edita por
     `PATCH /local/settings` (422 `logo_no_editable`).
   - Los mensajes de error se arman por código (`mensajes.ts`), nunca con el texto del backend.
 - `/avisos` (`manage_staff`, oculta sin ese permiso): quién del equipo recibe los avisos del negocio y por qué canal

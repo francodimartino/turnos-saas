@@ -45,14 +45,12 @@ export function errorDeCampo(e: unknown): "email" | "motivo" | null {
 
 /**
  * Mensaje según el código del backend: nunca se muestra el texto que mande el servidor. Si al confirmar se corta la
- * red o falla el servidor no se sabe si la cancelación llegó a aplicarse, y el mensaje no lo afirma.
+ * red o falla el servidor no se sabe si la cancelación llegó a aplicarse: eso no pasa por acá, lo dice
+ * `NoSabemosSiSeGuardo`.
  */
 export function mensajeDeCancelacion(e: unknown, etapa: EtapaError): string {
   if (seCortoOFallo(e)) {
-    const sinConexion = e instanceof ErrorApi && e.codigo === "sin_conexion";
-    if (etapa === "confirmacion")
-      return `${sinConexion ? "Sin conexión." : "Algo se trabó."} No sabemos si los turnos se cancelaron. Revisá la agenda antes de probar de nuevo.`;
-    return sinConexion
+    return e instanceof ErrorApi && e.codigo === "sin_conexion"
       ? "Sin conexión. Revisá internet y probá de nuevo."
       : "Algo se trabó. No pudimos cargar los turnos. Tus turnos siguen guardados.";
   }

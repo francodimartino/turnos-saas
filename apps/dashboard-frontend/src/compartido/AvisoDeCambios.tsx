@@ -4,13 +4,20 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { anotarCambios, anotarPreguntaAlCerrar } from "./salidas";
 import "./avisoDeCambios.css";
 
+interface PropsAviso {
+  hayCambios: boolean;
+  propia?: PreguntaPropia | undefined;
+  /** Decide qué pasa al cerrar lo que contiene lo escrito: `cerrar`, esperar o `preguntar`. */
+  antesDeCerrar?: (cerrar: () => void, preguntar: (salir: () => void) => void) => void;
+}
+
 /**
  * Avisa antes de perder lo escrito: al tocar un enlace a otra pantalla del panel, al ir Atrás o Adelante, al cerrar
  * sesión o cambiar de negocio pregunta si seguir editando o salir; al cerrar o recargar la pestaña deja que pregunte
  * el navegador. Con `alSalir` pregunta con las palabras dadas, y además cuando se cierra lo que contiene lo escrito
  * (`pedirCierre`).
  */
-export function AvisoDeCambios({ hayCambios, propia }: { hayCambios: boolean; propia?: PreguntaPropia | undefined }) {
+export function AvisoDeCambios({ hayCambios, propia, antesDeCerrar }: PropsAviso) {
   const { pathname } = useLocation();
   const navegar = useNavigate();
   // Lo que se hace si la persona elige salir; `null` mientras no se está preguntando.
@@ -36,7 +43,12 @@ export function AvisoDeCambios({ hayCambios, propia }: { hayCambios: boolean; pr
     }
     const preguntar = (salir: () => void) => setSalida(() => salir);
     const olvidar = anotarCambios(preguntar);
-    const olvidarCierre = conPreguntaPropia ? anotarPreguntaAlCerrar(preguntar) : undefined;
+    const alPedirCierre = antesDeCerrar
+      ? (cerrar: () => void) => antesDeCerrar(cerrar, preguntar)
+      : conPreguntaPropia
+        ? preguntar
+        : undefined;
+    const olvidarCierre = alPedirCierre && anotarPreguntaAlCerrar(alPedirCierre);
     document.addEventListener("click", alTocar, true);
     window.addEventListener("beforeunload", alCerrar);
     return () => {
@@ -45,7 +57,7 @@ export function AvisoDeCambios({ hayCambios, propia }: { hayCambios: boolean; pr
       document.removeEventListener("click", alTocar, true);
       window.removeEventListener("beforeunload", alCerrar);
     };
-  }, [hayCambios, conPreguntaPropia, pathname, navegar]);
+  }, [hayCambios, conPreguntaPropia, antesDeCerrar, pathname, navegar]);
 
   if (salida === null) return null;
   return (
@@ -119,7 +131,7 @@ export function HojaDePregunta({
       if (anterior?.isConnected) anterior.focus();
       if (document.activeElement !== document.body) return;
       const hoja = [...document.querySelectorAll<HTMLElement>(".ui-hoja")].at(-1);
-      (hoja ?? document.querySelector<HTMLElement>("[data-foco-de-respaldo]"))?.focus();
+      (hoja ?? document.querySelector<HTMLElement>("[data-foco-de-respaldo]") ?? document.querySelector("main"))?.focus();
     };
   }, []);
 
