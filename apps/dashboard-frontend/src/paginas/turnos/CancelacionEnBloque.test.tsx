@@ -18,6 +18,7 @@ import {
   validarMotivo,
 } from "./reglasCancelacion";
 import { ErrorApi } from "../../api/cliente";
+import { fondo, pixeles } from "../../test/estilos";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -697,8 +698,7 @@ describe("el tope y lo que se olvida al volver", () => {
 
 describe("medidas táctiles con las hojas de estilo reales", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, ruta), "utf8");
-  const hojas = ["../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "../../estilos.css", "../../compartido/ajustes.css", "cancelacion.css"];
-  const ALTOS = ["var(--ui-alto)", "var(--ui-alto-boton)", "2.75rem"];
+  const hojas = ["../../compartido/ui/tokens.css", "../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "../../estilos.css", "../../compartido/ajustes.css", "cancelacion.css"];
 
   function controles() {
     return [...document.querySelectorAll("a, button, input, textarea")];
@@ -706,7 +706,7 @@ describe("medidas táctiles con las hojas de estilo reales", () => {
   function revisar(cuantos: number) {
     const todos = controles();
     expect(todos).toHaveLength(cuantos);
-    for (const el of todos) expect(ALTOS, el.outerHTML).toContain(getComputedStyle(el).minHeight);
+    for (const el of todos) expect(pixeles(el, "min-height"), el.outerHTML).toBeGreaterThanOrEqual(44);
   }
 
   it("todo control de cada paso mide al menos 44 px", async () => {
@@ -731,14 +731,14 @@ describe("medidas táctiles con las hojas de estilo reales", () => {
       await tocar(u, "Buscar turnos");
       await screen.findByRole("button", { name: "Reintentar" });
       revisar(4);
-      expect(getComputedStyle(screen.getByRole("link")).minWidth).toBe("var(--ui-alto)");
+      expect(pixeles(screen.getByRole("link"), "min-width")).toBeGreaterThanOrEqual(44);
       // En espera el botón se ve deshabilitado aunque conserve el foco.
       boton("Buscar turnos").setAttribute("aria-disabled", "true");
       expect(getComputedStyle(boton("Buscar turnos")).cursor).toBe("not-allowed");
       // El campo con error lleva el borde de tinta del modelo formulario, no el rojo de los componentes base.
       campoEmail().setAttribute("aria-invalid", "true");
       // jsdom no calcula el borde abreviado con variables: se mira el fondo, que fija la misma regla.
-      expect(getComputedStyle(campoEmail()).background).toBe("var(--ui-superficie)");
+      expect(fondo(campoEmail())).toBe("rgb(255, 255, 255)"); // `--ui-superficie`
     } finally {
       estilo.remove();
     }

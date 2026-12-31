@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EMAIL_CONTACTO } from "../contacto";
 import { Landing } from "./Landing";
+import { pixelesDeRaiz } from "../test/estilos";
 
 const SRC = join(import.meta.dirname, "..");
 // `landing.css` va al final: jsdom aplica el atajo `font: inherit` del botón por orden de carga y no por selector (el
@@ -59,7 +60,7 @@ describe("página de inicio", () => {
     mostrar();
     const raiz = getComputedStyle(document.documentElement);
     // La raíz del sitio no mide 16 px: los rem de las piezas compartidas se resuelven con la que declara `estilos.css`.
-    const base = parseFloat(raiz.fontSize) * 16;
+    const base = pixelesDeRaiz();
     expect(base).toBe(17);
     const px = (valor: string): number => {
       const variable = /^var\((--[\w-]+)\)$/.exec(valor);

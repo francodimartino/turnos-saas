@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { App } from "../App";
 import { ProveedorSesion } from "../auth/SesionContext";
 import { instalarBackend, sesionDe, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../test/falsoBackend";
+import { calculado } from "../test/estilos";
 
 const FRASE = "una frase larga y unica 58";
 const INVITACION = "11111111-2222-3333-4444-555555555555";
@@ -707,7 +708,7 @@ describe("estilos de la entrada", () => {
   const leer = (ruta: string) => readFileSync(join(import.meta.dirname, "..", ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = leer("compartido/ui/componentes.css") + leer("compartido/entrada.css");
+    hoja.textContent = leer("compartido/ui/tokens.css") + leer("compartido/ui/componentes.css") + leer("compartido/entrada.css");
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());
@@ -715,18 +716,18 @@ describe("estilos de la entrada", () => {
   const estilo = (html: string, selector: string) => {
     const caja = document.body.appendChild(document.createElement("div"));
     caja.innerHTML = html;
-    const s = getComputedStyle(caja.querySelector(selector)!);
-    const medidas = { alto: s.minHeight, animacion: s.animation };
+    const elemento = caja.querySelector(selector)!;
+    const medidas = { alto: calculado(elemento, "min-height"), animacion: getComputedStyle(elemento).animation };
     caja.remove();
     return medidas;
   };
 
   it.each([
-    ['<main class="entrada"><input class="ui-control"></main>', "input", "var(--ui-alto-boton)"],
-    ['<main class="entrada"><button class="ui-boton">a</button></main>', "button", "var(--ui-alto-boton)"],
-    ['<main class="entrada"><ul class="lista-negocios"><li><button>a</button></li></ul></main>', "button", "4rem"],
-    ['<main class="entrada"><button class="entrada-enlace ui-enlace-suelto">a</button></main>', "button", "var(--ui-alto)"],
-    ['<main class="entrada"><a class="ui-enlace-suelto" href="/">a</a></main>', "a", "var(--ui-alto)"],
+    ['<main class="entrada"><input class="ui-control"></main>', "input", "48px"],
+    ['<main class="entrada"><button class="ui-boton">a</button></main>', "button", "48px"],
+    ['<main class="entrada"><ul class="lista-negocios"><li><button>a</button></li></ul></main>', "button", "64px"],
+    ['<main class="entrada"><button class="entrada-enlace ui-enlace-suelto">a</button></main>', "button", "44px"],
+    ['<main class="entrada"><a class="ui-enlace-suelto" href="/">a</a></main>', "a", "44px"],
   ])("lo que se toca mide 44 px o más: %s", (html, selector, alto) => {
     expect(estilo(html, selector).alto).toBe(alto);
   });

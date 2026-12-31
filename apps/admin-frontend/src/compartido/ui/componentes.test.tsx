@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
 import { EstadoCargando, EstadoError, EstadoVacio } from "./Estados";
@@ -11,24 +11,25 @@ import { Chip, Pastilla } from "./Pastilla";
 import { Select } from "./Select";
 import { Tarjeta } from "./Tarjeta";
 import { contraste, temaDeMarca, variablesDeMarca } from "./tema";
+import { calculado, fondo } from "../../test/estilos";
 
 // jsdom no calcula el diseño, pero sí la cascada: con la hoja cargada se comprueba el alto táctil de cada control.
 const hoja = document.createElement("style");
-hoja.textContent = readFileSync(join(import.meta.dirname, "componentes.css"), "utf8");
+hoja.textContent = ["tokens.css", "componentes.css"].map((nombre) => readFileSync(join(import.meta.dirname, nombre), "utf8")).join("\n");
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 
-const ALTO_TACTIL = "2.75rem"; // 44 px
+const ALTO_TACTIL = "44px"; // 2.75rem
 const ALTOS_DE_BOTON = {
-  primario: "var(--ui-alto-boton)", // 48 px
-  comando: "var(--ui-alto-boton)",
-  secundario: "var(--ui-alto-boton)",
-  peligro: "var(--ui-alto-boton)",
-  cliente: "var(--ui-alto-cliente)", // 64 px
+  primario: "48px",
+  comando: "48px",
+  secundario: "48px",
+  peligro: "48px",
+  cliente: "64px",
 } as const;
 
 function alto(elemento: Element): string {
-  return getComputedStyle(elemento).minHeight;
+  return calculado(elemento, "min-height");
 }
 
 describe("Boton", () => {
@@ -129,16 +130,12 @@ describe("Tarjeta, Pastilla y Chip", () => {
   });
 });
 
-// Se mide lo que cada componente pinta de verdad: los valores que le da la cascada de `componentes.css`, con las
-// variables resueltas como en la pantalla de un negocio (la marca pisa a `tokens.css`).
-const tokens = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
-const NEUTROS = Object.fromEntries([...tokens.matchAll(/^\s*(--[\w-]+):\s*(#[0-9a-fA-F]{6}|var\(--[\w-]+\));/gm)].map((m) => [m[1]!, m[2]!]));
-
-function resolver(valor: string, variables: Record<string, string>): string {
-  const nombre = /^var\((--[\w-]+)\)$/.exec(valor)?.[1];
-  if (nombre) return resolver(variables[nombre] ?? "", variables);
-  if (!/^#[0-9a-fA-F]{6}$/.test(valor)) throw new Error(`No es un color que se pueda medir: "${valor}"`);
-  return valor;
+// Se mide lo que cada componente pinta de verdad: los colores que le da la cascada, con las variables de la marca del
+// negocio puestas en la raíz como en su pantalla (pisan a `tokens.css`).
+function hex(valor: string): string {
+  const canales = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(valor)?.slice(1);
+  if (!canales) throw new Error(`No es un color que se pueda medir: "${valor}"`);
+  return `#${canales.map((c) => Number(c).toString(16).padStart(2, "0")).join("")}`;
 }
 
 describe("contraste AA con el color del negocio", () => {
@@ -171,13 +168,15 @@ describe("contraste AA con el color del negocio", () => {
   ] as const;
 
   describe.each(["#FFEB3B", "#7c3aed"])("%s", (color) => {
+    afterEach(() => document.documentElement.removeAttribute("style"));
+
     it.each(componentes)("%s: el texto se lee sobre su fondo", (_nombre, componente) => {
+      for (const [nombre, valor] of Object.entries(variablesDeMarca(temaDeMarca(color)))) document.documentElement.style.setProperty(nombre, valor);
       render(componente);
-      const estilo = getComputedStyle(screen.getByText("Texto"));
-      const variables = { ...NEUTROS, ...variablesDeMarca(temaDeMarca(color)) };
-      const texto = resolver(estilo.color, variables);
-      const fondo = resolver(estilo.getPropertyValue("background"), variables);
-      expect(contraste(texto, fondo), `${texto} sobre ${fondo}`).toBeGreaterThanOrEqual(4.5);
+      const elemento = screen.getByText("Texto");
+      const texto = hex(calculado(elemento, "color"));
+      const sobre = hex(fondo(elemento));
+      expect(contraste(texto, sobre), `${texto} sobre ${sobre}`).toBeGreaterThanOrEqual(4.5);
     });
   });
 });

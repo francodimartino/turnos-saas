@@ -7,6 +7,7 @@ import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falso
 import { conAncho } from "../../test/medios";
 import { montarConSesion } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
+import { calculado, pixeles } from "../../test/estilos";
 
 /* Huecos libres, ofrecimiento, recordatorio, lista de espera y notas en la Agenda. Todos los datos son inventados. */
 
@@ -1081,6 +1082,7 @@ describe("respuesta perdida en una acción sobre el turno", () => {
 
 describe("área táctil, con las hojas de estilo de verdad", () => {
   const HOJAS = [
+    "compartido/ui/tokens.css",
     "compartido/ui/base.css",
     "compartido/ui/componentes.css",
     "compartido/turnos/turnos.css",
@@ -1088,8 +1090,6 @@ describe("área táctil, con las hojas de estilo de verdad", () => {
     "compartido/mensajes/mensajes.css",
     "paginas/turnos/agenda.css",
   ];
-  const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "var(--ui-alto-cliente)": 52, "2.75rem": 44, "3rem": 48, "3.5rem": 56, "4rem": 64, "6rem": 96 };
-
   it("lo nuevo mide al menos 44 px", async () => {
     conAncho(390);
     const estilo = document.createElement("style");
@@ -1097,8 +1097,8 @@ describe("área táctil, con las hojas de estilo de verdad", () => {
     document.head.append(estilo);
     const medir = (elementos: Element[]) =>
       elementos
-        .filter((e) => !((PIXELES[getComputedStyle(e).minHeight] ?? 0) >= 44))
-        .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${getComputedStyle(e).minHeight}`);
+        .filter((e) => !(pixeles(e, "min-height") >= 44))
+        .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${calculado(e, "min-height")}`);
     backend({ "GET /lista-espera": [espera([PEDIDO])] });
     const usuario = await montar();
     await usuario.click(await hueco());

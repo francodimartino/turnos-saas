@@ -8,6 +8,7 @@ import { montarConSesion, montarPantalla } from "../../test/montar";
 import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 import { mirarComoQuedo } from "../../test/sinSaber";
+import { calculado, pixeles } from "../../test/estilos";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -947,19 +948,17 @@ describe("esperas, vacíos y avisos que faltaban", () => {
 describe("áreas táctiles (con el CSS cargado sobre la base)", () => {
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = ["../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "clientes.css"]
+    hoja.textContent = ["../../compartido/ui/tokens.css", "../../compartido/ui/base.css", "../../compartido/ui/componentes.css", "clientes.css"]
       .map((ruta) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
       .join("\n");
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());
 
-  /** 44 px o más: los tokens de alto o una medida fija. */
-  const ALTOS = ["var(--ui-alto)", "var(--ui-alto-boton)", "3rem", "4rem"];
   const chicos = () =>
     [...document.body.querySelectorAll<HTMLElement>("button, a[href], select, input:not([type=radio]), label.opcion")]
-      .filter((e) => !ALTOS.includes(getComputedStyle(e).minHeight))
-      .map((e) => `${e.tagName} ${e.className} «${e.textContent}» ${getComputedStyle(e).minHeight}`);
+      .filter((e) => !(pixeles(e, "min-height") >= 44))
+      .map((e) => `${e.tagName} ${e.className} «${e.textContent}» ${calculado(e, "min-height")}`);
 
   it("lista, ficha y cada hoja", async () => {
     const muchos = Array.from({ length: 50 }, (_, i) => ({ ...ANA, id: i === 0 ? "c-1" : `x-${i}`, name: i === 0 ? "Ana Pérez" : i === 1 ? "Beto Gómez" : `P ${i}` }));

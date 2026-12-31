@@ -42,7 +42,8 @@ describe("foco visible sobre un botón elegido", () => {
     render(componente);
     const boton = screen.getByRole("button", { name: "Turnos", pressed: true });
     const sinFoco = apariencia(boton);
-    expect(getComputedStyle(boton).getPropertyValue("outline")).toBe("");
+    // Sin contorno puede leerse vacío o como ancho y color, pero nunca con un estilo de línea.
+    expect(getComputedStyle(boton).getPropertyValue("outline")).not.toMatch(/solid|dashed|dotted|double|auto/);
     await userEvent.tab();
     expect(boton).toHaveFocus();
     // jsdom guarda el estilo calculado hasta que cambia el DOM: el foco solo no lo invalida.

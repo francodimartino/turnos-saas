@@ -6,11 +6,17 @@ import { MemoryRouter } from "react-router-dom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Logo } from "./Logo";
 import { Pestana } from "./Pestana";
+import { calculado, fondo } from "../../test/estilos";
 
 const hoja = document.createElement("style");
-hoja.textContent = readFileSync(join(import.meta.dirname, "componentes.css"), "utf8");
+hoja.textContent = ["tokens.css", "componentes.css"].map((nombre) => readFileSync(join(import.meta.dirname, nombre), "utf8")).join("\n");
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
+
+// Colores de `tokens.css`.
+const VIOLETA = "rgb(58, 31, 196)";
+const TINTA = "rgb(27, 18, 53)";
+const BLANCO = "rgb(255, 255, 255)";
 
 describe("Logo", () => {
   it("se lee como Agendemos y el asterisco va en violeta", () => {
@@ -24,7 +30,7 @@ describe("Logo", () => {
     const asterisco = enlace.querySelector(".ui-logo-asterisco")!;
     expect(asterisco.closest("[aria-hidden]")).toHaveAttribute("aria-hidden", "true");
     // `--ui-acento` es el violeta (o el color del negocio, con contraste suficiente para leerse).
-    expect(getComputedStyle(asterisco).color).toBe("var(--ui-acento)");
+    expect(calculado(asterisco, "color")).toBe(VIOLETA);
   });
 });
 
@@ -40,10 +46,10 @@ describe("Pestana", () => {
     const agenda = screen.getByRole("link", { name: "Agenda" });
     expect(agenda).toHaveAttribute("aria-current", "page");
     expect(hoy).not.toHaveAttribute("aria-current");
-    expect(getComputedStyle(agenda).getPropertyValue("background")).toBe("var(--tinta)");
-    expect(getComputedStyle(agenda).color).toBe("var(--blanco)");
-    expect(getComputedStyle(hoy).color).toBe("var(--ui-acento)");
-    for (const pestana of [hoy, agenda]) expect(getComputedStyle(pestana).minHeight).toBe("2.75rem");
+    expect(fondo(agenda)).toBe(TINTA);
+    expect(calculado(agenda, "color")).toBe(BLANCO);
+    expect(calculado(hoy, "color")).toBe(VIOLETA);
+    for (const pestana of [hoy, agenda]) expect(calculado(pestana, "min-height")).toBe("44px");
     await userEvent.tab();
     expect(hoy).toHaveFocus();
   });
