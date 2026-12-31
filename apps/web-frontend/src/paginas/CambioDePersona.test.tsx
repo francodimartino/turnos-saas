@@ -125,7 +125,7 @@ describe("Mis datos: cambio de persona", () => {
       async () => {
         await tocar("Borrar mis datos");
         await tocar("Sí, borrar mis datos");
-        await userEvent.click(await screen.findByRole("button", { name: "Verificar mis datos" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
       },
     ],
   ];
