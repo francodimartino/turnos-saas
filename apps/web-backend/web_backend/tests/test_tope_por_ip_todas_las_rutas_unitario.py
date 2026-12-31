@@ -9,10 +9,12 @@ from contextlib import asynccontextmanager
 
 import pytest
 from platform_tenancy.pool import TAMANOS_POOL
+from turnos_email import ErrorEmail
 
-from web_backend import dependencias, entrada
+from web_backend import dependencias, entrada, rutas_negocio
 from web_backend.tests import test_enlace_turno_unitario as turno
 from web_backend.tests.soporte import ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
+from web_backend.tests.test_acceso_unitario import _pedir as _pedir_codigo
 
 CONEXIONES = TAMANOS_POOL["web"][1]
 IP = "203.0.113.10"
@@ -145,13 +147,58 @@ async def test_la_fila_de_una_ip_tambien_tiene_tope():
     assert app.state.pedidos_simultaneos.cantidad_claves() == 0
 
 
-async def test_un_pedido_que_toma_varias_conexiones_seguidas_ocupa_un_solo_lugar():
+async def test_un_pedido_que_toma_varias_conexiones_seguidas_libera_el_lugar_entre_una_y_otra():
     app, _ = app_de_prueba()
     app.state.pedidos_simultaneos = type(app.state.pedidos_simultaneos)(1, espera_seg=0.05, max_en_fila=0)
 
     r = await _pedir(app, "GET", "/negocios/sol")  # resuelve el slug y después abre la transacción del negocio
 
     assert r.status_code == 200, r.text
+    assert app.state.pedidos_simultaneos.cantidad_claves() == 0
+
+
+async def test_un_pedido_ya_admitido_que_vuelve_por_una_conexion_no_se_rechaza_por_la_fila_llena(monkeypatch):
+    app, _ = app_de_prueba()
+    app.state.pedidos_simultaneos.max_en_fila = 0
+    original, ocupados = rutas_negocio.resolver_negocio, []
+
+    async def resolver_y_llenar_el_cupo(pool, slug):
+        resuelto = await original(pool, slug)  # el pedido ya consiguió lugar una vez
+        ocupados.extend(await _con_el_cupo_lleno(app))
+        asyncio.get_running_loop().call_later(0.05, ocupados[0].__exit__, None, None, None)
+        return resuelto
+
+    monkeypatch.setattr(rutas_negocio, "resolver_negocio", resolver_y_llenar_el_cupo)
+
+    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=2)
+
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("falla_el_envio", [False, True], ids=["activacion", "abandono"])
+async def test_lo_que_sigue_al_envio_de_un_codigo_espera_su_lugar_sin_rechazo(falla_el_envio):
+    """Mientras el email sale, otros pedidos de la IP ocupan sus lugares más tiempo que la espera normal."""
+    app, pool = app_de_prueba()
+    app.state.pedidos_simultaneos.espera_seg = 0.02
+    ocupados = []
+
+    async def durante_el_envio(_texto):
+        ocupados.extend(await _con_el_cupo_lleno(app))
+        asyncio.get_running_loop().call_later(0.2, ocupados[0].__exit__, None, None, None)
+
+    app.state.cliente_email.durante_envio = durante_el_envio
+    if falla_el_envio:
+        app.state.cliente_email.error = ErrorEmail()
+
+    r = await asyncio.wait_for(_pedir_codigo(http(app), ip=IP), timeout=3)
+
+    [codigo] = pool.conn.acceso.codigos
+    if falla_el_envio:
+        assert (r.status_code, r.json()["detail"]["codigo"]) == (503, "envio_no_disponible"), r.text
+        assert codigo["usado"] and not codigo["activado"]
+    else:
+        assert r.status_code == 202, r.text
+        assert codigo["activado"]
 
 
 class CuerpoQueNoLlega:

@@ -72,7 +72,6 @@ class _PedidoEnCurso:
 
     scope: dict
     admitido: bool = False  # ya consiguió lugar una vez: no vuelve a contar para el tope de la fila
-    con_lugar: bool = False  # tiene un lugar ahora: una conexión dentro de otra no cuenta dos veces
     sin_rechazo: bool = False
 
 
@@ -113,9 +112,10 @@ def sin_rechazar_por_el_lugar() -> Iterator[None]:
 @asynccontextmanager
 async def _lugar_de_la_ip() -> AsyncIterator[None]:
     """Un lugar de la IP mientras dura el bloque, que es lo que dura la conexión. Fuera de un pedido HTTP no hay tope.
-    Sin lugar tras la espera, 429 `demasiados_intentos` con `Retry-After`."""
+    Sin lugar tras la espera, 429 `demasiados_intentos` con `Retry-After`. Ningún pedido toma una conexión dentro de
+    otra: cada toma ocupa y libera su lugar."""
     pedido = _pedido.get()
-    if pedido is None or pedido.con_lugar:
+    if pedido is None:
         yield
         return
     request = Request(pedido.scope)
@@ -127,11 +127,8 @@ async def _lugar_de_la_ip() -> AsyncIterator[None]:
             error = error_http(429, "demasiados_intentos", "Hay demasiados pedidos a la vez. Probá de nuevo.")
             error.headers = {"Retry-After": "1"}
             raise error
-        pedido.admitido = pedido.con_lugar = True
-        try:
-            yield
-        finally:
-            pedido.con_lugar = False
+        pedido.admitido = True
+        yield
 
 
 @asynccontextmanager
