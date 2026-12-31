@@ -105,6 +105,24 @@ Cada botón se deshabilita mientras su pedido está en vuelo y un segundo toque 
 memoria de la pantalla: nada va a `localStorage`, `sessionStorage`, la URL ni Sentry, y el código del frontend nunca lee la
 cookie de sesión (`HttpOnly`).
 
+## Lista de espera
+
+Con los horarios ya consultados, debajo de la frase está "¿No te sirve ninguno? Anotate en la lista de espera", que abre una
+hoja (`src/paginas/negocio/reserva/espera/`) con el servicio y el profesional de la frase ("cualquiera" va sin profesional),
+la franja (mañana, tarde o cualquiera) y el día (de hoy en adelante y, cuando ya se conoce, hasta el último día reservable).
+El título dice "No queda nada ese día." si se sabe que ese día no tiene ningún horario libre.
+
+- **Acceso.** El mismo de la reserva: sesión (`useSesionDelNegocio`), datos y aceptación de la política con Turnstile
+  (`DatosConVerificacion`) y código por email (`CodigoDeReserva`). Con sesión se anota sin código y "No soy {nombre}" la cierra.
+- **Alta.** `POST /negocios/{slug}/lista-espera` (`src/api/espera.ts`). El mismo pedido repetido devuelve el que ya está, así
+  que ante la red caída o un 5xx la pantalla no dice que falló: avisa que no pudo confirmarlo y ofrece "Reintentar".
+- **Pedidos activos.** Con sesión, la hoja los lista (`GET`) y permite "Dar de baja" cada uno (`DELETE`); sin sesión, "Ver o
+  dar de baja mis pedidos" ingresa por código sin salir de la hoja. Cada consulta cancela la anterior.
+- **Sin aviso automático.** La aplicación no avisa sola cuando se libera un lugar, y los textos no lo prometen: dicen que el
+  local puede escribir y que el turno no se reserva solo.
+
+Mientras hay un pedido en vuelo la hoja no se cierra (botón, Escape ni velo) y ningún botón manda otro.
+
 ## Denunciar un negocio
 
 Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/negocio/reporte/`, llamada en

@@ -19,6 +19,10 @@ interface Props {
   /** Pide otro código al mismo email; devuelve el fallo, o `null` si salió. */
   onReenviar: (token: string | null) => Promise<FalloAlPedirCodigo | null>;
   onCambiarEmail: () => void;
+  /** Qué pasa al escribir el código (por defecto, lo de la reserva). */
+  despues?: string;
+  textoConfirmar?: string;
+  textoConfirmando?: string;
 }
 
 type Aviso =
@@ -29,7 +33,18 @@ type Aviso =
   | { tipo: "otro"; texto: string };
 
 /** Paso 3: seis casilleros dibujados sobre un solo campo, que admite pegar y se envía al completar el sexto número. */
-export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfirmar, onReenviar, onCambiarEmail }: Props) {
+export function CodigoDeReserva({
+  email,
+  vigenciaMin,
+  mensaje,
+  enviando,
+  onConfirmar,
+  onReenviar,
+  onCambiarEmail,
+  despues = "El horario queda tuyo cuando confirmás.",
+  textoConfirmar = "Confirmar turno",
+  textoConfirmando = "Confirmando…",
+}: Props) {
   const [codigo, setCodigo] = useState("");
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [enviadoEn, setEnviadoEn] = useState(() => Date.now());
@@ -114,7 +129,7 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
   return (
     <form onSubmit={alEnviar} noValidate className="formulario">
       <p className="reserva-texto">
-        Mandamos 6 números a <strong className="email-destino">{email}</strong>. El horario queda tuyo cuando confirmás. El código vale{" "}
+        Mandamos 6 números a <strong className="email-destino">{email}</strong>. {despues} El código vale{" "}
         {vigenciaMin} minutos.
       </p>
       {texto !== null && (
@@ -150,7 +165,7 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
         />
       </div>
       <button type="submit" className="reserva-principal" disabled={enviando || (!gastado && codigo.length !== 6)}>
-        {enviando ? "Confirmando…" : gastado ? "Mandame otro código" : "Confirmar turno"}
+        {enviando ? textoConfirmando : gastado ? "Mandame otro código" : textoConfirmar}
       </button>
       {verificando && <VerificacionDeReenvio onToken={(token) => void reenviar(token)} />}
       {reenviado && (

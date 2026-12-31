@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ErrorApi, type HorarioOcupado } from "../../../api/cliente";
-import { verMisDatos, type MisDatos } from "../../../api/datos";
+import type { MisDatos } from "../../../api/datos";
 import type { Negocio } from "../../../api/negocios";
 import { ahoraDelServidor } from "../../../api/relojDelServidor";
 import { reservar, type Reserva } from "../../../api/reservas";
 import { cerrarSesion, consultarSesion } from "../../../api/sesion";
 import { normalizarEmail } from "../../../compartido/acceso/codigo";
 import { useAccesoPorCodigo } from "../../../compartido/acceso/useAccesoPorCodigo";
-import { useTurnstile, type ResultadoDeEnvio } from "../../../compartido/acceso/WidgetTurnstile";
+import type { ResultadoDeEnvio } from "../../../compartido/acceso/WidgetTurnstile";
 import { instanteDe } from "../../../compartido/horarios/fechas";
 import type { Horario } from "../../../compartido/horarios/tipos";
 import { mensajeAlCerrarSesion } from "../../../compartido/mensajesDeError";
@@ -16,12 +16,15 @@ import { Talon } from "./talon/Talon";
 import { VERSION_POLITICA } from "../../../politica";
 import { CodigoDeReserva } from "./CodigoDeReserva";
 import { DATOS_VACIOS, normalizarNombre, validarDatos, type CampoDelFormulario, type DatosDelFormulario, type ErroresDelFormulario } from "./datos";
+import { DatosConVerificacion } from "./DatosConVerificacion";
 import { FormularioDeDatos } from "./FormularioDeDatos";
 import { HojaDeOcupado } from "./HojaDeOcupado";
 import { huellaDelPedido, type AlmacenDeIntento } from "./intento";
-import { FALLA_DE_VERIFICACION, FALTA_LA_VERIFICACION, falloAlReservar, textoDelPedido, type FalloAlReservar } from "./mensajes";
+import { falloAlReservar, textoDelPedido, type FalloAlReservar } from "./mensajes";
 import { normalizarTelefono } from "./telefono";
 import { DetalleDelTurno, momentoDe, type Servicio } from "./turno";
+import { sesionConLoEscrito, useSesionDelNegocio } from "./useSesionDelNegocio";
+import { useUnoALaVez } from "./useUnoALaVez";
 
 /** Lo que el servidor confirmó, con lo necesario para el talón final. */
 export interface ReservaHecha {
@@ -31,8 +34,6 @@ export interface ReservaHecha {
   /** Nombre de pila, si se sabe. */
   nombre: string | null;
 }
-
-type Sesion = null | "error" | { autenticada: false } | { autenticada: true; email: string | null; datos: MisDatos | null };
 
 interface Props {
   slug: string;
@@ -75,63 +76,19 @@ const nombreDePila = (nombre: string | null | undefined) => nombre?.trim().split
  */
 export function FlujoDeReserva(props: Props) {
   const { slug, negocio, servicio, horario, candidatos, zona, datos, onDatos, nivel, intento } = props;
-  const [sesion, setSesion] = useState<Sesion>(null);
+  const { sesion, setSesion, recargar } = useSesionDelNegocio(slug);
   const [ficha, setFicha] = useState<"datos" | "consentimiento" | null>(null);
   const [falla, setFalla] = useState<FalloAlReservar | null>(null);
   const [errores, setErrores] = useState<ErroresDelFormulario>({});
   const [mensaje, setMensaje] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
+  const { enviando, ejecutar } = useUnoALaVez();
+  const titulo = useRef<HTMLHeadingElement>(null);
   const [enfocar, setEnfocar] = useState<{ campo: CampoDelFormulario } | null>(null);
-  const [intentoDeSesion, setIntentoDeSesion] = useState(0);
   // El horario que se ocupó, a quién se le pidió (`null`: "cualquiera") y lo que el servidor ofrece en su lugar.
   const [ocupado, setOcupado] = useState<{ inicio: string; pedido: string | null; respuesta: HorarioOcupado | null } | null>(null);
   // El acceso por código (pedir el código y canjearlo) es el mismo de otras pantallas; al abrir la sesión sigue con la reserva.
   const reservarAlTenerSesion = useRef<(senal: AbortSignal) => Promise<void>>(async () => {});
   const acceso = useAccesoPorCodigo({ slug, onSesion: (senal) => reservarAlTenerSesion.current(senal) });
-  const enCurso = useRef(false);
-  const control = useRef<AbortController | null>(null);
-  const titulo = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    const c = new AbortController();
-    control.current = c;
-    return () => c.abort();
-  }, []);
-
-  // ¿Ya hay sesión en este negocio? Si la hay se saltea el código y se muestran los datos de la ficha, si el servidor
-  // los da (pide un código verificado hace poco).
-  useEffect(() => {
-    const c = new AbortController();
-    (async () => {
-      try {
-        const actual = await consultarSesion(slug, c.signal);
-        if (!actual.autenticada) {
-          if (!c.signal.aborted) setSesion({ autenticada: false });
-          return;
-        }
-        const propios = await verMisDatos(slug, c.signal).catch(() => null);
-        if (!c.signal.aborted) setSesion({ autenticada: true, email: actual.emailEnmascarado, datos: propios });
-      } catch {
-        if (!c.signal.aborted) setSesion("error");
-      }
-    })();
-    return () => c.abort();
-  }, [slug, intentoDeSesion]);
-
-  /** Un solo pedido a la vez: el segundo toque llega antes de que el botón se deshabilite y no hace nada. */
-  const ejecutar = async (tarea: (senal: AbortSignal) => Promise<void>) => {
-    const senal = control.current?.signal;
-    if (enCurso.current || senal === undefined) return;
-    enCurso.current = true;
-    setEnviando(true);
-    try {
-      await tarea(senal);
-    } finally {
-      enCurso.current = false;
-      if (!senal.aborted) setEnviando(false);
-    }
-  };
-
   const conErrores = (campos: ErroresDelFormulario, texto: string | null = null) => {
     setErrores(campos);
     setMensaje(texto);
@@ -166,15 +123,7 @@ export function FlujoDeReserva(props: Props) {
     limpiar();
     // Con el código recién canjeado ya hay sesión: si algo falla, la pantalla pasa a la de confirmar.
     const quedarConfirmando = () => {
-      setSesion((s) =>
-        s !== null && s !== "error" && s.autenticada
-          ? s
-          : {
-              autenticada: true,
-              email: normalizarEmail(datos.email),
-              datos: { nombre: normalizarNombre(datos.nombre), telefono: datos.telefono.trim() || null, email: normalizarEmail(datos.email), canales: [], politica: null, lista_espera: [] },
-            },
-      );
+      setSesion((s) => sesionConLoEscrito(s, datos));
       acceso.pedirOtro();
     };
     const instante = instanteDe(elegido.inicio);
@@ -340,10 +289,7 @@ export function FlujoDeReserva(props: Props) {
           <button
             type="button"
             className="reserva-principal"
-            onClick={() => {
-              setSesion(null);
-              setIntentoDeSesion((n) => n + 1);
-            }}
+            onClick={recargar}
           >
             Reintentar
           </button>
@@ -428,6 +374,8 @@ export function FlujoDeReserva(props: Props) {
           mensaje={mensaje}
           enviando={trabajando}
           enfocar={enfocar}
+          textoBoton="Mandame el código"
+          textoEnviando="Mandando…"
           onErrores={conErrores}
           onEnviar={alPedirCodigo}
         />
@@ -465,72 +413,6 @@ export function FlujoDeReserva(props: Props) {
         />
       )}
     </section>
-  );
-}
-
-/** Paso 2 sin sesión: el formulario con la verificación anti-robots, que vive solo mientras está en pantalla. */
-function DatosConVerificacion({
-  datos,
-  onDatos,
-  errores,
-  mensaje,
-  enviando,
-  enfocar,
-  onErrores,
-  onEnviar,
-}: {
-  datos: DatosDelFormulario;
-  onDatos: (d: DatosDelFormulario) => void;
-  errores: ErroresDelFormulario;
-  mensaje: string | null;
-  enviando: boolean;
-  enfocar: { campo: CampoDelFormulario } | null;
-  onErrores: (errores: ErroresDelFormulario, texto?: string | null) => void;
-  onEnviar: (token: string | null) => Promise<ResultadoDeEnvio>;
-}) {
-  const turnstile = useTurnstile("pedir_codigo", FALLA_DE_VERIFICACION);
-  const [falta, setFalta] = useState(false);
-  const enviar = async () => {
-    const encontrados = validarDatos(datos, { email: true });
-    if (Object.keys(encontrados).length > 0) {
-      setFalta(false);
-      onErrores(encontrados);
-      return;
-    }
-    if (turnstile.activo && turnstile.token === null) {
-      onErrores({});
-      setFalta(true);
-      return;
-    }
-    setFalta(false);
-    // El token se gasta al llegar al servidor: solo un intento rechazado pide uno nuevo.
-    turnstile.tras(await onEnviar(turnstile.token));
-  };
-  return (
-    <FormularioDeDatos
-      datos={datos}
-      onDatos={onDatos}
-      errores={errores}
-      conEmail
-      mensaje={mensaje}
-      enviando={enviando}
-      textoBoton="Mandame el código"
-      textoEnviando="Mandando…"
-      extra={
-        turnstile.widget !== null && (
-          <div className="verificacion">
-            {turnstile.widget}
-            {falta && turnstile.token === null && (
-              <p role="alert" className="campo-error">
-                {FALTA_LA_VERIFICACION}
-              </p>
-            )}
-          </div>
-        )
-      }
-      enfocar={enfocar}
-      onEnviar={() => void enviar()}
-    />
   );
 }
 
