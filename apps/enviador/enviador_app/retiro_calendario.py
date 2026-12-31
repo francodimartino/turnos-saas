@@ -129,7 +129,7 @@ class RetiradorCalendario:
             completo = await self._revocar(servicio, refresh, tenant, clave)
         if not completo and not definitivo and not retiro["agotado"]:
             await self._en_tenant(tenant, _SQL_REPROGRAMAR, *clave)
-            log.warning("retiro_reprogramado", extra={"retiro_id": str(clave[0]), "intentos": clave[1]})
+            log.warning("retiro_reprogramado", extra={"retiro_id": str(clave[0]), "intento": clave[1]})
             return True
         if not completo and not definitivo and servicio is not None and refresh is not None:
             await self._revocar(servicio, refresh, tenant, clave)  # último intento antes de borrar la credencial
