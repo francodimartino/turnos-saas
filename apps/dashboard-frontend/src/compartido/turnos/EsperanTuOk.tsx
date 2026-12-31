@@ -3,6 +3,7 @@ import { LIMITE_TURNOS, type Turno } from "../../api/turnos";
 import { Boton } from "../ui/Boton";
 import { EstadoCargando } from "../ui/Estados";
 import { Hoja } from "../ui/Hoja";
+import { TrasUnMomento } from "../TrasUnMomento";
 import { AccionesTurno } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
 import { cambioVencido, cuando, diaCorto, diaDe, horaDe } from "./fechas";
@@ -65,7 +66,11 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso, bloque
   return (
     <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={bloqueada}>
       {aviso}
-      {carga === "cargando" && <EstadoCargando />}
+      {carga === "cargando" && (
+        <TrasUnMomento>
+          <EstadoCargando />
+        </TrasUnMomento>
+      )}
       {error && (
         <>
           <p role="alert">{error}</p>

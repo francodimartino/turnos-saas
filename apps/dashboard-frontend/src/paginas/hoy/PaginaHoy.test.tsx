@@ -264,6 +264,7 @@ describe("carga y errores de la pantalla", () => {
     expect(estado).toHaveTextContent("Cargando…");
     expect(estado.querySelectorAll(".hoy-bloque")).toHaveLength(0);
     await waitFor(() => expect(estado.querySelectorAll(".hoy-bloque").length).toBeGreaterThan(0));
+    expect(estado.querySelectorAll(".hoy-tareas > .hoy-bloque-tarea")).toHaveLength(3);
     await hoy.soltar({ cuerpo: resumen() });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -335,7 +336,10 @@ describe("hoja de mensajes", () => {
     const origen = await screen.findByRole("button", { name: "Recordarles" });
     expect(cuantas("POST /mensajes/borradores/recordatorio")).toBe(0);
     await usuario.click(origen);
-    expect(screen.getByText("Cargando…")).toBeInTheDocument();
+    const ocupado = screen.getByText("Cargando…").closest("[aria-busy]")!;
+    expect(ocupado).toHaveAttribute("aria-busy", "true");
+    expect(ocupado.querySelector(".ui-barra")).toBeNull();
+    await waitFor(() => expect(ocupado.querySelector(".ui-barra")).not.toBeNull());
     expect(screen.queryByRole("button", { name: "Abrir WhatsApp" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Juana Inventada/ })).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("button", { name: /Juana Inventada/ })).toHaveTextContent("Corte con Ana · 11:00");
@@ -579,6 +583,14 @@ describe("Revisar: la hoja 'Esperan tu OK'", () => {
     return { ...vista, origen, dialogo };
   }
   const fila = (nombre: string) => screen.getByRole("listitem", { name: nombre });
+
+  it("mientras llegan las listas la hoja está ocupada, con los bloques a los 300 ms", async () => {
+    const lista = retenida();
+    const { dialogo } = await revisar({ "GET /turnos": lista.manejador });
+    const ocupado = within(dialogo).getByText("Cargando…").closest("[aria-busy]")!;
+    expect(ocupado.querySelector(".ui-barra")).toBeNull();
+    await waitFor(() => expect(ocupado.querySelector(".ui-barra")).not.toBeNull());
+  });
 
   it("con la aprobación en vuelo no se cierra ni se repite; al volver saca ese pedido y vuelve a pedir Hoy", async () => {
     const aprobacion = retenida();

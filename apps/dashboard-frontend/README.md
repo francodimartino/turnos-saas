@@ -33,7 +33,7 @@ lo tanto el CI) falla si el archivo quedó desactualizado. En el código se usan
 
 `/` (`src/paginas/hoy/`) es la pantalla de inicio: la fecha y la hora del servidor, el titular en dos líneas, la onda del
 día (una barra por media hora, con el hueco destacado) y hasta tres tareas en el orden en que llegan: pedidos por
-aprobar, hueco libre, turnos sin confirmar y cliente para recuperar. Todo sale de `GET /hoy`; los textos del titular no
+aprobar, hueco libre, turnos de hoy sin confirmar (solo los que todavía no empezaron) y cliente para recuperar. Todo sale de `GET /hoy`; los textos del titular no
 se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
 
 - Aprobar y enviar requieren `approve_bookings`; sin él los talones solo informan.
@@ -44,7 +44,6 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   borrador se pide recién al abrir (`POST /mensajes/borradores/...`). "Abrir WhatsApp" abre el chat en otra pestaña y no
   anota nada; solo "Sí" a "¿Lo enviaste?" registra el envío (`POST /mensajes/envios`, con `Idempotency-Key`). Con todas
   las personas enviadas, la tarea dice "Enviado" y lleva el sello HECHO.
-- Las formas de `GET /hoy` y de `/mensajes` están escritas a mano en `src/api/tiposDeHoy.ts`.
 
 ## Turnos y cambios de horario
 

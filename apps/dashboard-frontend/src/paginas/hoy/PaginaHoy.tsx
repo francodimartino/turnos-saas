@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
+import { useSesion } from "../../auth/SesionContext";
 import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
 import { usePermiso } from "../../compartido/usePermiso";
 import { CargandoHoy, Reintentar } from "./EstadosDeHoy";
@@ -16,6 +17,13 @@ const NO_CARGO = "No pudimos cargar tus turnos. Tus turnos siguen guardados.";
 
 /** La pantalla de inicio del negocio: qué pasa hoy (`GET /hoy`), la onda del día y hasta tres tareas. */
 export function PaginaHoy() {
+  const { estado } = useSesion();
+  // Lo que se ve es de una persona en un negocio: si cambia cualquiera de los dos se empieza de cero.
+  const quien = estado.estado === "activa" ? `${estado.sesion.userId}|${estado.sesion.tenantId}` : "";
+  return <Hoy key={quien} />;
+}
+
+function Hoy() {
   const puedeVer = usePermiso("view_bookings");
   const puedeActuar = usePermiso("approve_bookings");
   const { datos, error, cargando, recargar } = useResumen(puedeVer);
