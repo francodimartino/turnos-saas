@@ -1128,3 +1128,9 @@ def test_ningun_documento_contradice_el_bloqueo_de_borrado_de_los_backups():
     checklist = deploy.split("**Backup externo**", 1)[1].split("## Primer deploy", 1)[0]
     paso = deploy.split("16. **Backup externo", 1)[1].split("\n## ", 1)[0]
     assert "Bucket lock" in checklist and "bloqueo" in paso
+    mapa = next(x for x in _leer("mapa-datos.md").splitlines() if x.startswith("| Backup externo nocturno"))
+    arquitectura = (RAIZ / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    backups = next(x for x in arquitectura.splitlines() if x.startswith("- **Backups**"))
+    for texto in (fila, mapa, backups):
+        assert "30 días" in texto
+        assert "bloqueo" in texto or "bucket lock" in texto

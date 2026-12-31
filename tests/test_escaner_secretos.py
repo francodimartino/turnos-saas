@@ -294,3 +294,39 @@ def test_gitignore_cubre_la_clave_de_backup_y_los_dumps(tmp_path_factory):
     nombres += [".env.backup", "rclone.conf", ".aws/credentials"]
     ignorados = _git(repo, "check-ignore", "--no-index", *nombres).splitlines()
     assert ignorados == nombres
+
+
+def test_credenciales_de_r2_en_ini_ts_json_y_yaml_con_y_sin_valor(tmp_path_factory):
+    repo = _repo_base(tmp_path_factory, "formatos")
+    h32, h64 = "0123456789abcdef" * 2, "0123456789abcdef" * 4
+    secreta, ident = "secret_" + "access_key", "access_" + "key_id"
+    camel_secreta, camel_ident = "secretAccess" + "Key", "accessKey" + "Id"
+    malos = [
+        f"{secreta} = {h64}",
+        f"{ident} = {h32}",
+        f"{secreta.upper()}={h64}",
+        f'  {camel_secreta}: "{h64}",',
+        f"  {camel_ident}: '{h32}',",
+        f'  "{camel_secreta}": "{h64}"',
+        f'"{ident}": "{h32}"',
+        f"  {secreta}: {h64}",
+        "https://api.telegram.org/" + "bot" + "8" + "7654321" + ":" + "AAH" + "x" * 32 + "/getMe",
+    ]
+    buenos = [
+        f"{secreta} =",
+        f"{ident} = ",
+        f'{camel_secreta}: ""',
+        f"{camel_secreta}: process.env.R2_SECRET_ACCESS_KEY,",
+        f"{camel_ident}: import.meta.env.VITE_ID,",
+        f"{secreta}: ${{{{ secrets.BACKUP_SECRET_ACCESS_KEY }}}}",
+        f"{secreta.upper()}=${{R2_SECRETO}}",
+        f'  "{camel_secreta}": string;',
+        f"{camel_ident}: identificadorDelAlmacenamientoDeRespaldos,",
+        f"{camel_ident}: 'identificadorDelAlmacenamientoDeRespaldos',",
+        f"{secreta} = <pegar-aca-la-clave-secreta-del-token>",
+    ]
+    lineas = malos + buenos
+    salida = _escanear_casos(repo, {str(i): linea for i, linea in enumerate(lineas)})
+    assert salida.returncode == 1
+    for i, linea in enumerate(lineas):
+        assert (f"en caso_{i}.txt" in salida.stdout) == (i < len(malos)), (linea, salida.stdout)

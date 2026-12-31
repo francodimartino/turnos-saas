@@ -29,7 +29,7 @@ PATRONES=(
     "API key de Google|AIza[0-9A-Za-z_-]{35}"
     "token de Slack|xox[baprs]-[0-9A-Za-z-]{10,}"
     "JWT (clave de Supabase)|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-    "token de bot de Telegram|(^|[^0-9A-Za-z])[0-9]{8,10}:[A-Za-z0-9_-]{35}([^A-Za-z0-9_-]|$)"
+    "token de bot de Telegram|(^|[^0-9A-Za-z]|bot)[0-9]{8,10}:[A-Za-z0-9_-]{35}([^A-Za-z0-9_-]|$)"
     "URL de Postgres con credenciales|postgres(ql)?://[^:/@[:space:]\"']+:[^@[:space:]\"']+@[^/[:space:]\"']+"
     "client secret de Google (GOCSPX)|GOCSPX-[A-Za-z0-9_-]{10,}"
     "credencial de Mercado Pago (APP_USR)|APP_USR-[0-9A-Za-z-]{10,}"
@@ -39,7 +39,7 @@ PATRONES=(
     "API key de Resend|re_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}"
     "clave privada de age|AGE-SECRET-KEY-1[0-9A-Z]{50,}"
     "secret key de Turnstile|0x4AAAAAAA[A-Za-z0-9_-]{20,}"
-    "credencial de R2 (clave de acceso o secreta)|((AWS|BACKUP|R2)_(SECRET_)?(ACCESS_)?(KEY_ID|SECRET|KEY)|aws_(secret_)?access_key(_id)?)[\"']?[[:space:]]*[=:][[:space:]]*[\"']?[A-Za-z0-9/+]{32,}"
+    "credencial de R2 (clave de acceso o secreta)|((AWS|BACKUP|R2)_(SECRET_)?(ACCESS_)?(KEY_ID|SECRET|KEY)|[Ss][Ee][Cc][Rr][Ee][Tt]_?[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]_?[Ii][Dd])[\"']?[[:space:]]*[=:][[:space:]]*[\"']?[A-Za-z0-9/+]{32,}"
 )
 
 # Valores locales o de ejemplo conocidos que NO son secretos: si TODA coincidencia de un
@@ -55,6 +55,9 @@ excluir_para() {
         "JWT (clave de Supabase)")
             # claves demo de Supabase local (anon/service_role): payload con iss "supabase-demo"
             echo '^eyJ[A-Za-z0-9_-]+\.eyJpc3MiOiJzdXBhYmFzZS1kZW1v' ;;
+        "credencial de R2 (clave de acceso o secreta)")
+            # un valor solo de letras es un identificador del codigo (las claves traen digitos)
+            echo "[=:][[:space:]]*[\"']?[A-Za-z]+\$" ;;
         "token de bot de Telegram")
             # token de ejemplo de la documentacion de Telegram, usado en tests
             echo '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw' ;;
