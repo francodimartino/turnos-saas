@@ -181,11 +181,13 @@ class DependenciasDashboard(DependenciasSesion):
         self.tx = tx
         self.tx_solo_owner = tx_solo_owner
 
-    def abrir_con_permiso(self, identidad: IdentidadDashboard, clave: Permiso) -> Any:
-        """Transacción con sesión viva que además exige el permiso `clave` (el owner vivo siempre lo tiene)."""
+    def abrir_con_permiso(self, identidad: IdentidadDashboard, clave: Permiso, *otras: Permiso) -> Any:
+        """Transacción con sesión viva que además exige `clave` y cada una de `otras` (el owner vivo siempre los
+        tiene)."""
 
         async def permiso(conn: Any, s: SesionDashboard) -> None:
-            await verificar_permiso(conn, s, clave)
+            for requerida in (clave, *otras):
+                await verificar_permiso(conn, s, requerida)
 
         return self._abrir(identidad, permiso)
 
@@ -262,15 +264,15 @@ def con_transaccion(dependencia: Callable[..., Any]) -> Any:
     return Depends(dependencia, scope="function")
 
 
-def transaccion_con_permiso(clave: Permiso) -> Callable[..., AsyncIterator[Transaccion]]:
-    """Equivalente de `deps.tx_con_permiso(clave)`. Se llama una vez por permiso, a nivel de módulo."""
-    if not isinstance(clave, str) or not clave.strip():
+def transaccion_con_permiso(clave: Permiso, *otras: Permiso) -> Callable[..., AsyncIterator[Transaccion]]:
+    """Equivalente de `deps.tx_con_permiso(clave)`; con `otras`, exige además cada una. Se llama a nivel de módulo."""
+    if any(not isinstance(c, str) or not c.strip() for c in (clave, *otras)):
         raise ValueError("la clave de permiso debe ser un texto no vacío")
 
     async def _tx(
         request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]
     ) -> AsyncIterator[Transaccion]:
-        async with dependencias_de(request).abrir_con_permiso(identidad, clave) as t:
+        async with dependencias_de(request).abrir_con_permiso(identidad, clave, *otras) as t:
             yield t
 
     return _tx

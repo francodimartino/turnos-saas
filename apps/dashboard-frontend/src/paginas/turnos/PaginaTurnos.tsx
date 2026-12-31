@@ -16,7 +16,9 @@ import { useAhora } from "../../compartido/turnos/useAhora";
 
 /** La sección Agenda: el día y la semana, los pedidos que esperan el OK, el alta de turnos y los packs. */
 export function PaginaTurnos() {
-  const puedeGestionar = usePermiso("approve_bookings");
+  // Cambiar un turno pide además poder verlo.
+  const puedeVer = usePermiso("view_bookings");
+  const puedeGestionar = usePermiso("approve_bookings") && puedeVer;
   const { carga, recargar } = useCarga(cargarBase);
   // Cada cambio confirmado sube la versión: la agenda y los pedidos se vuelven a pedir al servidor.
   const [version, setVersion] = useState(0);
@@ -57,7 +59,7 @@ export function PaginaTurnos() {
   return (
     <ProveedorEnVuelo>
       <section className="agenda-pagina">
-        {!puedeGestionar && <p>Solo podés ver los turnos: gestionarlos requiere un permiso que tu usuario no tiene.</p>}
+        {puedeVer && !puedeGestionar && <p>Solo podés ver los turnos: gestionarlos requiere un permiso que tu usuario no tiene.</p>}
         {carga.estado === "cargando" && <EsqueletoAgenda />}
         {carga.estado === "error" && <ErrorDeAgenda alReintentar={recargar} />}
         {carga.estado === "lista" && (
