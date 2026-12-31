@@ -59,8 +59,16 @@ class ConnStaff(ConnFalsa):
             if self.sin_destinatario:
                 raise CheckViolationError(MENSAJE_SIN_DESTINATARIO)
             fila = self.staff[args[1]]
+            if sql == s.SQL_CAMBIAR_ACTIVO and args[2] and not fila["is_active"]:
+                fila["invitacion_pendiente"] = True  # lo hace la base: reactivar pide aceptar de nuevo
             fila["is_owner" if sql == s.SQL_CAMBIAR_OWNER else "is_active"] = args[2]
             return fila
+        if sql == getattr(s, "SQL_INVITADA", None):
+            self.ejecutado.append((sql, args))
+            fila = self.staff.get(args[1])
+            if fila is None or not fila["is_active"] or not fila["invitacion_pendiente"]:
+                return None
+            return {"auth_user_id": fila.get("auth_user_id"), "display_name": fila.get("display_name")}
         if "insert into public.tenant_users" in sql:
             self.ejecutado.append((sql, args))
             return None if args[1] in self.pertenencias else {"id": uuid.uuid4()}
@@ -120,6 +128,7 @@ class AuthAdminSimulado:
         self.error = error
         self.emails: list[str] = []
         self.nombres: list[str | None] = []
+        self.emails_de_cuentas: dict[uuid.UUID, str] = {}
 
     async def invitar_por_email(self, email: str, nombre: str | None = None) -> uuid.UUID:
         self.emails.append(email)
@@ -127,6 +136,9 @@ class AuthAdminSimulado:
         if self.error is not None:
             raise self.error
         return self.auth_user_id
+
+    async def email_de_usuario(self, auth_user_id: uuid.UUID) -> str | None:
+        return self.emails_de_cuentas.get(auth_user_id)
 
 
 def auth_admin_http(auth_user_id: uuid.UUID, estado: int = 200, peticiones: list | None = None) -> SupabaseAuthAdmin:

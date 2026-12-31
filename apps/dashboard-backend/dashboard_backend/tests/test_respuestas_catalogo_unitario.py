@@ -248,6 +248,7 @@ async def test_forma_de_staff():
         r = await http(app).post(ruta, headers=_h())
         assert r.status_code == 200, r.text
         assert set(r.json()) == {"id", "is_owner", "is_active"}
+    conn.staff[otro]["invitacion_pendiente"] = False  # la persona aceptó: recién entonces puede ser owner
     r = await http(app).put(f"/staff/{otro}/owner", json={"is_owner": True}, headers=_h())
     assert r.json() == {"id": str(otro), "is_owner": True, "is_active": True}
 

@@ -201,7 +201,11 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
               data-reactivar
               disabled={enCurso !== null}
               onClick={() =>
-                void ejecutar(() => reactivarStaff(miembro.id), `${nombre} fue reactivada.`, "[data-reactivar]", { is_active: true })
+                // No vuelve de una: la persona tiene que aceptar, como en una invitación nueva.
+                void ejecutar(() => reactivarStaff(miembro.id), "Invitación enviada.", "[data-reactivar]", {
+                  is_active: true,
+                  invitacion_pendiente: true,
+                })
               }
             >
               Reactivar a {nombre}
