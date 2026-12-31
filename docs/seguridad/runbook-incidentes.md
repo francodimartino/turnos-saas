@@ -45,8 +45,9 @@ Casos particulares:
   de actividad, las de invitación y las de recuperación de contraseña pendiente) y, si pudo haber cookies expuestas junto con la clave, **cambiar las contraseñas**
   de las cuentas de ese panel y revisar los accesos. La cookie `__Host-dash_recuperacion` lleva tokens de sesión sin cifrar durante 15 minutos: si la clave se filtró, por sí sola no da acceso (hacen falta esos tokens y el mismo enlace), pero ante un robo de esa cookie hay que cerrar las sesiones de la cuenta en Supabase Auth y cambiar su contraseña.
 - **Clave privada de age** (backup externo previsto; si todavía no hay backups, solo se reemplaza el par): el backup que cifra con ella sigue siendo ilegible para quien no la tenga, pero quien tenga
-  la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY` (previsto), y borrar del bucket los
-  backups cuya clave se expuso si también se pudo acceder al bucket.
+  la privada y el archivo lo abre. Generar un par nuevo, cambiar `BACKUP_AGE_PUBLIC_KEY` (previsto), y, si también se pudo acceder al bucket,
+  borrar los backups cuya clave se expuso: el bucket lock lo impide durante 30 días, así que quien administra la cuenta de
+  Cloudflare quita la regla, borra esas copias y la vuelve a crear.
 - **Cuenta del administrador de plataforma comprometida:** desde el panel de Supabase (Authentication) cambiar la
   contraseña, borrar sus factores MFA y cerrar sus sesiones; después volver a enrolar el factor desde el login. No usar
   `docs/reset-totp-owner.md`: es solo para owners y exige la sesión del propio administrador. Revisar todo lo que hizo en `audit_log` desde la sospecha.

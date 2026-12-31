@@ -1,0 +1,503 @@
+[
+  {
+    "regla": "python.jwt.security.unverified-jwt-decode",
+    "archivo": "apps/admin-backend/admin_backend/tests/test_emisor_jwt_produccion_unitario.py",
+    "linea": "claims = jwt.decode(token(), options={\"verify_signature\": False})",
+    "motivo": "Test: lee las afirmaciones de un token que el propio test o la Auth local acaban de emitir; no decide acceso. La verificación real de firma vive en platform_auth y tiene sus tests."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/admin-backend/admin_backend/tests/test_reset_totp_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/admin-backend/admin_backend/tests/test_visores_impersonacion_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/bot/turnos_bot/tests/test_identidad_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)",
+    "veces": 2,
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/bot/turnos_bot/tests/test_reserva_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)",
+    "veces": 2,
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.jwt.security.unverified-jwt-decode",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/soporte.py",
+    "linea": "return jwt.decode(acceso, options={\"verify_signature\": False}).get(\"tenant_id\")",
+    "motivo": "Test: lee las afirmaciones de un token que el propio test o la Auth local acaban de emitir; no decide acceso. La verificación real de firma vive en platform_auth y tiene sus tests."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/soporte_multi_negocio.py",
+    "linea": "await db.execute(f'delete from public.\"{tabla[\"table_name\"]}\" where tenant_id = any($1::uuid[])', tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_agenda_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", tenant)  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_clientes_cambio_email_integracion.py",
+    "linea": "await db_superuser.execute(f\"drop trigger zz_falla_de_prueba on public.{tabla}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre del trigger, tabla o función lo arma el propio test; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_clientes_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_consultas_del_panel_integracion.py",
+    "linea": "await db.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", [a, b])  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.jwt.security.unverified-jwt-decode",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_emisor_jwt_produccion_unitario.py",
+    "linea": "claims = jwt.decode(token(tenant_id=\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"), options={\"verify_signature\": False})",
+    "motivo": "Test: lee las afirmaciones de un token que el propio test o la Auth local acaban de emitir; no decide acceso. La verificación real de firma vive en platform_auth y tiene sus tests."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_hoy_integracion.py",
+    "linea": "await db.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", [a, b])  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_mensajes_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", tenant)  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_turnos_bloque_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_turnos_cambio_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/dashboard-backend/dashboard_backend/tests/test_turnos_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "javascript.browser.security.insecure-document-method",
+    "archivo": "apps/dashboard-frontend/src/paginas/EntradaAlPanel.test.tsx",
+    "linea": "caja.innerHTML = html;",
+    "motivo": "Test de estilos: el HTML es un fragmento fijo escrito en el mismo archivo y se monta en el DOM simulado; no hay dato de usuario."
+  },
+  {
+    "regla": "javascript.browser.security.insecure-innerhtml",
+    "archivo": "apps/dashboard-frontend/src/paginas/EntradaAlPanel.test.tsx",
+    "linea": "caja.innerHTML = html;",
+    "motivo": "Test de estilos: el HTML es un fragmento fijo escrito en el mismo archivo y se monta en el DOM simulado; no hay dato de usuario."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "apps/enviador/enviador_app/tests/test_integracion.py",
+    "linea": "proceso = subprocess.Popen(  # noqa: S603 - argumentos fijos, sin shell [ sys.executable, \"-m\", \"uvicorn\", \"enviador_app.main:crear_app_desde_entorno\", \"--factory\", \"--port\", str(unused_tcp_port_para_enviador), ], env=entorno, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/enviador/enviador_app/tests/test_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/jobs/jobs_purga/tests/test_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/jobs/jobs_purga/tests/test_reintento_calendar_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", tenant)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/jobs/jobs_vencimiento/tests/test_integracion.py",
+    "linea": "await conn.execute(f\"delete from public.{tabla}\")  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test negativo: comprueba que el rol del job no puede borrar; solo se interpola la tabla, que sale de la constante `TABLAS_WEB` del propio test."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/jobs/jobs_vencimiento/tests/test_integracion.py",
+    "linea": "await db.execute(f\"drop function {funcion}()\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre del trigger, tabla o función lo arma el propio test; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/jobs/jobs_vencimiento/tests/test_integracion.py",
+    "linea": "await db.execute(f\"drop trigger zz_falla_vencimiento_{sufijo} on public.bookings\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre del trigger, tabla o función lo arma el propio test; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/jobs/jobs_vencimiento/tests/test_integracion.py",
+    "linea": "await self.db.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", self.tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/cambios.py",
+    "linea": "await conn.execute(f\"release savepoint {nombre}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. El nombre del savepoint es de un tipo cerrado (`NombreSavepoint`, tres literales del código); SAVEPOINT no admite parámetros y no llega ningún dato de afuera."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/cambios.py",
+    "linea": "await conn.execute(f\"rollback to savepoint {nombre}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. El nombre del savepoint es de un tipo cerrado (`NombreSavepoint`, tres literales del código); SAVEPOINT no admite parámetros y no llega ningún dato de afuera."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/cambios.py",
+    "linea": "await conn.execute(f\"savepoint {nombre}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. El nombre del savepoint es de un tipo cerrado (`NombreSavepoint`, tres literales del código); SAVEPOINT no admite parámetros y no llega ningún dato de afuera."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/mover.py",
+    "linea": "await conn.execute(f\"release savepoint {SAVEPOINT_REVALIDAR}\")",
+    "veces": 2,
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. El nombre del savepoint es la constante `SAVEPOINT_REVALIDAR` del módulo; SAVEPOINT no admite parámetros y no llega ningún dato de afuera."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/mover.py",
+    "linea": "await conn.execute(f\"rollback to savepoint {SAVEPOINT_REVALIDAR}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. El nombre del savepoint es la constante `SAVEPOINT_REVALIDAR` del módulo; SAVEPOINT no admite parámetros y no llega ningún dato de afuera."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/mover.py",
+    "linea": "await conn.execute(f\"savepoint {SAVEPOINT_REVALIDAR}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. El nombre del savepoint es la constante `SAVEPOINT_REVALIDAR` del módulo; SAVEPOINT no admite parámetros y no llega ningún dato de afuera."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/tests/test_alta_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/tests/test_cambios_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_dominio/tests/test_consulta_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", [a, b])",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "apps/shared/turnos_queries/tests/test_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "conftest.py",
+    "linea": "await conn.execute(f\"alter role {rol} with password '{literal}'\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Fixture de la base local de tests: `alter role` no admite parámetros; el rol sale de `ROLES_LOGIN` y la contraseña (generada o del entorno de la corrida) se escapa como literal."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "platform/packages/platform_admin/platform_admin/tests/test_purga_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.jwt.security.jwt-python-none-alg",
+    "archivo": "platform/packages/platform_auth/platform_auth/tests/test_jwt_unitario.py",
+    "linea": "token = jwt.encode(_claims(), None, algorithm=\"none\")",
+    "motivo": "Test negativo: firma a propósito un token con `alg=none` para comprobar que el verificador lo rechaza."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "platform/packages/platform_notifications/platform_notifications/tests/test_sin_framework_web.py",
+    "linea": "resultado = subprocess.run(  # noqa: S603 - ejecuta el propio intérprete con código fijo [sys.executable, \"-c\", codigo], capture_output=True, text=True, check=False, env=entorno )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/local.py",
+    "linea": "if subprocess.run([_ejecutable(\"docker\"), \"info\"], capture_output=True).returncode != 0:",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/local.py",
+    "linea": "resultado = subprocess.run( cmd, cwd=cwd or RAIZ, text=True, encoding=\"utf-8\", errors=\"replace\", capture_output=capturar )",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/verificar.py",
+    "linea": "estado = subprocess.run([supabase, \"status\"], cwd=RAIZ, capture_output=True)",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/verificar.py",
+    "linea": "if subprocess.run([sys.executable, \"-m\", \"mypy\", \"--version\"], cwd=raiz, capture_output=True).returncode != 0:",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/verificar.py",
+    "linea": "if subprocess.run([sys.executable, \"-m\", \"ruff\", \"--version\"], cwd=raiz, capture_output=True).returncode != 0:",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/verificar.py",
+    "linea": "return subprocess.call(cmd, cwd=cwd, env=env)",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/verificar_arranque.py",
+    "linea": "proceso = subprocess.Popen( _comando(servicio, python, puerto), env=entorno, cwd=cwd, stdout=salida, stderr=subprocess.STDOUT )",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "scripts/verificar_arranque.py",
+    "linea": "resultado = subprocess.run( _comando(servicio, python, None), env=entorno, cwd=cwd, capture_output=True, text=True, timeout=ESPERA_JOB_SEG, )",
+    "motivo": "Herramienta de desarrollo que corre en la máquina del programador o en el CI: recibe una lista de argumentos armada en el propio repo, sin shell, y no atiende pedidos de nadie."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/git_aislado.py",
+    "linea": "return subprocess.run(  # noqa: S603 - lista fija, sin shell [GIT, \"-c\", \"core.fsmonitor=false\", *args], cwd=cwd, env=env_sin_git() if env is None else env, capture_output=True, text=text, check=check, timeout=timeout, )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_anonimizacion_purga.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_calendar_scrub_id_deterministico.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_conexion_roles.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_enlaces_turno_bloqueos.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", ids[\"tenant\"])  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(_CAMBIAR_DUENO.format(rol=ROL_DUENO))",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(_CAMBIAR_DUENO.format(rol=original))",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"create role {ROL_DUENO} nologin nobypassrls\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"drop role if exists {ROL_DUENO}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"drop role {ROL_DUENO}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"grant usage, create on schema public to {ROL_DUENO}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"grant {ROL_DUENO} to current_user with inherit true, set true\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"reassign owned by {ROL_DUENO} to {original}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_force_rls.py",
+    "linea": "await db_superuser.execute(f\"revoke all on schema public from {ROL_DUENO}\")",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Test contra la base efímera: los nombres de rol son constantes del test o el dueño original leído del catálogo; los identificadores no admiten parámetros."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_guardado_evento_carrera.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", d[\"tenant\"])",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_liberar_pendientes_vencidos.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", t)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_lista_espera_bloqueos.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", ids[\"tenant\"])  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_matriz_autorizacion_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_matriz_autorizacion_integracion.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_notas_y_envios_bloqueos.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", ids[\"tenant\"])  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_piloto_e2e.py",
+    "linea": "await db.execute(f\"delete from public.{tabla['table_name']} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_reaplicar_borrados.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", tenants)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_turnos_jobs.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = $1\", t)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_turnos_rls.py",
+    "linea": "await conn.execute(f\"delete from public.{tabla} where tenant_id = $1\", a[\"tenant\"])",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_turnos_rls.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", ids)",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+    "archivo": "tests/integracion/test_unir_fichas_email.py",
+    "linea": "await db_superuser.execute(f\"delete from public.{tabla} where tenant_id = any($1::uuid[])\", [a, b])  # noqa: S608",
+    "motivo": "La conexión es asyncpg, no SQLAlchemy. Limpieza de un test sobre la base efímera: el nombre de la tabla sale de la lista fija del test o del catálogo de esa base, y los valores van como parámetros ($1)."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_backup_externo.py",
+    "linea": "return subprocess.run(  # noqa: S603 - bash y script del propio repo [BASH, SCRIPT.as_posix()], env=env, capture_output=True, text=True, timeout=TIMEOUT )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_ci_deteccion_de_cambios.py",
+    "linea": "resultado = subprocess.run(  # noqa: S603 - bash del PATH y un script generado por el propio test [BASH, \"detectar.sh\"], cwd=tmp_path, env=entorno, capture_output=True, text=True, encoding=\"utf-8\", errors=\"replace\", timeout=60, )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_escaner_secretos.py",
+    "linea": "return subprocess.run( [BASH, SCRIPT.as_posix(), rango], cwd=_guardia(repo), env=_entorno(repo), capture_output=True, text=True, encoding=\"utf-8\", errors=\"replace\", timeout=timeout, )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_git_aislado.py",
+    "linea": "return subprocess.CompletedProcess(cmd, 0, \"\", \"\")",
+    "motivo": "Falso positivo: la línea no ejecuta nada. Construye un `CompletedProcess` de mentira que devuelve el doble de prueba en lugar de `subprocess.run`."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_imports_prohibidos.py",
+    "linea": "return subprocess.run(  # noqa: S603 - argumentos fijos, sin shell [ sys.executable, \"-m\", \"ruff\", \"check\", \"--select\", \"TID251\", \"--no-cache\", \"--stdin-filename\", f\"{carpeta}/_prueba_import_prohibido.py\", \"-\", ], cwd=RAIZ, input=codigo, capture_output=True, text=True, check=False, )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_tope_por_test_integracion.py",
+    "linea": "resultado = subprocess.run(  # noqa: S603 [ sys.executable, \"-m\", \"pytest\", str(tmp_path / \"test_colgado.py\"), \"-p\", \"conftest\", \"-p\", \"no:cacheprovider\", ], cwd=tmp_path, env=entorno, capture_output=True, text=True, timeout=90, check=False, )",
+    "motivo": "Test: ejecuta un proceso con una lista de argumentos armada por el propio test, sin shell y sin entrada externa."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_verificar_lint.py",
+    "linea": "return subprocess.CompletedProcess(cmd, 1, b\"\", b\"\")",
+    "motivo": "Falso positivo: la línea no ejecuta nada. Construye un `CompletedProcess` de mentira que devuelve el doble de prueba en lugar de `subprocess.run`."
+  },
+  {
+    "regla": "python.lang.security.audit.dangerous-subprocess-use-audit",
+    "archivo": "tests/test_verificar_tipos.py",
+    "linea": "return subprocess.CompletedProcess(cmd, 1, b\"\", b\"\")",
+    "motivo": "Falso positivo: la línea no ejecuta nada. Construye un `CompletedProcess` de mentira que devuelve el doble de prueba en lugar de `subprocess.run`."
+  }
+]
