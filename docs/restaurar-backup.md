@@ -55,7 +55,9 @@ posterior. La lista tiene que salir de una base que todavía conserve la auditor
    Auth que no están en otro negocio y el logo de Storage y los marca `purged`). Si se quiere antes, lanzarlo a mano desde Render.
    La misma corrida borra las marcas de mensajes entrantes (`inbound_messages`) de más de 7 días que la copia haya traído
    de vuelta (`prune_inbound_messages`).
-7. Borrar `borrados.json` (tiene ids de personas y de negocios) y el volcado sin cifrar.
+7. Borrar `borrados.json` (tiene ids de personas y de negocios) y la copia cifrada (`.dump.age`) descargada. El volcado sin
+   cifrar nunca se escribe en disco y el destino es siempre una base hosteada (`docs/deploy.md`, "Restaurar desde el
+   backup externo").
 
 Si la base anterior sigue accesible después de restaurar (por ejemplo, la restauración fue a un proyecto nuevo), se
 puede saltear el archivo y usar `--fecha` directamente con `REAPLICAR_AUDITORIA_URL` apuntando a esa base. Si no hay
@@ -99,7 +101,7 @@ están verificados: se completan con lo que figure en el contrato o la configura
 | Sentry | Eventos de error y de monitor de cron; el filtro de datos personales (`ARCHITECTURE.md` §6.1) debería dejarlos sin datos de personas | Desde Sentry, por evento o por búsqueda, si se detecta alguno | a completar |
 | Logs de Render | Eventos estructurados con `tenant_id`, `end_customer_id` y `actor_type`, sin datos personales (`ARCHITECTURE.md` §6.3). Son además el respaldo para reconstruir la lista de borrados | No se borran a pedido: caducan solos | a completar |
 | Backups de Supabase | La base completa, con lo borrado después de cada copia | No se editan: caducan por retención. Por eso existe este procedimiento | 7 días (`ARCHITECTURE.md` §3.7); a confirmar con el plan contratado |
-| Backup externo (R2) | El volcado cifrado de `public` y de `auth`, sin el esquema `vault` | Regla de ciclo de vida del bucket; se puede borrar un objeto a mano | 30 días (regla del bucket, `docs/deploy.md`) |
+| Backup externo (R2) | El volcado cifrado de `public` y de `auth`, sin el esquema `vault` | No se puede borrar un objeto antes de que venza el bloqueo del bucket, y ese bloqueo no se quita para atender un pedido: cada copia caduca a los 30 días por la regla de ciclo de vida. Lo que se borró a pedido se vuelve a borrar al restaurar (este procedimiento) | 30 días (bloqueo y ciclo de vida del bucket, `docs/deploy.md`) |
 | Logos de los negocios (Supabase Storage) | El logo de cada negocio; no es dato de personas finales | La purga de un negocio borra el archivo (Cron Job de purga); un backup restaurado trae la ruta de vuelta y el job lo vuelve a borrar | a completar (lo del propio Storage) |
 | Google Calendar | Eventos de turnos en el calendario del negocio, con texto neutro tras anonimizar | La anonimización y la purga limpian los eventos desde el Cron Job; los reintentos pendientes se retoman solos | a completar |
 

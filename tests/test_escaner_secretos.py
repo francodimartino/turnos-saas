@@ -262,3 +262,78 @@ def test_bajo_entorno_de_pre_push_no_toca_otro_repo(tmp_path, monkeypatch):
 def test_la_guardia_rechaza_repos_fuera_del_temporal():
     with pytest.raises(AssertionError):
         _guardia(RAIZ)
+
+
+def test_detecta_claves_de_r2_y_de_backup_y_no_las_referencias_a_secrets(tmp_path_factory):
+    repo = _repo_base(tmp_path_factory, "r2")
+    h32, h64 = "0123456789abcdef" * 2, "0123456789abcdef" * 4
+    malos = {
+        "id": "AWS_ACCESS_KEY_ID" + "=" + h32,
+        "secreto": "AWS_SECRET_ACCESS_KEY" + "=" + h64,
+        "backup": "BACKUP_SECRET_ACCESS_KEY" + ': "' + h64 + '"',
+        "credentials": "aws_secret_access_key" + " = " + h64,
+        "r2": "R2_SECRET_ACCESS_KEY" + "='" + h64 + "'",
+        "age": "AGE-SECRET-" + "KEY-1" + "Q" * 58,
+    }
+    buenos = {
+        "referencia": "AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_ACCESS_KEY_ID }}",
+        "nombre": "gh secret set BACKUP_SECRET_ACCESS_KEY --env backup",
+        "vacio": "AWS_SECRET_ACCESS_KEY=",
+    }
+    salida = _escanear_casos(repo, {**malos, **buenos})
+    assert salida.returncode == 1
+    for i in range(len(malos) + len(buenos)):
+        assert (f"en caso_{i}.txt" in salida.stdout) == (i < len(malos)), salida.stdout
+
+
+def test_gitignore_cubre_la_clave_de_backup_y_los_dumps(tmp_path_factory):
+    repo = _repo_base(tmp_path_factory, "ignorados")
+    (repo / ".gitignore").write_text((RAIZ / ".gitignore").read_text(encoding="utf-8"), encoding="utf-8")
+    nombres = ["clave-backup.txt", "docs/clave-backup-2.txt", "base.dump", "base-20261231.dump.age", "x.dump.gz"]
+    # Dónde pueden quedar las claves de R2 (solo nombres: no se crea ningún archivo).
+    nombres += [".env.backup", "rclone.conf", ".aws/credentials"]
+    ignorados = _git(repo, "check-ignore", "--no-index", *nombres).splitlines()
+    assert ignorados == nombres
+
+
+def test_credenciales_de_r2_en_ini_ts_json_y_yaml_con_y_sin_valor(tmp_path_factory):
+    repo = _repo_base(tmp_path_factory, "formatos")
+    h32, h64 = "0123456789abcdef" * 2, "0123456789abcdef" * 4
+    secreta, ident = "secret_" + "access_key", "access_" + "key_id"
+    camel_secreta, camel_ident = "secretAccess" + "Key", "accessKey" + "Id"
+    malos = [
+        f"{secreta} = {h64}",
+        f"{ident} = {h32}",
+        f"{secreta.upper()}={h64}",
+        f'  {camel_secreta}: "{h64}",',
+        f"  {camel_ident}: '{h32}',",
+        f'  "{camel_secreta}": "{h64}"',
+        f'"{ident}": "{h32}"',
+        f"  {secreta}: {h64}",
+        f'const {camel_secreta}: string = "{h64}";',
+        f'const {camel_ident}: string = "{h32}";',
+        f"{camel_secreta}: string | undefined = '{h64}'",
+        f'{secreta}: Optional[str] = "{h64}"',
+        "https://api.telegram.org/" + "bot" + "8" + "7654321" + ":" + "AAH" + "x" * 32 + "/getMe",
+    ]
+    buenos = [
+        f"{secreta} =",
+        f"{ident} = ",
+        f'{camel_secreta}: ""',
+        f"{camel_secreta}: process.env.R2_SECRET_ACCESS_KEY,",
+        f"{camel_ident}: import.meta.env.VITE_ID,",
+        f"{secreta}: ${{{{ secrets.BACKUP_SECRET_ACCESS_KEY }}}}",
+        f"{secreta.upper()}=${{R2_SECRETO}}",
+        f'const {camel_secreta}: string = "";',
+        f"const {camel_ident}: string;",
+        f"const {camel_secreta}: string = process.env.R2_SECRET_ACCESS_KEY;",
+        f'  "{camel_secreta}": string;',
+        f"{camel_ident}: identificadorDelAlmacenamientoDeRespaldos,",
+        f"{camel_ident}: 'identificadorDelAlmacenamientoDeRespaldos',",
+        f"{secreta} = <pegar-aca-la-clave-secreta-del-token>",
+    ]
+    lineas = malos + buenos
+    salida = _escanear_casos(repo, {str(i): linea for i, linea in enumerate(lineas)})
+    assert salida.returncode == 1
+    for i, linea in enumerate(lineas):
+        assert (f"en caso_{i}.txt" in salida.stdout) == (i < len(malos)), (linea, salida.stdout)
