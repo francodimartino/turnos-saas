@@ -67,6 +67,8 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
   ficha y, si otra persona las cambió, no se pisan y se pregunta (entre esa lectura y el guardado queda una ventana
   mínima).
+- Cerrar la hoja o salir de la ficha guarda lo escrito. Si cambió la persona o el negocio, o venció la sesión, se
+  descarta sin mandar nada (`api/personaActiva.ts`).
 - Rechazar un turno por aprobar admite un motivo opcional (hasta 200 caracteres), que ve el cliente.
 - Pedidos que esperan respuesta (`approve_bookings`): una franja en la agenda abre la hoja "Esperan tu OK", con los
   turnos nuevos y los cambios de horario (`GET /turnos?cambio_pendiente=true`, sin rango de fechas), cada grupo por
