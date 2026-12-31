@@ -349,3 +349,96 @@ describe("tope de pedidos (429)", () => {
     expect(perdida).not.toHaveBeenCalled();
   });
 });
+
+describe("tras renovar, no se puede averiguar de quién es la sesión", () => {
+  const json = (status: number, cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status });
+  const de = (userId: string) => json(200, { user_id: userId, aal: "aal2" });
+  const FALLAS: [string, () => Response][] = [
+    ["un 429", () => json(429, { detail: { codigo: "demasiados_pedidos" } })],
+    ["un 503", () => json(503, { detail: { codigo: "error_interno" } })],
+    [
+      "la red caída",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    ["una respuesta ilegible", () => new Response("<html>", { status: 200 })],
+    ["una respuesta sin usuario", () => json(200, {})],
+  ];
+
+  /** El acceso de A venció; `/auth/sesion` responde primero por A, falla mientras `rota` y después es de `quien`. */
+  function conFalla(falla: () => Response, quien: string) {
+    const llamadas: string[] = [];
+    const estado = { rota: true, vencido: true };
+    let cargas = 0;
+    vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      const clave = `${init?.method ?? "GET"} ${new URL(String(entrada), "http://localhost").pathname}`;
+      llamadas.push(clave);
+      if (clave === "POST /auth/refrescar") {
+        estado.vencido = false;
+        return json(200, {});
+      }
+      if (clave === "GET /auth/sesion") {
+        if (++cargas === 1) return de("u-1");
+        return estado.rota ? falla() : de(quien);
+      }
+      return estado.vencido ? json(401, { detail: { codigo: "no_autenticado" } }) : json(200, {});
+    });
+    return { estado, cuantas: (clave: string) => llamadas.filter((l) => l === clave).length };
+  }
+
+  const guardar = () => solicitar("/turnos", { metodo: "POST", cuerpo: {} });
+
+  describe.each(FALLAS)("%s", (_nombre, falla) => {
+    it("con otra persona: ni el pedido ni el reintento salen antes de que la pestaña cambie", async () => {
+      const api = conFalla(falla, "u-2");
+      await obtenerSesion();
+      const cambio = vi.fn(() => expect(api.cuantas("POST /turnos")).toBe(1));
+      const perdida = vi.fn();
+      registrarAlCambiarDePersona(cambio);
+      registrarAlPerderSesion(perdida);
+
+      await expect(guardar()).rejects.toBeInstanceOf(ErrorApi);
+      await expect(guardar()).rejects.toBeInstanceOf(ErrorApi);
+      await expect(solicitar("/clientes")).rejects.toBeInstanceOf(ErrorApi);
+      expect(api.cuantas("POST /turnos")).toBe(1);
+      expect(api.cuantas("GET /clientes")).toBe(0);
+      expect(cambio).not.toHaveBeenCalled();
+
+      api.estado.rota = false;
+      await expect(guardar()).rejects.toMatchObject({ codigo: "sesion_cambiada" });
+      expect(cambio).toHaveBeenCalledTimes(1);
+      expect(api.cuantas("POST /turnos")).toBe(1);
+      expect(perdida).not.toHaveBeenCalled();
+    });
+
+    it("con la misma persona: al recuperarse sigue, sin perder la sesión ni recargar la pantalla", async () => {
+      const api = conFalla(falla, "u-1");
+      await obtenerSesion();
+      const cambio = vi.fn();
+      const perdida = vi.fn();
+      registrarAlCambiarDePersona(cambio);
+      registrarAlPerderSesion(perdida);
+      await expect(guardar()).rejects.toBeInstanceOf(ErrorApi);
+
+      api.estado.rota = false;
+      await guardar();
+      expect(api.cuantas("POST /turnos")).toBe(2);
+      expect(api.cuantas("POST /auth/refrescar")).toBe(1);
+      expect(cambio).not.toHaveBeenCalled();
+      expect(perdida).not.toHaveBeenCalled();
+    });
+
+    it("con pedidos simultáneos ninguno vuelve a salir y no se renueva de nuevo", async () => {
+      const api = conFalla(falla, "u-2");
+      await obtenerSesion();
+      const juntos = await Promise.allSettled([guardar(), solicitar("/clientes"), solicitar("/agenda")]);
+      expect(juntos.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
+      const despues = await Promise.allSettled([solicitar("/clientes"), solicitar("/agenda")]);
+      expect(despues.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+      // Los tres primeros salieron juntos antes de saber nada; después no sale ninguno.
+      expect(api.cuantas("GET /clientes") + api.cuantas("GET /agenda")).toBe(2);
+      expect(api.cuantas("POST /auth/refrescar")).toBe(1);
+    });
+  });
+});

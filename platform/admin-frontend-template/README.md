@@ -75,6 +75,8 @@ Que la sesión venza limpia lo mismo que cerrarla. Un pedido que salió antes de
 (`contarSesiones`, `src/api/cliente.ts`) no se renueva, no se reenvía ni se repite, y su respuesta se descarta.
 Mientras se ingresa o se sale ningún 401 lanza un refresco. Tras renovar, y antes de reenviar, se pregunta de quién es la
 sesión: si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva.
+Si no se puede averiguar (429, error del servidor, sin conexión o respuesta ilegible), la comprobación queda pendiente:
+no sale ningún pedido de la sesión hasta confirmarlo, y no se da la sesión por perdida.
 Un 429 (`demasiados_pedidos`) no cierra la sesión: al cargarla se avisa y se deja reintentar; con el panel abierto, la
 pantalla muestra el aviso.
 
