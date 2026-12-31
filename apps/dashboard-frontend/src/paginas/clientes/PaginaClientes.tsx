@@ -31,6 +31,8 @@ export function PaginaClientes() {
   const [version, setVersion] = useState(0);
   const [creando, setCreando] = useState(false);
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  // Unas notas que no se guardaron cuando su ficha ya se había cerrado: el texto dice de quién.
+  const [falloDeNotas, setFalloDeNotas] = useState<string | null>(null);
   // Los campos accesorios los define cada local en sus ajustes; si no se pueden leer, no se ofrecen.
   const { carga: cargaExtras } = useCarga(cargarCamposExtra);
   const camposExtra = cargaExtras.estado === "lista" ? cargaExtras.datos : [];
@@ -103,6 +105,11 @@ export function PaginaClientes() {
 
   return (
     <section className="clientes-pagina" data-ficha={seleccionado !== null}>
+      {falloDeNotas && (
+        <p className="clientes-fallo-notas" role="alert">
+          {falloDeNotas}
+        </p>
+      )}
       <div className="clientes-columna-lista">
         <div className="clientes-titulo">
           <h1>Clientes</h1>
@@ -224,6 +231,7 @@ export function PaginaClientes() {
             setVersion((v) => v + 1);
             seleccionar(null);
           }}
+          alFallarNotas={setFalloDeNotas}
           alCerrar={() => {
             setAviso(null);
             filaACerrar.current = seleccionado;

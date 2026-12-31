@@ -1,0 +1,47 @@
+import { useId } from "react";
+import type { TareaDeHoy } from "../../api/tiposDeHoy";
+import { Boton } from "../../compartido/ui/Boton";
+import { Sello } from "../../compartido/ui/Sello";
+import { Talon } from "../../compartido/ui/Talon";
+import type { TextosDeTarea } from "./textos";
+
+interface Props {
+  tarea: TareaDeHoy;
+  textos: TextosDeTarea;
+  /** Aprobar y enviar piden `approve_bookings`: sin él el talón solo informa. */
+  puedeActuar: boolean;
+  sinConexion: boolean;
+  alActuar: () => void;
+}
+
+export function TalonDeTarea({ tarea, textos, puedeActuar, sinConexion, alActuar }: Props) {
+  const id = useId();
+  const enviada = tarea.tipo !== "aprobar" && tarea.destinatarios.length > 0 && tarea.destinatarios.every((d) => d.enviado);
+  return (
+    <Talon
+      variante="tarea"
+      className={`hoy-tarea hoy-tarea-${tarea.tipo}`}
+      aria-labelledby={id}
+      pie={
+        puedeActuar &&
+        // "Enviado" no usa `disabled`: es adonde vuelve el foco al cerrar la hoja.
+        (enviada ? (
+          <Boton aria-disabled="true" aria-describedby={id}>
+            Enviado
+          </Boton>
+        ) : (
+          <Boton aria-describedby={id} disabled={sinConexion} onClick={alActuar}>
+            {textos.boton}
+          </Boton>
+        ))
+      }
+    >
+      <p className="hoy-cifra">{textos.cifra}</p>
+      <h2 id={id} className="hoy-tarea-titulo">
+        {textos.titulo}
+      </h2>
+      <p className="hoy-tarea-detalle">{textos.detalle}</p>
+      {enviada && <Sello texto="HECHO" />}
+    </Talon>
+  );
+}

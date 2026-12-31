@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,10 @@ const CODIGOS = `POST /negocios/${SLUG}/codigos`;
 const INICIAR = `POST /negocios/${SLUG}/sesion`;
 const REAUTENTICAR = `POST /negocios/${SLUG}/sesion/reautenticar`;
 const MIS_TURNOS = `GET /negocios/${SLUG}/mis-turnos`;
+const EDITAR = `PATCH /negocios/${SLUG}/mis-datos`;
+const PEDIR_EMAIL = `POST /negocios/${SLUG}/mis-datos/email/codigos`;
+const CAMBIAR_EMAIL = `POST /negocios/${SLUG}/mis-datos/email`;
+const CAIDA = () => Promise.reject(new TypeError("Failed to fetch"));
 
 const EMAIL = "ana.gomez@ejemplo.com";
 
@@ -62,12 +66,14 @@ function abrir(ruta = `/${SLUG}/mis-datos`) {
 
 const cuerpos = (b: ReturnType<typeof instalarBackend>, clave: string) => b.llamadas.filter((l) => l.clave === clave).map((l) => l.cuerpo);
 
+const campo = (etiqueta: "Nombre" | "WhatsApp" | "Email") => screen.getByLabelText(etiqueta);
+const hoja = () => within(screen.getByRole("dialog"));
+
 /** Pide el código con el email de la ficha y lo escribe: el paso común de ingresar y de verificar de nuevo. */
 async function pedirYEscribirCodigo() {
   await userEvent.type(await screen.findByLabelText("Email"), EMAIL);
-  await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
-  await userEvent.type(await screen.findByLabelText("Código"), "123456");
-  await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  await userEvent.click(screen.getByRole("button", { name: "Mandame el código" }));
+  await userEvent.type(await screen.findByLabelText("Código de 6 números"), "123456");
 }
 
 afterEach(() => {
@@ -83,10 +89,10 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     abrir();
     expect(await screen.findByRole("heading", { level: 2, name: "Mis datos" })).toBeInTheDocument();
     const lista = await screen.findByRole("list", { name: "Tus datos" });
-    expect(lista).toHaveTextContent("Nombre");
-    expect(lista).toHaveTextContent("Ana Gómez");
-    expect(lista).toHaveTextContent("Teléfono+5493415551234");
-    expect(lista).toHaveTextContent(`Email${EMAIL}`);
+    expect(campo("Nombre")).toHaveValue("Ana Gómez");
+    expect(campo("WhatsApp")).toHaveValue("+5493415551234");
+    expect(campo("Email")).toHaveValue(EMAIL);
+    expect(campo("Email")).toHaveAccessibleDescription("Si lo cambiás, te pedimos un código.");
     const canales = screen.getByRole("list", { name: "Canales de contacto" });
     const items = within(canales).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -121,8 +127,8 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     backend({ [VER]: [datos({ email: null, nombre: null, canales: [], politica: null })] });
     abrir();
     const lista = await screen.findByRole("list", { name: "Tus datos" });
-    expect(lista).toHaveTextContent("NombreNo cargado");
-    expect(lista).toHaveTextContent("EmailNo cargado");
+    expect(campo("Nombre")).toHaveValue("");
+    expect(campo("Email")).toHaveValue("");
     expect(lista).toHaveTextContent("Política de privacidad aceptadaNo hay una política aceptada");
     expect(screen.getByText("No tenés canales de contacto cargados.")).toBeInTheDocument();
   });
@@ -135,9 +141,12 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
       [VER]: () => (++pedidos === 1 ? carga.manejar() : datos()),
     });
     abrir();
-    expect(await screen.findByText("Cargando tus datos…")).toBeInTheDocument();
+    const texto = await screen.findByText("Cargando tus datos…");
+    expect(texto.parentElement).toHaveAttribute("role", "status");
+    expect(texto.parentElement).toHaveAttribute("aria-busy", "true");
     await carga.soltar(errorDePrueba(503, "servicio_ocupado", { "Retry-After": "5" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("El servicio no está disponible en este momento. Probá de nuevo en 5 segundos.");
+    expect(screen.getByRole("heading", { level: 3, name: "Algo se trabó." })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
   });
@@ -153,12 +162,12 @@ describe("/<slug>/mis-datos: con un código reciente", () => {
     backend({ [VER]: [datos()] });
     abrir();
     await screen.findByRole("list", { name: "Tus datos" });
-    expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
+    expect(screen.getByRole("link", { name: "Mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
     expect(screen.getByRole("link", { name: "Volver a la página del negocio" })).toHaveAttribute("href", `/${SLUG}`);
   });
 
   it("desde mis turnos hay un enlace a mis datos", async () => {
-    backend({ [MIS_TURNOS]: [{ cuerpo: { turnos: [] } }] });
+    backend({ [MIS_TURNOS]: [{ cuerpo: { turnos: [], cancelados: [] } }] });
     abrir(`/${SLUG}/mis-turnos`);
     expect(await screen.findByRole("link", { name: "Mis datos" })).toHaveAttribute("href", `/${SLUG}/mis-datos`);
   });
@@ -175,7 +184,8 @@ describe("/<slug>/mis-datos: hace falta un código reciente", () => {
     expect(await screen.findByText(/confirmes de nuevo tu email/)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Tus datos" })).not.toBeInTheDocument();
     await pedirYEscribirCodigo();
-    expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    await screen.findByRole("list", { name: "Tus datos" });
+    expect(campo("Nombre")).toHaveValue("Ana Gómez");
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: EMAIL, turnstile_token: null }]);
     expect(cuerpos(b, REAUTENTICAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
     expect(b.cuantas(INICIAR)).toBe(0);
@@ -197,12 +207,12 @@ describe("/<slug>/mis-datos: hace falta un código reciente", () => {
     const b = backend({ [VER]: [HACE_FALTA_CODIGO], [CODIGOS]: [CODIGO_ENVIADO] });
     abrir();
     await userEvent.type(await screen.findByLabelText("Email"), EMAIL);
-    expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Mandame el código" })).toBeDisabled();
     await waitFor(() => expect(opciones).not.toBeNull());
     opciones!.callback("token-1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enviarme el código" })).toBeEnabled());
-    await userEvent.click(screen.getByRole("button", { name: "Enviarme el código" }));
-    await screen.findByLabelText("Código");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Mandame el código" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Mandame el código" }));
+    await screen.findByLabelText("Código de 6 números");
     expect(cuerpos(b, CODIGOS)).toEqual([{ email: EMAIL, turnstile_token: "token-1" }]);
   });
 
@@ -235,9 +245,10 @@ describe("/<slug>/mis-datos: sin sesión", () => {
   it("pide el email, manda el código, abre la sesión con POST /sesion y muestra los datos", async () => {
     const b = backend({ [VER]: [SIN_SESION, datos()], [CODIGOS]: [CODIGO_ENVIADO], [INICIAR]: [SESION_INICIADA] });
     abrir();
-    expect(await screen.findByText(/Para ver o borrar tus datos, ingresá con el email con el que reservaste/)).toBeInTheDocument();
+    expect(await screen.findByText(/Para ver, cambiar o borrar tus datos, ingresá con el email con el que reservaste/)).toBeInTheDocument();
     await pedirYEscribirCodigo();
-    expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    await screen.findByRole("list", { name: "Tus datos" });
+    expect(campo("Nombre")).toHaveValue("Ana Gómez");
     expect(cuerpos(b, INICIAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
     expect(b.cuantas(REAUTENTICAR)).toBe(0);
   });
@@ -246,7 +257,7 @@ describe("/<slug>/mis-datos: sin sesión", () => {
 async function abrirConfirmacion() {
   await screen.findByRole("list", { name: "Tus datos" });
   await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
-  return screen.findByRole("group", { name: "¿Borrar tus datos?" });
+  return screen.findByRole("dialog", { name: "¿Borrar tus datos?" });
 }
 
 describe("borrar mis datos", () => {
@@ -261,8 +272,8 @@ describe("borrar mis datos", () => {
     expect(confirmacion).toHaveTextContent("Tus turnos confirmados quedan en la agenda del negocio, sin tus datos.");
     expect(confirmacion).toHaveTextContent("No se puede deshacer.");
     expect(b.cuantas(BORRAR)).toBe(0);
-    await userEvent.click(within(confirmacion).getByRole("button", { name: "No, volver" }));
-    expect(screen.queryByRole("group", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
+    await userEvent.click(within(confirmacion).getByRole("button", { name: "Volver" }));
+    expect(screen.queryByRole("dialog", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Borrar mis datos" })).toHaveFocus();
     expect(b.cuantas(BORRAR)).toBe(0);
   });
@@ -275,6 +286,11 @@ describe("borrar mis datos", () => {
     const confirmacion = await abrirConfirmacion();
     await userEvent.dblClick(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(screen.getByRole("button", { name: "Borrando…" })).toBeDisabled();
+    expect(hoja().getByRole("button", { name: "Volver" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(document.querySelector(".ui-velo")!);
+    await userEvent.click(screen.getByRole("button", { name: "Borrando…" }));
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
     await borrado.soltar(BORRADO);
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
     expect(screen.getByTestId("ubicacion")).toHaveTextContent(new RegExp(`^/${SLUG}$`));
@@ -311,13 +327,13 @@ describe("borrar mis datos", () => {
     const confirmacion = await abrirConfirmacion();
     await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(await screen.findByText(/Pasaron más de 10 minutos desde que confirmaste tu código/)).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
     await pedirYEscribirCodigo();
     expect(await screen.findByRole("list", { name: "Tus datos" })).toBeInTheDocument();
     expect(cuerpos(b, REAUTENTICAR)).toEqual([{ email: EMAIL, codigo: "123456" }]);
     // Nada se borra solo: hay que confirmar otra vez.
     expect(b.cuantas(BORRAR)).toBe(1);
-    expect(screen.queryByRole("group", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "¿Borrar tus datos?" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Borrar mis datos" }));
     await userEvent.click(await screen.findByRole("button", { name: "Sí, borrar mis datos" }));
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
@@ -344,13 +360,13 @@ describe("borrar mis datos", () => {
     await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent("No pudimos borrar tus datos ahora. Tus datos siguen como estaban. Probá de nuevo en 30 segundos.");
-    expect(screen.getByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    expect(campo("Nombre")).toHaveValue("Ana Gómez");
     await userEvent.click(screen.getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
     expect(b.cuantas(BORRAR)).toBe(2);
   });
 
-  it("sin conexión avisa que no se borró nada y deja reintentar", async () => {
+  it("sin conexión no afirma que no se borró: ofrece verificar y deja reintentar", async () => {
     let falla = true;
     backend({
       [VER]: [datos()],
@@ -362,7 +378,10 @@ describe("borrar mis datos", () => {
     abrir();
     const confirmacion = await abrirConfirmacion();
     await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No hay conexión con el servidor. Revisá tu internet e intentá de nuevo. Tus datos siguen como estaban.");
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("No pudimos confirmar si se borraron tus datos");
+    expect(alerta).not.toHaveTextContent(/siguen como estaban/);
+    expect(screen.getByRole("button", { name: "Verificar mis datos" })).toBeEnabled();
     falla = false;
     await userEvent.click(screen.getByRole("button", { name: "Sí, borrar mis datos" }));
     expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
@@ -404,7 +423,8 @@ describe("borrar con el servidor que no contesta a tiempo", () => {
     await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
     await screen.findByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: "Verificar mis datos" }));
-    expect(await screen.findByRole("list", { name: "Tus datos" })).toHaveTextContent("Ana Gómez");
+    await screen.findByRole("list", { name: "Tus datos" });
+    expect(campo("Nombre")).toHaveValue("Ana Gómez");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Borrar mis datos" })).toBeInTheDocument();
   });
@@ -448,5 +468,245 @@ describe("nada personal queda en el navegador ni en la dirección", () => {
       if (!llamada.clave.endsWith("/huecos")) expect(new URL(llamada.url).search).toBe("");
       expect(llamada.headers.has("Authorization")).toBe(false);
     }
+  });
+});
+
+async function abrirFormulario(rutas: Rutas = {}) {
+  const b = backend({ [VER]: [datos()], ...rutas });
+  abrir();
+  await screen.findByRole("list", { name: "Tus datos" });
+  return b;
+}
+
+async function escribir(etiqueta: "Nombre" | "WhatsApp" | "Email", valor: string) {
+  await userEvent.clear(campo(etiqueta));
+  if (valor !== "") await userEvent.type(campo(etiqueta), valor);
+}
+
+const guardar = () => userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+const ficha = (cambios: Partial<Esquemas["MisDatosOut"]>) => datos(cambios);
+
+describe("editar el nombre y el WhatsApp", () => {
+  it("manda solo lo que cambió, con el teléfono normalizado; mientras espera no se repite ni se pierde el foco", async () => {
+    const pedido = retenida();
+    const b = await abrirFormulario({ [EDITAR]: pedido.manejar });
+    await escribir("WhatsApp", "11 5555-9999");
+    await userEvent.dblClick(screen.getByRole("button", { name: "Guardar" }));
+    await pedido.llego;
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+    for (const etiqueta of ["Nombre", "WhatsApp", "Email"] as const) expect(campo(etiqueta)).toHaveAttribute("readonly");
+    await userEvent.click(screen.getByRole("button", { name: "Guardando…" }));
+    await userEvent.type(campo("Nombre"), "{Enter}");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.cuantas(EDITAR)).toBe(1);
+    await pedido.soltar(ficha({ telefono: "+5491155559999" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
+    expect(cuerpos(b, EDITAR)).toEqual([{ telefono: "+5491155559999" }]);
+    expect(campo("WhatsApp")).toHaveValue("+5491155559999");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.llamadas.find((l) => l.clave === EDITAR)?.credentials).toBe("include");
+  });
+
+  it("sin cambios lo dice y no manda nada", async () => {
+    const b = await abrirFormulario();
+    await guardar();
+    expect(screen.getByRole("status")).toHaveTextContent("No cambiaste ningún dato.");
+    expect(b.cuantas(EDITAR)).toBe(0);
+  });
+
+  it.each([
+    ["Nombre", "", "Decinos tu nombre."],
+    ["WhatsApp", "123", "Revisá el número de WhatsApp."],
+    ["Email", "ana@", "Revisá el email."],
+  ] as const)("%s inválido: lo marca en el campo, lo enfoca y no manda nada", async (etiqueta, valor, mensaje) => {
+    const b = await abrirFormulario();
+    await escribir(etiqueta, valor);
+    await guardar();
+    expect(campo(etiqueta)).toHaveAttribute("aria-invalid", "true");
+    expect(campo(etiqueta)).toHaveAccessibleDescription(expect.stringContaining(mensaje));
+    await waitFor(() => expect(campo(etiqueta)).toHaveFocus());
+    expect(b.cuantas(EDITAR) + b.cuantas(PEDIR_EMAIL)).toBe(0);
+  });
+
+  it.each([
+    ["nombre_invalido", 422, "Revisá tu nombre."],
+    ["telefono_invalido", 422, "Revisá el número de WhatsApp."],
+    ["sin_cambios", 422, "No se guardó. Probá de nuevo."],
+    ["no_disponible", 404, "Este negocio dejó de estar disponible."],
+  ])("el rechazo %s se explica y conserva lo escrito", async (codigo, status, mensaje) => {
+    await abrirFormulario({ [EDITAR]: [errorDePrueba(status, codigo)] });
+    await escribir("Nombre", "Ana María");
+    await guardar();
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(campo("Nombre")).toHaveValue("Ana María");
+  });
+
+  it.each([
+    ["sin conexión", CAIDA],
+    ["500", () => errorDePrueba(500, "error_interno")],
+  ] as const)("%s: si al releer quedó guardado, lo dice", async (_n, falla) => {
+    let lecturas = 0;
+    await abrirFormulario({ [VER]: () => (++lecturas === 1 ? datos() : ficha({ nombre: "Ana María" })), [EDITAR]: () => falla() });
+    await escribir("Nombre", "Ana María");
+    await guardar();
+    expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sin respuesta, si al releer no figura no afirma que no se guardó", async () => {
+    await abrirFormulario({ [EDITAR]: CAIDA });
+    await escribir("Nombre", "Ana María");
+    await guardar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si se guardó. Fijate cómo quedaron tus datos y probá de nuevo.");
+  });
+
+  it("sin respuesta y sin poder releer, lo dice", async () => {
+    let lecturas = 0;
+    await abrirFormulario({ [VER]: () => (++lecturas === 1 ? datos() : CAIDA()), [EDITAR]: CAIDA });
+    await escribir("Nombre", "Ana María");
+    await guardar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si se guardó. Revisá tu conexión y probá de nuevo.");
+    expect(campo("Nombre")).toHaveValue("Ana María");
+  });
+
+  it("con el código vencido pide verificar y, al volver, lo escrito sigue ahí sin mandarse solo", async () => {
+    const b = await abrirFormulario({ [EDITAR]: [HACE_FALTA_CODIGO], [CODIGOS]: [CODIGO_ENVIADO], [REAUTENTICAR]: [REAUTENTICADA] });
+    await escribir("Nombre", "Ana María");
+    await guardar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pasaron más de 10 minutos desde que confirmaste tu código. Confirmalo de nuevo para guardar tus cambios.");
+    await pedirYEscribirCodigo();
+    await screen.findByRole("list", { name: "Tus datos" });
+    expect(campo("Nombre")).toHaveValue("Ana María");
+    expect(b.cuantas(EDITAR)).toBe(1);
+  });
+
+  it("con la sesión vencida vuelve al ingreso", async () => {
+    await abrirFormulario({ [EDITAR]: [SIN_SESION] });
+    await escribir("Nombre", "Ana María");
+    await guardar();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión venció. Ingresá de nuevo con tu email.");
+  });
+});
+
+describe("cambiar el email", () => {
+  const NUEVO = "nueva@ejemplo.com";
+  const ENVIADO: RespuestaFalsa = { status: 202, cuerpo: { estado: "enviado", vigencia_minutos: 10 } };
+
+  async function hastaElCodigo(rutas: Rutas = {}) {
+    const b = await abrirFormulario({ [PEDIR_EMAIL]: [ENVIADO], ...rutas });
+    await escribir("Email", NUEVO);
+    await guardar();
+    await screen.findByRole("heading", { level: 3, name: "Revisá tu email" });
+    return b;
+  }
+  const codigo = () => screen.getByLabelText("Código de 6 números");
+
+  it("pide un código al email nuevo y lo confirma solo al sexto número; mientras espera no se repite", async () => {
+    const pedido = retenida();
+    const confirmacion = retenida();
+    const b = await abrirFormulario({ [PEDIR_EMAIL]: pedido.manejar, [CAMBIAR_EMAIL]: confirmacion.manejar });
+    await escribir("Email", NUEVO);
+    await guardar();
+    await pedido.llego;
+    expect(screen.getByRole("button", { name: "Guardando…" })).toBeDisabled();
+    expect(document.activeElement).not.toBe(document.body);
+    await pedido.soltar(ENVIADO);
+    expect(await screen.findByText(/Mandamos 6 números a/)).toHaveTextContent(`Mandamos 6 números a ${NUEVO}. El código vale 10 minutos.`);
+    await waitFor(() => expect(codigo()).toHaveFocus());
+    await userEvent.type(codigo(), "123456");
+    await confirmacion.llego;
+    expect(screen.getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pedir un código nuevo" })).toBeDisabled();
+    expect(codigo()).toHaveAttribute("readonly");
+    await userEvent.type(codigo(), "{Enter}");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(b.cuantas(CAMBIAR_EMAIL)).toBe(1);
+    await confirmacion.soltar(ficha({ email: NUEVO }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Guardado");
+    expect(campo("Email")).toHaveValue(NUEVO);
+    expect(cuerpos(b, PEDIR_EMAIL)).toEqual([{ email: NUEVO, turnstile_token: null }]);
+    expect(cuerpos(b, CAMBIAR_EMAIL)).toEqual([{ email: NUEVO, codigo: "123456" }]);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("junto con el nombre: guarda primero el nombre y avisa que quedó", async () => {
+    const b = await abrirFormulario({ [EDITAR]: [ficha({ nombre: "Ana María" })], [PEDIR_EMAIL]: [ENVIADO] });
+    await escribir("Nombre", "Ana María");
+    await escribir("Email", NUEVO);
+    await guardar();
+    await screen.findByRole("heading", { level: 3, name: "Revisá tu email" });
+    expect(screen.getByRole("status")).toHaveTextContent("Guardamos tu nombre y tu WhatsApp.");
+    expect(cuerpos(b, EDITAR)).toEqual([{ nombre: "Ana María" }]);
+  });
+
+  it("Pedir un código nuevo vuelve al formulario con el email conservado", async () => {
+    await hastaElCodigo();
+    await userEvent.click(screen.getByRole("button", { name: "Pedir un código nuevo" }));
+    expect(campo("Email")).toHaveValue(NUEVO);
+  });
+
+  it.each([
+    ["demasiados_pedidos", 429, { "Retry-After": "90" }, "Pediste demasiados códigos. Probá de nuevo en 2 minutos."],
+    ["email_sin_cambios", 422, {}, "Ese ya es tu email."],
+    ["envio_no_disponible", 503, {}, "No pudimos mandar el código."],
+    ["turnstile_invalido", 400, {}, "No pudimos verificar que sos una persona. Probá de nuevo."],
+  ] as const)("al pedir el código, %s se explica en el formulario", async (error, status, cabeceras, mensaje) => {
+    await abrirFormulario({ [PEDIR_EMAIL]: [errorDePrueba(status, error, cabeceras)] });
+    await escribir("Email", NUEVO);
+    await guardar();
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(campo("Email")).toHaveValue(NUEVO);
+  });
+
+  it.each([
+    ["codigo_invalido", 401, "El código no es válido o venció. Revisalo o pedí uno nuevo."],
+    ["demasiados_intentos", 429, "Probaste muchas veces. Probá de nuevo en un rato."],
+  ])("al confirmar, %s se explica sin salir del paso ni de la sesión", async (error, status, mensaje) => {
+    await hastaElCodigo({ [CAMBIAR_EMAIL]: [errorDePrueba(status, error)] });
+    await userEvent.type(codigo(), "123456");
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(codigo()).toHaveValue("123456");
+    await waitFor(() => expect(codigo()).toHaveFocus());
+  });
+
+  it("un email que no se puede usar vuelve al formulario y lo dice", async () => {
+    await hastaElCodigo({ [CAMBIAR_EMAIL]: [errorDePrueba(409, "email_no_disponible")] });
+    await userEvent.type(codigo(), "123456");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos usar ese email. Escribile al negocio para cambiarlo.");
+    expect(campo("Email")).toHaveValue(NUEVO);
+  });
+
+  it.each([
+    ["ya cambió", () => ficha({ email: NUEVO }), "status", "Guardado"],
+    ["sigue el anterior", () => datos(), "alert", "No pudimos confirmar si cambió tu email. Por ahora sigue el anterior."],
+    ["la sesión ya no vale", () => SIN_SESION, "alert", "No pudimos confirmar si cambió tu email. Ingresá de nuevo para ver cómo quedó."],
+    ["el código es viejo", () => HACE_FALTA_CODIGO, "alert", "No pudimos confirmar si cambió tu email. Confirmá tu código para ver cómo quedó."],
+    ["no se puede releer", () => errorDePrueba(500, "error_interno"), "alert", "No pudimos confirmar si cambió tu email. Revisá tu conexión y fijate cómo quedó."],
+  ] as const)("sin respuesta al confirmar, si al releer %s lo dice así", async (_n, relectura, rol, mensaje) => {
+    let lecturas = 0;
+    const b = await hastaElCodigo({ [VER]: () => (++lecturas === 1 ? datos() : relectura()), [CAMBIAR_EMAIL]: CAIDA });
+    await userEvent.type(codigo(), "123456");
+    expect(await screen.findByRole(rol)).toHaveTextContent(mensaje);
+    expect(b.cuantas(CAMBIAR_EMAIL)).toBe(1);
+  });
+
+  it("con Turnstile, el desafío aparece solo al cambiar el email y sin token no se puede guardar", async () => {
+    let opciones: { callback: (t: string) => void } | null = null;
+    const render = vi.fn((_c: HTMLElement, o: { callback: (t: string) => void }) => {
+      opciones = o;
+      return "w1";
+    });
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    window.turnstile = { render, reset: vi.fn(), remove: vi.fn() };
+    const b = await abrirFormulario({ [PEDIR_EMAIL]: [ENVIADO] });
+    expect(render).not.toHaveBeenCalled();
+    await escribir("Email", NUEVO);
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    await waitFor(() => expect(opciones).not.toBeNull());
+    act(() => opciones!.callback("token-9"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled());
+    await guardar();
+    await screen.findByRole("heading", { level: 3, name: "Revisá tu email" });
+    expect(cuerpos(b, PEDIR_EMAIL)).toEqual([{ email: NUEVO, turnstile_token: "token-9" }]);
   });
 });

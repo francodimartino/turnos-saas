@@ -41,7 +41,7 @@ describe("rutas protegidas", () => {
   it("con sesión aal2 muestra el panel y pide siempre credentials: include", async () => {
     const backend = instalarBackend({ "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal2" })] });
     montar("/");
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.llamadas.every((l) => l.credentials === "include")).toBe(true);
   });
 
@@ -51,7 +51,7 @@ describe("rutas protegidas", () => {
       "POST /auth/refrescar": [{ cuerpo: { expira_en: 3600 } }],
     });
     montar("/");
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
   });
 
@@ -59,7 +59,7 @@ describe("rutas protegidas", () => {
     instalarBackend({ "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal1" })] });
     montar("/");
     expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Panel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Hoy" })).not.toBeInTheDocument();
   });
 });
 
@@ -75,7 +75,7 @@ describe("login", () => {
     montar("/login");
     await completarLogin(usuario);
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     const login = backend.llamadas.find((l) => l.clave === "POST /auth/login");
     expect(login?.cuerpo).toEqual({ email: "ana@negocio.com", password: "secreta123" });
     // Lo único que se guarda es el negocio de la pestaña: nada de la sesión ni del usuario.
@@ -136,7 +136,7 @@ describe("MFA", () => {
     await usuario.type(screen.getByLabelText("Código de 6 dígitos"), "123456");
     await usuario.click(screen.getByRole("button", { name: "Activar" }));
 
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     const verificar = backend.llamadas.find((l) => l.clave === "POST /auth/mfa/verificar");
     expect(verificar?.cuerpo).toEqual({ factor_id: "11111111-1111-1111-1111-111111111111", codigo: "123456" });
   });
@@ -165,7 +165,7 @@ describe("MFA", () => {
     await usuario.clear(campo);
     await usuario.type(campo, "654321");
     await usuario.click(screen.getByRole("button", { name: "Verificar" }));
-    expect(await screen.findByRole("heading", { name: "Panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     expect(backend.cuantas("POST /auth/mfa/enrolar")).toBe(0);
     expect(backend.llamadas.filter((l) => l.clave === "POST /auth/mfa/verificar")[1]?.cuerpo).toEqual({
       factor_id: "22222222-2222-2222-2222-222222222222",

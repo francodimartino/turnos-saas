@@ -1,5 +1,6 @@
-import { ErrorApi } from "../../api/cliente";
+import { ErrorApi, ErrorRed } from "../../api/cliente";
 import { conEspera, deRed } from "../../compartido/mensajesDeError";
+import { textoDemasiadosCambios } from "../../compartido/turnos";
 
 export type AccionDeTurno = "cancelar" | "mover";
 
@@ -27,15 +28,12 @@ export function textoFueraDePlazo(accion: AccionDeTurno, horasPlazo: number | nu
   return horasPlazo === null ? base : `${base} Solo se puede ${verbo} un turno hasta ${horas(horasPlazo)} antes.`;
 }
 
-/** Texto del tope de movimientos: dice cuál se alcanzó (el del turno o el de la persona) si el servidor lo informó. */
-export function textoDemasiadosCambios(motivo: string | null): string {
-  if (motivo === "turno") return "Este turno ya se movió el máximo de veces permitido. Para cambiarlo, comunicate con el negocio.";
-  if (motivo === "cliente") return "Llegaste al máximo de cambios de horario permitidos para tus turnos. Para cambiar este, comunicate con el negocio.";
-  return "Llegaste al máximo de cambios de horario permitidos. Para cambiar este turno, comunicate con el negocio.";
-}
-
 /** Cómo se presenta un error de cancelar, mover o pedir los horarios para mover (los tres comparten códigos). */
-export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
+export const NO_SE_GUARDO = "No se guardó. Probá de nuevo.";
+const NO_COMPLETADO = "No pudimos completar la operación. Probá de nuevo en unos instantes.";
+
+/** `generico`: qué decir ante un rechazo no previsto (al guardar un horario, {@link NO_SE_GUARDO}). */
+export function falloDeTurno(e: unknown, accion: AccionDeTurno, generico: string = NO_COMPLETADO): FalloDeTurno {
   const red = deRed(e);
   if (red !== null) return { tipo: "reintentar", mensaje: red };
   if (e instanceof ErrorApi) {
@@ -68,13 +66,14 @@ export function falloDeTurno(e: unknown, accion: AccionDeTurno): FalloDeTurno {
     }
     if (e.estado === 503) return { tipo: "reintentar", mensaje: conEspera("El servicio no está disponible en este momento.", e) };
   }
-  return { tipo: "reintentar", mensaje: "No pudimos completar la operación. Probá de nuevo en unos instantes." };
+  return { tipo: "reintentar", mensaje: generico };
 }
 
 /** Por qué no se pudieron traer los turnos (el 401 no es un error: es "sin sesión"). */
 export function mensajeAlListar(e: unknown): string {
   const red = deRed(e);
+  if (e instanceof ErrorRed && e.causa === "sin_conexion") return "Sin conexión. Revisá internet y probá de nuevo.";
   if (red !== null) return red;
   if (e instanceof ErrorApi && e.estado === 503) return conEspera("El servicio no está disponible en este momento.", e);
-  return "No pudimos cargar tus turnos. Probá de nuevo en unos instantes.";
+  return "No pudimos cargar tus turnos. Tus turnos siguen guardados.";
 }

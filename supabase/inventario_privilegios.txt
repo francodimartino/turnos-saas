@@ -169,6 +169,7 @@ scheduler_job | funcion | public.podar_datos_web_vencidos() | EXECUTE
 scheduler_job | funcion | public.podar_enlaces_turno_vencidos() | EXECUTE
 scheduler_job | funcion | public.podar_envios_manuales_vencidos() | EXECUTE
 scheduler_job | funcion | public.podar_lista_espera_vencida() | EXECUTE
+scheduler_job | funcion | public.podar_pedidos_codigo_web_global() | EXECUTE
 scheduler_job | funcion | public.prune_bot_sessions() | EXECUTE
 scheduler_job | funcion | public.prune_notification_outbox(p_retencion_dias integer) | EXECUTE
 scheduler_job | funcion | public.revert_expired_booking_changes(p_tenant_id uuid) | EXECUTE

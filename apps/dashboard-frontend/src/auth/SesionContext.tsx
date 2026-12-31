@@ -13,6 +13,7 @@ import { ErrorApi, registrarAlPerderNegocio, registrarAlPerderSesion, type Negoc
 import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
+import { anotarPersona } from "../api/personaActiva";
 import { olvidarInvitacion } from "./invitacionPendiente";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -153,6 +154,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   /** Guarda el resultado y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
   const aplicar = useCallback((r: Resultado) => {
     if (r.factorMfaId !== null) recordarFactorMfa(r.factorMfaId);
+    anotarPersona(r.estado.estado === "activa" ? r.estado.sesion : null);
     setNegocios(r.negocios);
     setEstado(r.estado);
   }, []);
@@ -243,6 +245,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
     () =>
       registrarAlPerderSesion(() => {
+        anotarPersona(null);
         soltarPasoMfa();
         recordarFactorMfa(null);
         setNegocios(null);
@@ -257,6 +260,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     try {
       await cerrarSesion();
     } finally {
+      anotarPersona(null);
       olvidarNegocio();
       // En una computadora compartida, la próxima cuenta no tiene que retomar la invitación de esta.
       olvidarInvitacion();

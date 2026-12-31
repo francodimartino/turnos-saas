@@ -4,7 +4,7 @@ datos efímeros de la web (ARCHITECTURE.md §5.4.1, §3.2, §6.1, §6.4).
 `scheduler_job` no tiene grants sobre ninguna tabla: todo pasa por funciones SECURITY DEFINER
 (`tenants_con_vencimientos`, `expire_pending_bookings`, `revert_expired_booking_changes`, `prune_bot_sessions`,
 `prune_notification_outbox`, `podar_datos_web_vencidos`, `podar_lista_espera_vencida`, `podar_enlaces_turno_vencidos`,
-`podar_envios_manuales_vencidos`).
+`podar_envios_manuales_vencidos`, `podar_pedidos_codigo_web_global`).
 Este módulo no ejecuta SQL propio sobre tablas.
 
 El job vence y encola; no envía nada. Un negocio por vez: primero lista los negocios con algo para vencer
@@ -22,7 +22,8 @@ reserva a las 24 horas; solicitudes de cambio de email del panel vencidas hace m
 horas después de dejar de valer, sin informar cuántas), la lista de espera con sus avisos de hueco
 (`podar_lista_espera_vencida`: 30 días después de la fecha pedida u ofrecida), los enlaces de turno con sus
 confirmaciones (`podar_enlaces_turno_vencidos`: 30 días después de la fecha del turno) y el registro de envíos manuales
-(`podar_envios_manuales_vencidos`: 12 meses después de confirmado el envío), cada una en su propia transacción.
+(`podar_envios_manuales_vencidos`: 12 meses después de confirmado el envío) y las filas del tope general de pedidos
+de código de más de una hora (`podar_pedidos_codigo_web_global`), cada una en su propia transacción.
 Quien reclama las filas y las envía por todos los canales verificados es el servicio enviador: el job no reclama el
 outbox, no habla con Telegram ni con email y no lee credenciales ni datos de clientes (las funciones solo le devuelven
 ids de turno y de fila).
@@ -71,6 +72,8 @@ SQL_PODA_ESPERA = "select pedidos, avisos from public.podar_lista_espera_vencida
 SQL_PODA_ENLACES = "select enlaces, confirmaciones from public.podar_enlaces_turno_vencidos()"
 # Poda del registro de envíos manuales, 12 meses después de confirmado el envío.
 SQL_PODA_ENVIOS = "select public.podar_envios_manuales_vencidos()"
+# Poda del tope general de pedidos de código (huellas de email e IP), que sin pedidos nuevos no se limpia solo.
+SQL_PODA_PEDIDOS_GLOBALES = "select public.podar_pedidos_codigo_web_global()"
 
 Reportar = Callable[..., None]
 
@@ -95,6 +98,7 @@ class Resultado:
     enlaces_turno_borrados: int = 0  # enlaces de turnos de más de 30 días
     confirmaciones_borradas: int = 0  # confirmaciones de asistencia de turnos de más de 30 días
     envios_manuales_borrados: int = 0  # registros de envíos manuales de más de 12 meses
+    web_pedidos_globales_borrados: int = 0  # filas del tope general de pedidos de código de más de una hora
     fallos: int = 0
     omitida: bool = False  # otra instancia ya corría: esta salió sin hacer nada
 
@@ -229,6 +233,11 @@ async def ejecutar(
             r.envios_manuales_borrados = int(await conn.fetchval(SQL_PODA_ENVIOS) or 0)
     except Exception as error:  # noqa: BLE001
         _fallo(r, reportar, "no se pudo podar los envíos manuales", error)
+    try:
+        async with pool.acquire() as conn:
+            r.web_pedidos_globales_borrados = int(await conn.fetchval(SQL_PODA_PEDIDOS_GLOBALES) or 0)
+    except Exception as error:  # noqa: BLE001
+        _fallo(r, reportar, "no se pudo podar el tope general de pedidos", error)
     log.info(
         "vencimiento_terminado",
         extra={
@@ -251,6 +260,7 @@ async def ejecutar(
             "enlaces_turno_borrados": r.enlaces_turno_borrados,
             "confirmaciones_borradas": r.confirmaciones_borradas,
             "envios_manuales_borrados": r.envios_manuales_borrados,
+            "web_pedidos_globales_borrados": r.web_pedidos_globales_borrados,
         },
     )
     return r

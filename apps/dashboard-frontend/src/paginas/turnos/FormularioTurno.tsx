@@ -6,9 +6,9 @@ import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compart
 import { localAIso } from "../../compartido/formato";
 import { Boton } from "../../compartido/ui/Boton";
 import { Hoja } from "../../compartido/ui/Hoja";
-import type { AlCambiar } from "./cambios";
+import type { AlCambiar } from "../../compartido/turnos/cambios";
 import { nombreCliente, type Base } from "./base";
-import { MENSAJE_HORARIO_OCUPADO, MENSAJE_NO_GUARDADO, noSeGuardo } from "./errores";
+import { esIncierto, MENSAJE_HORARIO_OCUPADO } from "../../compartido/turnos/errores";
 
 interface Props {
   base: Base;
@@ -18,6 +18,9 @@ interface Props {
   alCerrar: () => void;
   aviso: ReactNode;
 }
+
+/** El reintento lleva la misma clave de idempotencia mientras no se cambie nada. */
+const SIN_CONFIRMAR = "No pudimos confirmar si el turno quedó creado. Si probás de nuevo sin cambiar nada, no se crea dos veces.";
 
 /** Alta de un turno por el negocio (nace confirmado y dura lo que dura el servicio): el botón y su hoja. Lo escrito se conserva al cerrarla. */
 export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, aviso }: Props) {
@@ -76,11 +79,13 @@ export function FormularioTurno({ base, alCambiar, abierto, alAbrir, alCerrar, a
       setCreado(abiertoAhora.current);
       alCambiar(r);
     } catch (e) {
+      // Pudo haberse creado: se vuelve a pedir la agenda para verlo.
+      if (esIncierto(e)) alCambiar(undefined);
       setErrores(
         e instanceof ErrorApi && e.codigo === "horario_ocupado"
           ? { campos: { start_at: MENSAJE_HORARIO_OCUPADO }, general: null }
-          : noSeGuardo(e)
-            ? { campos: {}, general: MENSAJE_NO_GUARDADO }
+          : esIncierto(e)
+            ? { campos: {}, general: SIN_CONFIRMAR }
             : erroresDeApi(e),
       );
     } finally {

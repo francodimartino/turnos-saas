@@ -21,7 +21,7 @@ import { FormularioDeDatos } from "./FormularioDeDatos";
 import { HojaDeOcupado } from "./HojaDeOcupado";
 import { huellaDelPedido, type AlmacenDeIntento } from "./intento";
 import { falloAlReservar, textoDelPedido, type FalloAlReservar } from "./mensajes";
-import { normalizarTelefono } from "./telefono";
+import { normalizarTelefono } from "../../../compartido/telefono";
 import { DetalleDelTurno, momentoDe, type Servicio } from "./turno";
 import { sesionConLoEscrito, useSesionDelNegocio } from "./useSesionDelNegocio";
 import { useDuenoDeLoEscrito, type LoEscrito } from "./useLoEscrito";

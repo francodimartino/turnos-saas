@@ -56,9 +56,21 @@
   object-fit: contain;
 }
 
+/* Bloques color línea, a la vista recién si la espera pasa de 300 ms. */
 .negocio-cargando {
   display: grid;
   gap: 1rem;
+  animation: negocio-aparecer 0s linear 0.3s backwards;
+}
+
+.negocio-cargando .esqueleto {
+  background: var(--linea);
+}
+
+@keyframes negocio-aparecer {
+  from {
+    opacity: 0;
+  }
 }
 
 .esqueleto-encabezado {

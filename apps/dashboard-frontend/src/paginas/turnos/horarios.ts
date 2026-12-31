@@ -1,5 +1,5 @@
 import type { Bloqueo, ReglaDisponibilidad } from "../../api/catalogo";
-import { diaDeSemana, minutosDelDia } from "./fechas";
+import { diaDeSemana, minutosDelDia } from "../../compartido/turnos/fechas";
 
 /** Un tramo del día, en minutos desde las 00:00. */
 export type Tramo = readonly [desde: number, hasta: number];
