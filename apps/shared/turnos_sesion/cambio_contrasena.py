@@ -130,6 +130,7 @@ async def cambiar_contrasena(
     registrar: Registrar,
     auditar: Callable[[], Awaitable[None]],
     palabras_propias: Callable[[], Awaitable[tuple[str, ...]]] | None = None,
+    aviso: str = avisos.CONTRASENA_CAMBIADA,
 ) -> CambiarContrasenaOut:
     """Cambia la contraseña de la cuenta del token. `correo` es el cliente de email (o `None`: no se avisa)."""
     # Lo que no necesita a Supabase se rechaza antes: la contraseña débil no gasta un intento ni un pedido.
@@ -155,7 +156,7 @@ async def cambiar_contrasena(
     # Desde acá la contraseña ya cambió: el evento y la auditoría salen aunque no se puedan cerrar las otras sesiones.
     registrar(MOTIVO_CONTRASENA_CAMBIADA, True)
     await auditar()
-    await avisos.avisar_al_titular(correo, cliente, acceso, avisos.CONTRASENA_CAMBIADA)
+    await avisos.avisar_al_titular(correo, cliente, acceso, aviso)
     try:
         await cliente.cerrar_otras_sesiones(acceso)
     except (SesionesNoCerradas, SesionExpirada):

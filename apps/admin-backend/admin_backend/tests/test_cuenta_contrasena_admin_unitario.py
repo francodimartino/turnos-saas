@@ -22,6 +22,14 @@ def _clave() -> str:
 
 ACTUAL = _clave()
 NUEVA = _clave()
+# Las que la política tiene que rechazar, armadas en cada corrida: corta, larga, común, con el email y del producto.
+DEBILES = (
+    "c" * 5,
+    "a" * 129,
+    "".join(("pass", "word", str(1234))),
+    f"{EMAIL.partition('@')[0]}.{2026}!",
+    "-".join(["admin"] * 2 + [str(2026)]),
+)
 
 
 class CorreoFalso:
@@ -158,7 +166,7 @@ async def test_los_intentos_fallidos_tienen_tope_por_ip_aunque_cambie_la_cuenta(
     assert eventos.de("cambio_credenciales")[-1]["motivo"] == "limite_intentos"
 
 
-@pytest.mark.parametrize("nueva", ["corta", "a" * 129, "password1234", "marta.gomez.2026!", "admin-admin-2026"])
+@pytest.mark.parametrize("nueva", DEBILES, ids=["corta", "larga", "comun", "del_email", "del_producto"])
 async def test_una_contrasena_que_no_cumple_la_politica_no_se_cambia(nueva):
     app, sb, _ = _app()
     r = await _pedir(app, nueva=nueva)
@@ -201,6 +209,15 @@ async def test_si_no_se_cierran_las_demas_sesiones_dice_que_la_contrasena_si_cam
     assert [a for a in pool.conn.auditados if "auth_password_changed" in a]
     assert correo.enviados
     assert eventos.de("cambio_credenciales")[-1]["motivo"] == "sesiones_no_cerradas"
+
+
+async def test_el_aviso_manda_a_soporte_y_no_a_quien_administre_un_negocio():
+    correo = CorreoFalso()
+    app, _, _ = _app(correo=correo)
+    assert (await _pedir(app)).status_code == 200
+    [mensaje] = correo.enviados
+    assert "avisale enseguida a soporte" in mensaje["texto"]
+    assert "negocio" not in mensaje["texto"]
 
 
 @pytest.mark.parametrize("correo", [None, CorreoFalso(falla=True)])

@@ -1,10 +1,10 @@
 import { ErrorApi } from "../api/cliente";
-import { MENSAJES_DE_CONTRASENA } from "./contrasena/useCambioContrasena";
+import { MENSAJES_DE_CONTRASENA, textoContrasenaDebil } from "./contrasena/useCambioContrasena";
 import { mensajeDeError } from "./WidgetTurnstile";
 
 const MENSAJES: Record<string, string> = {
   ...MENSAJES_DE_CONTRASENA,
-  contrasena_debil: "La contraseña nueva no sirve: usá al menos 12 caracteres, mejor una frase larga, y evitá las contraseñas comunes, las repetidas, las secuencias como 123456789012 y las que contienen tu email, el nombre de tu negocio o el del producto.",
+  contrasena_debil: textoContrasenaDebil("tu email, el nombre de tu negocio"),
   email_invalido: "El email no tiene un formato válido.",
   email_igual_al_actual: "Ese ya es el email de tu cuenta.",
   email_no_disponible: "No podemos enviar emails por ahora. Probá de nuevo más tarde.",

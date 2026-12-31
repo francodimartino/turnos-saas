@@ -4,7 +4,17 @@ import { ErrorApi } from "../../api/cliente";
 import { cambiarContrasena } from "../../api/cuenta";
 import { esAccionCancelada, useReautenticar } from "../../auth/Reautenticacion";
 import { TEXTO_POLITICA } from "../../compartido/contrasena/politicaContrasena";
-import { TEXTO_CANCELADO, useCambioContrasena } from "../../compartido/contrasena/useCambioContrasena";
+import {
+  ETIQUETAS,
+  FALLO_AL_CAMBIAR,
+  TEXTO_CAMBIANDO,
+  TEXTO_CAMBIAR,
+  TEXTO_CIERRA_SESIONES,
+  TEXTO_PIDE_CODIGO,
+  TEXTO_CANCELADO,
+  textoDeExito,
+  useCambioContrasena,
+} from "../../compartido/contrasena/useCambioContrasena";
 import { mensajeDeError } from "../../compartido/mensajesDeError";
 import { Boton } from "../../compartido/ui/Boton";
 import { Campo } from "../../compartido/ui/Campo";
@@ -27,7 +37,7 @@ export function CambiarContrasena() {
       reautenticar,
       esCancelada: esAccionCancelada,
       esIncierto: quedoEnDuda,
-      mensajeDeError: (e) => mensajeDeError(e, "No pudimos cambiar la contraseña. Probá de nuevo."),
+      mensajeDeError: (e) => mensajeDeError(e, FALLO_AL_CAMBIAR),
     });
 
   // El enlace que trajo hasta acá ya no está: sin esto el foco quedaría en la página.
@@ -42,16 +52,15 @@ export function CambiarContrasena() {
         </Link>
       </p>
       <h1 ref={titulo} tabIndex={-1}>
-        Cambiar contraseña
+        {TEXTO_CAMBIAR}
       </h1>
       <p>
-        Para cambiarla te vamos a pedir, además de tu contraseña actual, un código de tu app autenticadora. Al cambiarla,
-        cerramos tus sesiones en los otros dispositivos.
+        {TEXTO_PIDE_CODIGO} {TEXTO_CIERRA_SESIONES}
       </p>
-      <form ref={formulario} aria-label="Cambiar contraseña" onSubmit={(e) => void enviar(e)} noValidate>
+      <form ref={formulario} aria-label={TEXTO_CAMBIAR} onSubmit={(e) => void enviar(e)} noValidate>
         <div className="ui-tarjeta">
           <Campo
-            etiqueta="Contraseña actual"
+            etiqueta={ETIQUETAS.actual}
             error={campos["actual"]}
             type="password"
             autoComplete="current-password"
@@ -61,7 +70,7 @@ export function CambiarContrasena() {
             onChange={(e) => setActual(e.target.value)}
           />
           <Campo
-            etiqueta="Contraseña nueva"
+            etiqueta={ETIQUETAS.nueva}
             ayuda={TEXTO_POLITICA}
             error={campos["nueva"]}
             type="password"
@@ -72,7 +81,7 @@ export function CambiarContrasena() {
             onChange={(e) => setNueva(e.target.value)}
           />
           <Campo
-            etiqueta="Repetí la contraseña nueva"
+            etiqueta={ETIQUETAS.repetida}
             error={campos["repetida"]}
             type="password"
             autoComplete="new-password"
@@ -102,13 +111,11 @@ export function CambiarContrasena() {
         )}
         {resultado?.tipo === "exito" && (
           <p data-resultado tabIndex={-1} role="status">
-            {resultado.otrasSesionesCerradas
-              ? "Listo, cambiaste tu contraseña. Cerramos tus otras sesiones: en tus otros dispositivos vas a tener que ingresar de nuevo. Esta sesión sigue abierta."
-              : "Listo, cambiaste tu contraseña."}
+            {textoDeExito(resultado.otrasSesionesCerradas)}
           </p>
         )}
         <Boton type="submit" className="boton-ancho" aria-disabled={enviando}>
-          {enviando ? "Cambiando…" : "Cambiar contraseña"}
+          {enviando ? TEXTO_CAMBIANDO : TEXTO_CAMBIAR}
         </Boton>
       </form>
     </section>

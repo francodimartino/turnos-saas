@@ -1,12 +1,35 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { incumplimientoDePolitica } from "./politicaContrasena";
 
+// Lo que dicen las pantallas de los dos paneles.
+export const TEXTO_CAMBIAR = "Cambiar contraseña";
+export const TEXTO_CAMBIANDO = "Cambiando…";
+export const ETIQUETAS = { actual: "Contraseña actual", nueva: "Contraseña nueva", repetida: "Repetí la contraseña nueva" };
+export const TEXTO_PIDE_CODIGO =
+  "Para cambiarla te vamos a pedir, además de tu contraseña actual, un código de tu app autenticadora.";
+export const TEXTO_CIERRA_SESIONES = "Al cambiarla, cerramos tus sesiones en los otros dispositivos.";
+export const FALLO_AL_CAMBIAR = "No pudimos cambiar la contraseña. Probá de nuevo.";
 export const TEXTO_CANCELADO = "No se cambió la contraseña: cancelaste la confirmación de identidad.";
+
+const TEXTO_CAMBIADA = "Listo, cambiaste tu contraseña.";
+
+export function textoDeExito(otrasSesionesCerradas: boolean): string {
+  return otrasSesionesCerradas
+    ? `${TEXTO_CAMBIADA} Cerramos tus otras sesiones: en tus otros dispositivos vas a tener que ingresar de nuevo. Esta sesión sigue abierta.`
+    : TEXTO_CAMBIADA;
+}
+
+/** `delContexto`: qué datos propios tampoco sirven, según el panel. */
+export function textoContrasenaDebil(delContexto: string): string {
+  return `La contraseña nueva no sirve: usá al menos 12 caracteres, mejor una frase larga, y evitá las contraseñas comunes, las repetidas, las secuencias como 123456789012 y las que contienen ${delContexto} o el del producto.`;
+}
+
+const TEXTO_IGUAL = "La contraseña nueva tiene que ser distinta de la actual.";
 
 /** Mensajes iguales en los dos paneles, por código de error del backend. */
 export const MENSAJES_DE_CONTRASENA = {
   contrasena_actual_incorrecta: "La contraseña actual no es correcta.",
-  contrasena_igual_a_la_actual: "La contraseña nueva tiene que ser distinta de la actual.",
+  contrasena_igual_a_la_actual: TEXTO_IGUAL,
   sesiones_no_cerradas:
     "Tu contraseña se cambió, pero no pudimos cerrar tus otras sesiones. Volvé a intentar cerrar sesión en tus otros dispositivos o cambiá la contraseña otra vez.",
 };
@@ -65,7 +88,7 @@ export function useCambioContrasena({ cambiar, reautenticar, esCancelada, mensaj
     const politica = incumplimientoDePolitica(nueva);
     if (nueva === "") errores["nueva"] = "Escribí la contraseña nueva.";
     else if (politica !== null) errores["nueva"] = politica;
-    else if (nueva === actual) errores["nueva"] = "La contraseña nueva tiene que ser distinta de la actual.";
+    else if (nueva === actual) errores["nueva"] = TEXTO_IGUAL;
     if (repetida !== nueva) errores["repetida"] = "Las contraseñas nuevas no coinciden.";
     return errores;
   }

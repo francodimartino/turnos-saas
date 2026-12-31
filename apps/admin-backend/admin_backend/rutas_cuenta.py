@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from platform_auth import SesionAdmin, extraer_bearer
-from turnos_sesion import cambio_contrasena
+from turnos_sesion import avisos, cambio_contrasena
 from turnos_sesion import eventos as eventos_sesion
 from turnos_sesion.cambio_contrasena import CambiarContrasenaIn, CambiarContrasenaOut
 
@@ -63,6 +63,7 @@ async def cambiar_contrasena(
         confirmar_actual=confirmar_actual,
         registrar=registrar,
         auditar=auditar,
+        aviso=avisos.CONTRASENA_CAMBIADA_ADMIN,
     )
     respuesta.headers["Cache-Control"] = "no-store"
     return resultado

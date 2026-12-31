@@ -4,7 +4,15 @@ import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import { mensajeDeCuenta } from "../../compartido/mensajesCuenta";
 import { TEXTO_POLITICA } from "../../compartido/contrasena/politicaContrasena";
-import { TEXTO_CANCELADO, useCambioContrasena } from "../../compartido/contrasena/useCambioContrasena";
+import {
+  ETIQUETAS,
+  FALLO_AL_CAMBIAR,
+  TEXTO_CAMBIANDO,
+  TEXTO_CAMBIAR,
+  TEXTO_CANCELADO,
+  textoDeExito,
+  useCambioContrasena,
+} from "../../compartido/contrasena/useCambioContrasena";
 
 /** Cambio de la propia contraseña. El estado y el envío son los de `useCambioContrasena`. */
 export function FormularioContrasena() {
@@ -14,13 +22,13 @@ export function FormularioContrasena() {
       cambiar: cambiarContrasena,
       reautenticar,
       esCancelada: esAccionCancelada,
-      mensajeDeError: (e) => mensajeDeCuenta(e, "No pudimos cambiar la contraseña. Probá de nuevo."),
+      mensajeDeError: (e) => mensajeDeCuenta(e, FALLO_AL_CAMBIAR),
     });
 
   return (
-    <form ref={formulario} className="ajustes-tarjeta" aria-label="Cambiar contraseña" onSubmit={(e) => void enviar(e)} noValidate>
+    <form ref={formulario} className="ajustes-tarjeta" aria-label={TEXTO_CAMBIAR} onSubmit={(e) => void enviar(e)} noValidate>
       <AvisoDeCambios hayCambios={hayCambios} />
-      <Campo etiqueta="Contraseña actual" error={campos["actual"]}>
+      <Campo etiqueta={ETIQUETAS.actual} error={campos["actual"]}>
         {(a) => (
           <input
             {...a}
@@ -33,7 +41,7 @@ export function FormularioContrasena() {
           />
         )}
       </Campo>
-      <Campo etiqueta="Contraseña nueva" ayuda={TEXTO_POLITICA} error={campos["nueva"]}>
+      <Campo etiqueta={ETIQUETAS.nueva} ayuda={TEXTO_POLITICA} error={campos["nueva"]}>
         {(a) => (
           <input
             {...a}
@@ -46,7 +54,7 @@ export function FormularioContrasena() {
           />
         )}
       </Campo>
-      <Campo etiqueta="Repetí la contraseña nueva" error={campos["repetida"]}>
+      <Campo etiqueta={ETIQUETAS.repetida} error={campos["repetida"]}>
         {(a) => (
           <input
             {...a}
@@ -65,14 +73,12 @@ export function FormularioContrasena() {
       )}
       {resultado?.tipo === "exito" && (
         <p data-resultado tabIndex={-1} role="status">
-          {resultado.otrasSesionesCerradas
-            ? "Listo, cambiaste tu contraseña. Cerramos tus otras sesiones: en tus otros dispositivos vas a tener que ingresar de nuevo. Esta sesión sigue abierta."
-            : "Listo, cambiaste tu contraseña."}
+          {textoDeExito(resultado.otrasSesionesCerradas)}
         </p>
       )}
       <div>
         <button type="submit" className="ajustes-guardar" disabled={enviando}>
-          {enviando ? "Cambiando…" : "Cambiar contraseña"}
+          {enviando ? TEXTO_CAMBIANDO : TEXTO_CAMBIAR}
         </button>
       </div>
     </form>
