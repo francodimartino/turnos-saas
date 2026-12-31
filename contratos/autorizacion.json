@@ -694,6 +694,13 @@
           ],
           "permiso": "delete_customers"
         },
+        "POST /clientes/{cliente_id}/telefono/confirmar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "manage_customers"
+        },
         "POST /clientes/{cliente_id}/unir": {
           "acceso": [
             "staff",
@@ -922,6 +929,16 @@
           ]
         },
         "POST /turnos/{turno_id}/completar": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": [
+            "approve_bookings",
+            "view_bookings"
+          ]
+        },
+        "POST /turnos/{turno_id}/enlace/anular": {
           "acceso": [
             "staff",
             "owner"

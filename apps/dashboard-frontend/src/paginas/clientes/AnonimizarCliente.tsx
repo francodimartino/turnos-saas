@@ -6,7 +6,7 @@ import { useSesion } from "../../auth/SesionContext";
 import { erroresDeApi } from "../../compartido/errores";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
-import { fallaAlGuardar } from "./estadosClientes";
+import { fallaAlGuardar } from "../../compartido/errores";
 import { useFocoEnElError } from "./useFocoEnElError";
 
 /** Palabra que hay que escribir para confirmar: anonimizar no se puede deshacer. */
@@ -107,7 +107,7 @@ export function AnonimizarCliente({ cliente, alAnonimizar, alDudar }: Props) {
               <li>Se borran el nombre, el teléfono y los datos adicionales, y ya no se podrá saber quién es.</li>
               <li>Los turnos futuros que estén pendientes de aprobación se cancelan y liberan el horario.</li>
               <li>
-                Los turnos ya confirmados y los pasados se conservan en el historial, pero se muestran sin cliente
+                Los turnos ya agendados y los pasados se conservan en el historial, pero se muestran sin cliente
                 identificable.
               </li>
               <li>Los eventos de sus turnos se quitan de Google Calendar.</li>

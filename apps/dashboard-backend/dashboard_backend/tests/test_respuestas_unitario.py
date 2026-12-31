@@ -79,6 +79,7 @@ FORMA_DETALLE = {
     "customer_phone": "str",
     "service_duration_minutes": "int",
     "service_price": "float",
+    "enlace_en_uso": "bool",
 }
 FORMA_CAMBIO = {
     **BASE_TURNO,
@@ -229,6 +230,8 @@ BASE_CLIENTE = {
     "created_at": "str",
     "sin_cliente_identificable": "bool",
 }
+# Lo que suma una ficha sola sobre la fila del listado.
+FICHA_SOLA = {"notas": "null", "extra_data": "dict", "telefono_sin_comprobar": "bool"}
 FILA_CLIENTE = {**BASE_CLIENTE, "ultima_visita": "null", "proximo_turno": "null", "para_recuperar": "bool"}
 
 
@@ -258,6 +261,7 @@ async def test_forma_de_los_endpoints_de_clientes():
     r = await cliente.get(f"/clientes/{ID}", headers=_h(False))
     assert forma(r.json()) == {
         **FILA_CLIENTE,
+        "telefono_sin_comprobar": "bool",
         "notas": "null",
         "extra_data": "dict",
         "visitas": "int",
@@ -267,11 +271,11 @@ async def test_forma_de_los_endpoints_de_clientes():
 
     r = await cliente.post("/clientes", json={"phone": "+54 9 11 5550-0101", "name": "Ana"}, headers=_h())
     assert r.status_code == 201, r.text
-    assert forma(r.json()) == {**BASE_CLIENTE, "notas": "null", "extra_data": "dict"}
+    assert forma(r.json()) == {**BASE_CLIENTE, **FICHA_SOLA}
 
     r = await cliente.patch(f"/clientes/{ID}", json={"name": "Bea"}, headers=_h())
     assert r.status_code == 200, r.text
-    assert forma(r.json()) == {**BASE_CLIENTE, "notas": "null", "extra_data": "dict"}
+    assert forma(r.json()) == {**BASE_CLIENTE, **FICHA_SOLA}
     assert "tenant_id" not in r.json()
 
 

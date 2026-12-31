@@ -1,8 +1,9 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type { TareaDeHoy } from "../../api/tiposDeHoy";
 import { Boton } from "../../compartido/ui/Boton";
 import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "../../compartido/ui/Talon";
+import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import type { TextosDeTarea } from "./textos";
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
 
 export function TalonDeTarea({ tarea, textos, puedeActuar, sinConexion, alActuar }: Props) {
   const id = useId();
+  const titulo = useRef<HTMLHeadingElement>(null);
+  useTituloAjustado(titulo);
   const enviada = tarea.tipo !== "aprobar" && tarea.destinatarios.length > 0 && tarea.destinatarios.every((d) => d.enviado);
   return (
     <Talon
@@ -30,14 +33,15 @@ export function TalonDeTarea({ tarea, textos, puedeActuar, sinConexion, alActuar
             Enviado
           </Boton>
         ) : (
-          <Boton aria-describedby={id} disabled={sinConexion} onClick={alActuar}>
+          // Sin `disabled`: el aviso de sin conexión llega solo y no puede sacarle el foco a nadie.
+          <Boton aria-describedby={id} aria-disabled={sinConexion || undefined} onClick={sinConexion ? undefined : alActuar}>
             {textos.boton}
           </Boton>
         ))
       }
     >
       <p className="hoy-cifra">{textos.cifra}</p>
-      <h2 id={id} className="hoy-tarea-titulo">
+      <h2 ref={titulo} id={id} className="hoy-tarea-titulo">
         {textos.titulo}
       </h2>
       <p className="hoy-tarea-detalle">{textos.detalle}</p>

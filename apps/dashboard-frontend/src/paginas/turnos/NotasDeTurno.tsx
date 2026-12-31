@@ -13,10 +13,12 @@ interface Props {
   alFallarAfuera: (mensaje: string) => void;
   alEditar?: () => void;
   alChocar?: (hayChoque: boolean) => void;
+  /** El detalle también dice si el turno tiene un enlace privado en uso. */
+  alSaberDelEnlace?: (enUso: boolean) => void;
 }
 
 /** Las notas de la persona del turno. Las trae el detalle del turno, no el listado. */
-export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEditar, alChocar }: Props) {
+export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEditar, alChocar, alSaberDelEnlace }: Props) {
   const puedeEditar = usePermiso("manage_customers");
   const cargar = useCallback(() => detalleTurno(turnoId), [turnoId]);
   const { carga, recargar } = useCarga(cargar);
@@ -27,6 +29,14 @@ export function NotasDeTurno({ turnoId, clienteId, nombre, alFallarAfuera, alEdi
     if (carga.estado !== "lista" || !reintentado.current) return;
     reintentado.current = false;
     caja.current?.querySelector<HTMLElement>("textarea, h3")?.focus();
+  }, [carga]);
+
+  const avisar = useRef(alSaberDelEnlace);
+  useEffect(() => {
+    avisar.current = alSaberDelEnlace;
+  });
+  useEffect(() => {
+    if (carga.estado === "lista") avisar.current?.(carga.datos.enlace_en_uso === true);
   }, [carga]);
 
   if (carga.estado === "cargando") {

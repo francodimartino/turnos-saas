@@ -2,6 +2,7 @@ import type { Turno } from "../../api/turnos";
 import { clases } from "../../compartido/ui/clases";
 import { diaDeColumna, horaDe } from "../../compartido/turnos/fechas";
 import { nombreCompleto, nombreDePila, pideCambio } from "../../compartido/turnos/personas";
+import { MarcaViene } from "./MarcaViene";
 
 export interface DiaDeSemana {
   dia: string;
@@ -62,7 +63,10 @@ export function Semana({ dias, hoy, color, enColumnas, alElegirTurno, alElegirDi
                       onClick={() => alElegirTurno(t)}
                     >
                       <strong>{horaDe(t.start_at)}</strong>
-                      <span>{nombreDePila(t) ?? nombreCompleto(t)}</span>
+                      <span>
+                        {t.status === "confirmed" && t.cliente_confirmo && <MarcaViene />}
+                        {nombreDePila(t) ?? nombreCompleto(t)}
+                      </span>
                       <span className="ui-solo-lectores"> con {t.professional_name}</span>
                       {estado(t) && <span className="ui-solo-lectores">, {estado(t)}</span>}
                     </button>

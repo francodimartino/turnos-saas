@@ -1087,6 +1087,10 @@
             "title": "Sin Cliente Identificable",
             "type": "boolean"
           },
+          "telefono_sin_comprobar": {
+            "title": "Telefono Sin Comprobar",
+            "type": "boolean"
+          },
           "ultima_visita": {
             "anyOf": [
               {
@@ -1116,6 +1120,7 @@
           "sin_cliente_identificable",
           "extra_data",
           "notas",
+          "telefono_sin_comprobar",
           "ultima_visita",
           "proximo_turno",
           "para_recuperar",
@@ -1363,6 +1368,10 @@
           "sin_cliente_identificable": {
             "title": "Sin Cliente Identificable",
             "type": "boolean"
+          },
+          "telefono_sin_comprobar": {
+            "title": "Telefono Sin Comprobar",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1376,7 +1385,8 @@
           "created_at",
           "sin_cliente_identificable",
           "extra_data",
-          "notas"
+          "notas",
+          "telefono_sin_comprobar"
         ],
         "title": "ClienteOut",
         "type": "object"
@@ -1432,6 +1442,21 @@
           "intervalo_dias"
         ],
         "title": "ClienteParaRecuperarOut",
+        "type": "object"
+      },
+      "ConfirmacionTelefono": {
+        "properties": {
+          "telefono": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Telefono",
+            "type": "string"
+          }
+        },
+        "required": [
+          "telefono"
+        ],
+        "title": "ConfirmacionTelefono",
         "type": "object"
       },
       "ConfirmarCambioEmailIn": {
@@ -1752,6 +1777,19 @@
           }
         },
         "title": "EdicionCliente",
+        "type": "object"
+      },
+      "EnlaceAnuladoOut": {
+        "properties": {
+          "enlace_en_uso": {
+            "title": "Enlace En Uso",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enlace_en_uso"
+        ],
+        "title": "EnlaceAnuladoOut",
         "type": "object"
       },
       "EnrolarMFAOut": {
@@ -4463,6 +4501,10 @@
             ],
             "title": "Ends At Propuesto"
           },
+          "enlace_en_uso": {
+            "title": "Enlace En Uso",
+            "type": "boolean"
+          },
           "google_calendar_event_id": {
             "anyOf": [
               {
@@ -4583,7 +4625,8 @@
           "google_calendar_event_id",
           "customer_phone",
           "service_duration_minutes",
-          "service_price"
+          "service_price",
+          "enlace_en_uso"
         ],
         "title": "TurnoDetalleOut",
         "type": "object"
@@ -6048,6 +6091,59 @@
           }
         },
         "summary": "Anonimizar",
+        "tags": [
+          "clientes"
+        ]
+      }
+    },
+    "/clientes/{cliente_id}/telefono/confirmar": {
+      "post": {
+        "operationId": "confirmar_telefono_clientes__cliente_id__telefono_confirmar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cliente_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cliente Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmacionTelefono"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClienteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Confirmar Telefono",
         "tags": [
           "clientes"
         ]
@@ -8939,6 +9035,49 @@
           }
         },
         "summary": "Completar",
+        "tags": [
+          "turnos"
+        ]
+      }
+    },
+    "/turnos/{turno_id}/enlace/anular": {
+      "post": {
+        "operationId": "anular_enlace_turnos__turno_id__enlace_anular_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "turno_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Turno Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnlaceAnuladoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Anular Enlace",
         "tags": [
           "turnos"
         ]

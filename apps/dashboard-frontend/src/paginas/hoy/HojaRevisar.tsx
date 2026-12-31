@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Turno } from "../../api/turnos";
 import type { AlCambiar } from "../../compartido/turnos/cambios";
-import { ProveedorEnVuelo, useEnVuelo } from "../../compartido/turnos/enVuelo";
+import { ProveedorEnVuelo } from "../../compartido/turnos/enVuelo";
 import { avisoDeResultado } from "../../compartido/turnos/errores";
 import { EsperanTuOk } from "../../compartido/turnos/EsperanTuOk";
 import { useAhora } from "../../compartido/turnos/useAhora";
@@ -22,7 +22,6 @@ function Contenido({ alCerrar, alCambiar }: Props) {
   const [resueltos, setResueltos] = useState<ReadonlySet<string>>(new Set());
   const pedidos = usePedidos(version, true);
   const ahora = useAhora();
-  const { ocupados } = useEnVuelo();
 
   const cambiar: AlCambiar = (resultado, novedad) => {
     const texto = novedad?.error ?? ([novedad?.hecho, avisoDeResultado(resultado)].filter(Boolean).join(" ") || null);
@@ -42,7 +41,6 @@ function Contenido({ alCerrar, alCambiar }: Props) {
       ahora={ahora}
       alCambiar={cambiar}
       alCerrar={alCerrar}
-      bloqueada={ocupados.size > 0}
       aviso={
         aviso && (
           <p className="hoy-aviso" role={aviso.esError ? "alert" : "status"}>

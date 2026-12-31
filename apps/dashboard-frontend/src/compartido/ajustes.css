@@ -11,6 +11,7 @@ section.ajustes {
 }
 
 .ajustes h1 {
+  min-width: 0;
   margin: 0 0 var(--ui-e3);
   font-size: clamp(2.3125rem, 6vw, 3.25rem);
   overflow-wrap: anywhere;

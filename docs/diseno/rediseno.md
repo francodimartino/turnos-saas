@@ -210,7 +210,7 @@ height = duración * 70 - 4
 | Hueco | Ofrecer este hueco | Lista de espera avisada |
 | Turno | Mandar recordatorio | Recordatorio enviado |
 
-Al abrir, queda seleccionado el primer hueco del día; si no hay, el próximo turno. En la nota del hueco, el texto es: “Hay {n} personas en lista de espera. Es para el primero que lo pida.”
+Al abrir, queda seleccionado el primer hueco sin terminar que tiene gente en lista de espera; si no hay ninguno, nada, y el panel dice “Tocá un turno o un hueco para verlo.”. En la nota del hueco, el texto es: “Hay {n} personas en lista de espera. Es para el primero que lo pida.”
 
 ### Funciones de la primera versión
 
