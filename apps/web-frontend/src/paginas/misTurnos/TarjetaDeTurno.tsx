@@ -41,6 +41,7 @@ export function TarjetaDeTurno({ turno, zona, ocupado, onVer }: { turno: TurnoPr
     <li>
       <Talon
         aria-label={turno.servicio}
+        variante="tarea"
         className="turno"
         pie={
           <div className="turno-pie">

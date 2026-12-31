@@ -276,6 +276,9 @@ describe("/<slug>/turno: confirmar", () => {
     backend({ [CONFIRMAR]: [errorDePrueba(500, "error_interno")] });
     abrir();
     await userEvent.click(await screen.findByRole("button", { name: "Confirmo" }));
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Confirmo" })).not.toBeInTheDocument();
+    await tocar("Ver cómo quedó");
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si quedó anotado que venís. Probá de nuevo en unos instantes.");
     expect(boton("Confirmo")).toBeEnabled();
   });
@@ -289,7 +292,8 @@ describe("/<slug>/turno: confirmar", () => {
     });
     abrir();
     await userEvent.click(await screen.findByRole("button", { name: "Confirmo" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si quedó anotado que venís. Revisá tu conexión y fijate cómo quedó.");
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+    expect(screen.getByText("Se cortó la conexión justo cuando tocaste. Antes de repetirlo, fijate cómo quedó.")).toBeInTheDocument();
     for (const nombre of ["Confirmo", "Cambiar", "Cancelar"]) expect(screen.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
     await tocar("Ver cómo quedó");
     await relectura.llego;
@@ -355,6 +359,10 @@ describe("/<slug>/turno: cancelar", () => {
     abrir();
     await abrirHoja("Cancelar");
     await userEvent.click(hoja().getByRole("button", { name: "Sí, cancelar" }));
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu baja quedó guardada." })).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancelar" })).not.toBeInTheDocument();
+    await tocar("Ver cómo quedó");
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si se canceló. Por ahora sigue agendado. Esperá unos instantes antes de volver a intentar.");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -438,6 +446,10 @@ describe("/<slug>/turno: cambiar de horario", () => {
     abrir();
     await elegirHorario();
     await userEvent.click(hoja().getByRole("button", { name: "Guardar cambio" }));
+    if (rol === "alert") {
+      await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." });
+      await tocar("Ver cómo quedó");
+    }
     expect(await screen.findByText(texto)).toHaveAttribute("role", rol);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

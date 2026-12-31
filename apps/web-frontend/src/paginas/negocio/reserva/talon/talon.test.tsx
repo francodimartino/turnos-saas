@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -5,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { Hoja } from "./Hoja";
 import { Sello } from "./Sello";
 import { Talon } from "./Talon";
+
+const css = (ruta: string) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\r/g, "");
 
 describe("Talon y Sello", () => {
   it("muestra hora, fecha y detalle dentro de un artículo con nombre, y el sello se anuncia", () => {
@@ -91,5 +95,57 @@ describe("Hoja: lo enfocado desaparece", () => {
     render(<Padre />);
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+});
+
+describe("talón y sello del cliente: medidas", () => {
+  const HOJAS = [
+    ["la reserva", "talon.css", ".cliente-sello", ".cliente-talon-sellos", ".cliente-talon-sellado .cliente-talon-hora"],
+    ["el enlace", "../../enlace/enlace.css", ".enlace-talon .ui-sello", ".enlace-talon .ui-sello", ".enlace-talon-sellado .enlace-talon-hora"],
+  ] as const;
+
+  /** Las reglas de `selector`, fuera (`ancho` nulo) o dentro de la media de ese ancho máximo. */
+  function regla(hoja: string, selector: string, ancho: number | null = null) {
+    const bloques = [...hoja.matchAll(/@media \(max-width: (\d+)px\) \{\n([\s\S]*?)\n\}/g)];
+    const dentro = ancho === null ? bloques.reduce((resto, b) => resto.replace(b[0], ""), hoja) : bloques.filter((b) => Number(b[1]) === ancho).map((b) => b[2]!.replace(/^ {2}/gm, "")).join("\n");
+    const escapado = selector.replace(/[.]/g, "\\.");
+    return [...dentro.matchAll(new RegExp(`(?:^|\\n)${escapado} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+  }
+
+  it.each(HOJAS)("%s: sello grande adentro, y la hora con 40 px arriba", (_n, ruta, sello, caja, hora) => {
+    const hoja = css(ruta);
+    expect(regla(hoja, sello)).toMatch(/font-size: 28px;/);
+    expect(regla(hoja, sello)).toMatch(/border(-width)?: 5px/);
+    expect(regla(hoja, sello)).toMatch(/border-radius: 12px;/);
+    expect(regla(hoja, caja)).toMatch(/top: 20px;/);
+    expect(regla(hoja, caja)).toMatch(/right: 16px;/);
+    expect(regla(hoja, hora)).toMatch(/margin-top: 40px;/);
+  });
+
+  it.each(HOJAS)("%s: bajo 360 px, sello chico debajo de 'Tu turno' y hora de 64 px", (_n, ruta, sello, caja, hora) => {
+    const hoja = css(ruta);
+    expect(regla(hoja, sello, 359)).toMatch(/font-size: 22px;/);
+    expect(regla(hoja, sello, 359)).toMatch(/border-width: 4px;/);
+    expect(regla(hoja, caja, 359)).toMatch(/top: 46px;/);
+    expect(regla(hoja, caja, 359)).toMatch(/right: 12px;/);
+    expect(regla(hoja, hora, 359)).toMatch(/margin-top: 76px;/);
+    expect(hoja).toMatch(/font-size: 64px;/);
+  });
+
+  it("relleno 20 y 14 × 20, sin código de barras y con el logo de 32 px bajo 360", () => {
+    expect(regla(css("talon.css"), ".cliente-talon-cuerpo")).toMatch(/padding: 20px;/);
+    expect(regla(css("talon.css"), ".cliente-talon-pie")).toMatch(/padding: 14px 20px;/);
+    expect(regla(css("../../enlace/enlace.css"), ".enlace-talon .ui-talon-cuerpo")).toMatch(/padding: 20px;/);
+    expect(regla(css("../../enlace/enlace.css"), ".enlace-talon .ui-talon-pie")).toMatch(/padding: 14px 20px;/);
+    expect(regla(css("../../../../compartido/negocio/negocio.css"), ".logo", 359)).toMatch(/width: 32px;\s+height: 32px;/);
+    const { container } = render(<Talon hora="10:00" detalle="Corte" />);
+    expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("con sello el talón baja la hora; sin sello, no", () => {
+    const { container, rerender } = render(<Talon hora="10:00" sello={null} />);
+    expect(container.querySelector(".cliente-talon-sellado")).toBeNull();
+    rerender(<Talon hora="10:00" sello={<Sello tipo="agendado" />} />);
+    expect(container.querySelector(".cliente-talon-sellado")).not.toBeNull();
   });
 });

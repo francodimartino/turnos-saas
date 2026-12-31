@@ -234,7 +234,7 @@ describe("guardar el horario nuevo", () => {
   it.each(caminos)("desde %s, sin respuesta no afirma que no se guardó", async (_n, pantalla, horarios, mover, guardar) => {
     const b = abrir(pantalla, { [horarios]: [HORARIOS_LIBRES], [mover]: CAIDA });
     await guardar();
-    expect(await screen.findByText(/No pudimos confirmar si se cambió/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("No se guardó");
     expect(b.cuantas(mover)).toBe(1);
   });
@@ -242,7 +242,7 @@ describe("guardar el horario nuevo", () => {
   it.each(caminos)("desde %s, con un 500 tampoco", async (_n, pantalla, horarios, mover, guardar) => {
     abrir(pantalla, { [horarios]: [HORARIOS_LIBRES], [mover]: [errorDePrueba(500, "error_interno")] });
     await guardar();
-    expect(await screen.findByText(/No pudimos confirmar si se cambió/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("No se guardó");
   });
 });

@@ -366,67 +366,43 @@ describe("borrar mis datos", () => {
     expect(b.cuantas(BORRAR)).toBe(2);
   });
 
-  it("sin conexión no afirma que no se borró: ofrece verificar y deja reintentar", async () => {
-    let falla = true;
+  const BAJA = "No sabemos si tu baja quedó guardada.";
+  const verComoQuedo = () => userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
+
+  it("sin conexión no afirma que no se borró ni ofrece repetir: solo ver cómo quedó", async () => {
+    let cortada = true;
+    let lecturas = 0;
     backend({
-      [VER]: [datos()],
-      [BORRAR]: () => {
-        if (falla) throw new TypeError("Failed to fetch");
-        return BORRADO;
-      },
+      [VER]: () => (++lecturas > 1 && cortada ? CAIDA() : datos()),
+      [BORRAR]: CAIDA,
     });
     abrir();
     const confirmacion = await abrirConfirmacion();
     await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("No pudimos confirmar si se borraron tus datos");
-    expect(alerta).not.toHaveTextContent(/siguen como estaban/);
-    expect(screen.getByRole("button", { name: "Verificar mis datos" })).toBeEnabled();
-    falla = false;
-    await userEvent.click(screen.getByRole("button", { name: "Sí, borrar mis datos" }));
-    expect(await screen.findByText("Borramos tus datos y cerramos tu sesión.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: BAJA })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Sí, borrar mis datos" })).not.toBeInTheDocument();
+    await verComoQuedo();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    cortada = false;
+    await verComoQuedo();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(campo("Nombre")).toHaveValue("Ana Gómez");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(await abrirConfirmacion()).toHaveTextContent("No se puede deshacer.");
   });
 });
 
 describe("borrar con el servidor que no contesta a tiempo", () => {
-  it("no afirma que los datos siguen como estaban: dice que no se pudo confirmar y ofrece verificar en Mis datos y Mis turnos", async () => {
-    acortarTiempoMaximo();
-    backend({ [VER]: [datos()], [BORRAR]: SIN_RESPUESTA });
-    abrir();
-    const confirmacion = await abrirConfirmacion();
-    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent("No pudimos confirmar si se borraron tus datos");
-    expect(alerta).toHaveTextContent("puede que ya se hayan borrado");
-    expect(alerta).not.toHaveTextContent(/siguen como estaban/);
-    expect(screen.getByRole("button", { name: "Verificar mis datos" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver mis turnos" })).toHaveAttribute("href", `/${SLUG}/mis-turnos`);
-  });
-
-  it("Verificar mis datos los vuelve a pedir: si ya se borraron la sesión terminó y pide ingresar de nuevo", async () => {
+  it("si ya se borraron, al ver cómo quedó la sesión terminó y pide ingresar de nuevo", async () => {
     acortarTiempoMaximo();
     const b = backend({ [VER]: [datos(), SIN_SESION], [BORRAR]: SIN_RESPUESTA });
     abrir();
     const confirmacion = await abrirConfirmacion();
     await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
-    await screen.findByRole("alert");
-    await userEvent.click(screen.getByRole("button", { name: "Verificar mis datos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
     expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
     expect(b.cuantas(VER)).toBe(2);
-  });
-
-  it("si los datos siguen ahí, Verificar los muestra y deja borrar de nuevo", async () => {
-    acortarTiempoMaximo();
-    backend({ [VER]: [datos()], [BORRAR]: SIN_RESPUESTA });
-    abrir();
-    const confirmacion = await abrirConfirmacion();
-    await userEvent.click(within(confirmacion).getByRole("button", { name: "Sí, borrar mis datos" }));
-    await screen.findByRole("alert");
-    await userEvent.click(screen.getByRole("button", { name: "Verificar mis datos" }));
-    await screen.findByRole("list", { name: "Tus datos" });
-    expect(campo("Nombre")).toHaveValue("Ana Gómez");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Borrar mis datos" })).toBeInTheDocument();
   });
 });
 
@@ -557,7 +533,11 @@ describe("editar el nombre y el WhatsApp", () => {
     await abrirFormulario({ [EDITAR]: CAIDA });
     await escribir("Nombre", "Ana María");
     await guardar();
+    expect(await screen.findByRole("heading", { name: "No sabemos si tu cambio quedó guardado." })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver cómo quedó" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si se guardó. Fijate cómo quedaron tus datos y probá de nuevo.");
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("sin respuesta y sin poder releer, lo dice", async () => {
@@ -565,8 +545,9 @@ describe("editar el nombre y el WhatsApp", () => {
     await abrirFormulario({ [VER]: () => (++lecturas === 1 ? datos() : CAIDA()), [EDITAR]: CAIDA });
     await escribir("Nombre", "Ana María");
     await guardar();
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar si se guardó. Revisá tu conexión y probá de nuevo.");
-    expect(campo("Nombre")).toHaveValue("Ana María");
+    await userEvent.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seguimos sin conexión. Probá de nuevo en un rato.");
+    expect(screen.getByRole("button", { name: "Ver cómo quedó" })).toBeEnabled();
   });
 
   it("con el código vencido pide verificar y, al volver, lo escrito sigue ahí sin mandarse solo", async () => {
@@ -681,11 +662,12 @@ describe("cambiar el email", () => {
     ["sigue el anterior", () => datos(), "alert", "No pudimos confirmar si cambió tu email. Por ahora sigue el anterior."],
     ["la sesión ya no vale", () => SIN_SESION, "alert", "No pudimos confirmar si cambió tu email. Ingresá de nuevo para ver cómo quedó."],
     ["el código es viejo", () => HACE_FALTA_CODIGO, "alert", "No pudimos confirmar si cambió tu email. Confirmá tu código para ver cómo quedó."],
-    ["no se puede releer", () => errorDePrueba(500, "error_interno"), "alert", "No pudimos confirmar si cambió tu email. Revisá tu conexión y fijate cómo quedó."],
+    ["no se puede releer", () => errorDePrueba(500, "error_interno"), "alert", "Seguimos sin conexión. Probá de nuevo en un rato."],
   ] as const)("sin respuesta al confirmar, si al releer %s lo dice así", async (_n, relectura, rol, mensaje) => {
     let lecturas = 0;
     const b = await hastaElCodigo({ [VER]: () => (++lecturas === 1 ? datos() : relectura()), [CAMBIAR_EMAIL]: CAIDA });
     await userEvent.type(codigo(), "123456");
+    if (/sigue el anterior|Seguimos/.test(mensaje)) await userEvent.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
     expect(await screen.findByRole(rol)).toHaveTextContent(mensaje);
     expect(b.cuantas(CAMBIAR_EMAIL)).toBe(1);
   });
