@@ -27,9 +27,10 @@ Lo único que se rechaza es volver a sumar a quien en ESTE negocio está desacti
 
 "Ya está en este negocio" se decide por el email que el negocio CONOCE (el que muestra su listado), nunca solo por la
 cuenta: si no, invitar un email nuevo confirmaría que es de alguien de su equipo que lo cambió desde otro negocio.
-  - El email pedido figura en el equipo en la fila de otra cuenta, o en una invitación sin cuenta: se responde por esa
-    fila, sin llamar a la API. Salvo que sea una invitación retirada (desactivada sin haberse aceptado): no impide
-    invitar ese email a quien lo usa hoy.
+  - El email pedido figura en una fila desactivada (retirada o dada de baja), sea de la cuenta que sea o de ninguna:
+    409, se reactiva desde la lista. El email queda ocupado aunque hoy lo use otra persona.
+  - Figura en una fila activa de otra cuenta, o en una invitación sin cuenta: se responde por esa fila, sin llamar a la
+    API.
   - La cuenta del email ya tiene una fila en el negocio, pero con otro email: se crea una invitación sin cuenta (solo el
     email y el nombre), que responde y se lista como la de cualquier email nuevo. No se puede aceptar; si la persona
     tiene la suya pendiente, el aviso la lleva a esa (`enlace_id`).
@@ -162,15 +163,11 @@ def normalizar_nombre(nombre: Any) -> str:
     return limpio
 
 
-async def _lo_conocido(conn: Any, tenant_id: uuid.UUID, email: str, cuenta: uuid.UUID | None) -> tuple[bool, Any]:
-    """`(es_de_la_cuenta, fila_ajena)`: si el negocio ya ve ese email en la fila de `cuenta`; si no, la fila de otra
-    cuenta o sin cuenta que lo muestra, o `None`. Una invitación retirada de otra cuenta no cuenta."""
+async def _lo_conocido(conn: Any, tenant_id: uuid.UUID, email: str, cuenta: uuid.UUID | None) -> Any:
+    """La fila del equipo en la que el negocio ve ese email (activa o no), o `None`."""
     filas = await conn.fetch(_SQL_CONOCIDAS, tenant_id, email, cuenta)
-    if cuenta is not None and any(f["auth_user_id"] == cuenta for f in filas):
-        return True, None
     # el owner sin cuenta que dejó un alta fallida desde administración no es una invitación de este equipo
-    vivas = (f for f in filas if f["is_active"] or f["aceptada"])
-    return False, next((f for f in vivas if f["auth_user_id"] is not None or not f["is_owner"]), None)
+    return next((f for f in filas if f["auth_user_id"] is not None or not f["is_owner"]), None)
 
 
 async def _por_la_fila_conocida(conn: Any, tenant_id: uuid.UUID, fila: Any, cuenta: uuid.UUID | None) -> Any:
@@ -212,13 +209,14 @@ async def invitar_staff(
         # Lo que se responde por una fila que el negocio ya ve con ese email va antes de llamar a la API: así no depende
         # de si la cuenta existe o está confirmada, ni se crea una cuenta para un email que alguien dejó.
         cuenta = await conn.fetchval(_SQL_CUENTA, email)
-        es_de_la_cuenta, ajena = await _lo_conocido(conn, sesion.tenant_id, email, cuenta)
-        if es_de_la_cuenta:
-            previa = await conn.fetchrow(_SQL_EXISTENTE, sesion.tenant_id, cuenta)
-            if previa is not None and not previa["is_active"]:
+        conocida = await _lo_conocido(conn, sesion.tenant_id, email, cuenta)
+        if conocida is not None:
+            # antes de mirar los permisos: con uno inexistente la respuesta tampoco depende de quién es la fila
+            if not conocida["is_active"]:
                 raise StaffYaEnEsteNegocio()
-        elif ajena is not None and set(claves) <= existentes:
-            return await _por_la_fila_conocida(conn, sesion.tenant_id, ajena, cuenta)
+            propia = cuenta is not None and conocida["auth_user_id"] == cuenta
+            if not propia and set(claves) <= existentes:
+                return await _por_la_fila_conocida(conn, sesion.tenant_id, conocida, cuenta)
     desconocidos = [c for c in claves if c not in existentes]
     if desconocidos:
         raise PermisoDesconocido(f"permission_key inexistente: {desconocidos}")
@@ -243,9 +241,10 @@ async def invitar_staff(
                 raise cuenta_confirmada
         await conn.execute(_SQL_BLOQUEAR_CUENTA, auth_user_id)
         # antes del alta: después, la fila nueva de la cuenta ya se vería con este email
-        es_de_la_cuenta, ajena = await _lo_conocido(conn, sesion.tenant_id, email, auth_user_id)
-        if ajena is not None:
-            return await _por_la_fila_conocida(conn, sesion.tenant_id, ajena, auth_user_id)
+        conocida = await _lo_conocido(conn, sesion.tenant_id, email, auth_user_id)
+        es_de_la_cuenta = conocida is not None and conocida["auth_user_id"] == auth_user_id
+        if conocida is not None and not es_de_la_cuenta:
+            return await _por_la_fila_conocida(conn, sesion.tenant_id, conocida, auth_user_id)
         fila = await conn.fetchrow(_SQL_ALTA, sesion.tenant_id, auth_user_id, nombre)
         enlace = None
         if fila is None and not es_de_la_cuenta:

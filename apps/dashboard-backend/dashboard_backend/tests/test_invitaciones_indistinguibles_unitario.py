@@ -22,9 +22,26 @@ def _sin_piso(monkeypatch):
 
 
 class _Equipo(ConnStaff):
-    """El alta queda como una fila real del equipo: el listado sale de lo que escribió la invitación."""
+    """El alta queda como una fila real del equipo: el listado sale de lo que escribió la invitación y el estado de cada
+    fila es el del listado: desactivar y reactivar se ven en la invitación siguiente."""
+
+    def _estado_de(self, fila_id):
+        f = self.staff[fila_id]
+        return {"id": fila_id, "is_active": f["is_active"], "aceptada": not f["invitacion_pendiente"]}
+
+    def _conocidas(self, email, cuenta):
+        cuentas = {p["id"]: c for c, p in self.pertenencias.items()}
+        filas = [
+            {**self._estado_de(i), "auth_user_id": cuentas.get(i), "is_owner": self.staff[i]["is_owner"]}
+            for i, d in self.identidades.items()
+            if d["email"].lower() == email
+        ]
+        return sorted(filas, key=lambda f: (f["auth_user_id"] != cuenta, not f["is_active"]))
 
     async def fetchrow(self, sql, *args):
+        if "aceptada_at is not null as aceptada from public.tenant_users" in " ".join(sql.split()):
+            previa = self.pertenencias.get(args[1])
+            return None if previa is None else self._estado_de(previa["id"])
         if "insert into public.tenant_users" in sql and "pending_invite_email" in sql:
             self.ejecutado.append((sql, args))
             fila_id = self.agregar(pendiente=True)
@@ -63,8 +80,8 @@ def _h():
     return {"Cookie": "__Host-dash_acceso=" + token(user_id=YO, tenant_id=TENANT, **claims), "Origin": ORIGEN}
 
 
-async def _invitar(app):
-    cuerpo = {"email": EMAIL, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+async def _invitar(app, permisos=("view_bookings",)):
+    cuerpo = {"email": EMAIL, "nombre": "Ana Pérez", "permission_keys": list(permisos)}
     return await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h())
 
 
@@ -79,7 +96,6 @@ async def _recorrido(caso):
     vistas["reinvitar"] = await _invitar(app)
     vistas["owner"] = await http(app).put(f"/staff/{fila}/owner", json={"is_owner": True}, headers=_h())
     vistas["desactivar"] = await http(app).post(f"/staff/{fila}/desactivar", headers=_h())
-    conn.pertenencias[cuenta]["is_active"] = False
     vistas["reinvitar_desactivada"] = await _invitar(app)
     vistas["lista_final"] = await http(app).get("/staff", headers=_h())
     return {k: (r.status_code, _sin_ids(r.json(), fila)) for k, r in vistas.items()}
@@ -112,66 +128,84 @@ async def test_los_dos_figuran_como_invitacion_pendiente(caso):
     assert vistas["reinvitar_desactivada"][0] == 409
 
 
-# --- alguien que ya está o estuvo en el equipo, con un email que este negocio no conoce ----------------------------
+# --- el recorrido entero: nada de lo que hace el owner dice de quién es un email -------------------------------------
+
+# Cómo está en el equipo, con otro email, la persona dueña de `EMAIL`: (activa, aceptada). "sin relación" no está.
+PREVIAS = {"pendiente": (True, False), "activo": (True, True), "desactivado": (False, True)}
+SIN_RELACION_CON_PERMISO_INEXISTENTE = ["no_existe"]
 
 
-@pytest.mark.parametrize("antes", ["pendiente", "desactivada"])
-async def test_su_email_nuevo_se_ve_igual_que_el_de_una_persona_sin_relacion(antes):
-    async def _vista(relacionada):
-        app, conn, cuenta = _app("existente")
-        if relacionada:
-            previa = conn.agregar(pendiente=True, is_active=antes == "pendiente")
-            conn.identidades[previa] = {"email": "vieja@ejemplo.invalid", "nombre": "Ana"}
-            conn.pertenencias[cuenta] = {"id": previa, "is_active": antes == "pendiente", "aceptada": False}
-        ya = set(conn.staff)
-        alta = await _invitar(app)
-        fila = alta.json()["tenant_user_id"]
-        lista = (await http(app).get("/staff", headers=_h())).json()["staff"]
-        nuevas = [_sin_ids(p, fila) for p in lista if uuid.UUID(p["id"]) not in ya]
-        segunda = await _invitar(app)
-        return [
-            (alta.status_code, _sin_ids(alta.json(), fila)),
-            nuevas,
-            (segunda.status_code, _sin_ids(segunda.json(), fila)),
-        ]
+async def _recorrido_completo(caso, previa=None):
+    """Invitar, listar, reinvitar, retirar, volver a invitar, listar, reactivar, listar y volver a invitar."""
+    app, conn, cuenta = _app(caso)
+    if previa is not None:
+        activa, aceptada = PREVIAS[previa]
+        fila_previa = conn.agregar(pendiente=not aceptada, is_active=activa)
+        conn.identidades[fila_previa] = {"email": "vieja@ejemplo.invalid", "nombre": "Ana"}
+        conn.pertenencias[cuenta] = {"id": fila_previa, "is_active": activa, "aceptada": aceptada}
+    ya = set(conn.staff)
+    alta = await _invitar(app)
+    fila = alta.json()["tenant_user_id"]
 
-    assert await _vista(True) == await _vista(False)
+    async def _listado():
+        r = await http(app).get("/staff", headers=_h())
+        return r.status_code, [_sin_ids(p, fila) for p in r.json()["staff"] if uuid.UUID(p["id"]) not in ya]
+
+    def _visto(r):
+        return r.status_code, _sin_ids(r.json(), fila)
+
+    async def _cambiar(accion):
+        return _visto(await http(app).post(f"/staff/{fila}/{accion}", headers=_h()))
+
+    return {
+        "invitar": _visto(alta),
+        "listar": await _listado(),
+        "reinvitar": _visto(await _invitar(app)),
+        "retirar": await _cambiar("desactivar"),
+        "invitar_retirada": _visto(await _invitar(app)),
+        "con_un_permiso_inexistente": _visto(await _invitar(app, SIN_RELACION_CON_PERMISO_INEXISTENTE)),
+        "listar_retirada": await _listado(),
+        "reactivar": await _cambiar("reactivar"),
+        "listar_reactivada": await _listado(),
+        "invitar_reactivada": _visto(await _invitar(app)),
+        "listar_al_final": await _listado(),
+    }
+
+
+@pytest.mark.parametrize("sin_relacion", CASOS)
+@pytest.mark.parametrize("previa", PREVIAS)
+async def test_estar_en_el_equipo_con_otro_email_no_cambia_nada_de_lo_que_ve_el_owner(previa, sin_relacion):
+    ajena = await _recorrido_completo(sin_relacion)
+    relacionada = await _recorrido_completo("existente", previa)
+
+    for paso in ajena:
+        assert relacionada[paso] == ajena[paso], paso
+
+
+async def test_una_invitacion_retirada_responde_siempre_igual_y_no_suma_filas():
+    vistas = await _recorrido_completo("existente", "pendiente")
+
+    assert vistas["invitar_retirada"][0] == 409
+    assert vistas["invitar_retirada"][1]["detail"]["codigo"] == "staff_ya_en_este_negocio"
+    assert vistas["con_un_permiso_inexistente"] == vistas["invitar_retirada"]
+    assert len(vistas["listar_retirada"][1]) == 1
+    assert vistas["reactivar"][0] == 200
+    assert vistas["invitar_reactivada"] == (200, {"tenant_user_id": "<fila>", "creado": False})
 
 
 # --- un email que en el equipo figura en la fila de otra cuenta -----------------------------------------------------
 
 
-def _con_fila_de_otra_cuenta(hoy, *, aceptada):
-    """El equipo muestra `EMAIL` en la fila de una cuenta que ya no lo usa; hoy lo usa otra cuenta, o ninguna."""
+@pytest.mark.parametrize("aceptada", [False, True])
+@pytest.mark.parametrize("hoy", CASOS)
+async def test_limite_conocido_una_fila_desactivada_sigue_ocupando_su_email(hoy, aceptada):
     app, conn, _ = _app(hoy)
     # Para la búsqueda por email, la fila de otra cuenta se ve como cualquier fila que no es la suya.
     vieja = conn.agregar(pendiente=not aceptada)
     conn.identidades[vieja] = {"email": EMAIL, "nombre": "Ana"}
-    return app, conn, vieja
-
-
-async def _desactivar(app, fila):
-    assert (await http(app).post(f"/staff/{fila}/desactivar", headers=_h())).status_code == 200
-
-
-@pytest.mark.parametrize("hoy", CASOS)
-async def test_retirar_la_invitacion_permite_invitar_ese_email_a_quien_lo_usa_hoy(hoy):
-    app, _, vieja = _con_fila_de_otra_cuenta(hoy, aceptada=False)
-    mientras = await _invitar(app)
-    assert (mientras.status_code, mientras.json()["creado"]) == (200, False)
-
-    await _desactivar(app, vieja)
-    alta = await _invitar(app)
-
-    assert (alta.status_code, alta.json()["creado"]) == (201, True)
-    assert alta.json()["tenant_user_id"] != str(vieja)
-
-
-@pytest.mark.parametrize("hoy", CASOS)
-async def test_limite_conocido_quien_fue_parte_del_equipo_sigue_ocupando_su_email(hoy):
-    app, _, vieja = _con_fila_de_otra_cuenta(hoy, aceptada=True)
-    await _desactivar(app, vieja)
+    assert (await http(app).post(f"/staff/{vieja}/desactivar", headers=_h())).status_code == 200
 
     r = await _invitar(app)
 
     assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "staff_ya_en_este_negocio")
+    assert len(conn.staff) == 1

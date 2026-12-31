@@ -683,3 +683,50 @@ async def test_cuenta_nueva_y_existente_se_ven_igual_y_la_nueva_queda_activa_al_
     por_id = {f["id"]: f for f in lista.json()["staff"]}
     assert por_id[fila_nueva]["invitacion_pendiente"] is False
     assert por_id[filas[escenario["correo"]["b_staff"]]]["invitacion_pendiente"] is True
+
+
+async def test_el_recorrido_entero_no_dice_si_el_email_nuevo_es_de_alguien_del_equipo(
+    dashboard, escenario, db_superuser
+):
+    """Invitar, listar, reinvitar, retirar, volver a invitar y reactivar: igual para el email nuevo de alguien que ya
+    tiene una fila en el negocio y para el de alguien sin relación."""
+    invitado = escenario["auth"]["invitado"]
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+    await db_superuser.execute(
+        "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2)", escenario["a"], invitado
+    )
+    cambiado = f"cambiado-{invitado.hex[:12]}@prueba.invalid"
+    await db_superuser.execute("update auth.users set email = $2 where id = $1", invitado, cambiado)
+
+    async def _recorrido(correo):
+        confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+        app = _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada))
+        cuerpo = {"email": correo, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+        h = _h(escenario, "owner")
+
+        async def _invitar():
+            return await http(app).post("/staff/invitaciones", json=cuerpo, headers=h)
+
+        alta = await _invitar()
+        fila = alta.json()["tenant_user_id"]
+
+        def _sin_id(valor):
+            return {k: ("<fila>" if v == fila else v) for k, v in valor.items()}
+
+        async def _listado():
+            r = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+            [persona] = [f for f in r.json()["staff"] if f["id"] == fila]
+            return {k: v for k, v in persona.items() if k not in ("id", "email", "created_at")}
+
+        vistas = [(alta.status_code, _sin_id(alta.json())), await _listado()]
+        for accion in (None, "desactivar", None, "reactivar", None):
+            r = await (_invitar() if accion is None else http(app).post(f"/staff/{fila}/{accion}", headers=h))
+            vistas.append((r.status_code, _sin_id(r.json())))
+            vistas.append(await _listado())
+        return vistas
+
+    relacionada = await _recorrido(cambiado)
+    ajena = await _recorrido(escenario["correo"]["b_staff"])
+
+    assert relacionada == ajena
+    assert [v[0] for v in ajena if isinstance(v, tuple)] == [201, 200, 200, 409, 200, 200]
