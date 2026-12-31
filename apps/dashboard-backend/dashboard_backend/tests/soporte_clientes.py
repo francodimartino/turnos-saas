@@ -46,6 +46,7 @@ class ConnClientes(ConnFalsa):
             "name": None,
             "email": None,
             "extra_data": "{}",
+            "notas": None,
             "deleted_at": None,
             "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),  # noqa: UP017 (el entorno local puede ser 3.10),
         }
@@ -75,6 +76,8 @@ class ConnClientes(ConnFalsa):
             self._chocar_si_corresponde()
             if args[8]:
                 fila["email"] = args[9]
+            if args[10]:
+                fila["notas"] = args[11]
             return fila
         return await super().fetchrow(sql, *args)
 

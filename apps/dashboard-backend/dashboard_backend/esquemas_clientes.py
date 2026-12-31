@@ -43,5 +43,7 @@ class EdicionCliente(BaseModel):
     # Sin tope acá: el largo lo valida `normalizar_email` y responde `email_invalido` (error de dominio con código).
     email: str | None = None
     extra_data: dict[str, Any] | None = None
+    # Notas internas del negocio; null o vacío las borra. El tope es el de la base.
+    notas: str | None = Field(default=None, max_length=1000)
 
     _finito = field_validator("extra_data")(_sin_no_finitos)

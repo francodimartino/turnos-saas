@@ -36,7 +36,8 @@ _CANAL_DE_CHAT = (
     " and cc.canal in ('telegram', 'whatsapp') and cc.verificado_at is not null"
     " order by (cc.canal = 'telegram') desc, cc.created_at, cc.id limit 1) as channel"
 )
-_COLUMNAS = f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, deleted_at, created_at"
+# `notas` son internas del negocio: salen en la ficha, el alta, la edición y la unión, nunca en el listado.
+_COLUMNAS = f"id, tenant_id, {_CANAL_DE_CHAT}, phone, name, email, extra_data, notas, deleted_at, created_at"
 
 SQL_SETTINGS = "select settings from public.tenants where id = $1"
 
@@ -68,13 +69,14 @@ values ($1, $2, $3, $4::jsonb, $5)
 returning {_COLUMNAS}
 """
 
-# $3/$5/$7/$9 indican qué campos vinieron; el resto no se toca. Solo filas no anonimizadas.
+# $3/$5/$7/$9/$11 indican qué campos vinieron; el resto no se toca. Solo filas no anonimizadas.
 SQL_ACTUALIZAR = f"""
 update public.end_customers
 set phone = case when $3::boolean then $4::text else phone end,
     name = case when $5::boolean then $6::text else name end,
     extra_data = case when $7::boolean then $8::jsonb else extra_data end,
-    email = case when $9::boolean then $10::text else email end
+    email = case when $9::boolean then $10::text else email end,
+    notas = case when $11::boolean then $12::text else notas end
 where tenant_id = $1 and id = $2 and deleted_at is null
 returning {_COLUMNAS}
 """
@@ -169,7 +171,8 @@ def a_json(valor: Any) -> Any:
 def presentar(fila: Any, canales: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Fila de `end_customers` -> respuesta. `sin_cliente_identificable` se deriva de `deleted_at` (§3.5).
 
-    El listado no trae `extra_data` (la consulta compartida no lo selecciona): en ese caso la clave se omite.
+    El listado no trae `extra_data` ni `notas` (la consulta compartida no los selecciona): en ese caso la clave se
+    omite.
     `canales` son los de `canales_cliente` ya reducidos a tipo y verificación (`SQL_CANALES`).
     """
     d = dict(fila)
@@ -184,6 +187,8 @@ def presentar(fila: Any, canales: list[dict[str, Any]] | None = None) -> dict[st
         "created_at": d.get("created_at"),
         "sin_cliente_identificable": d.get("deleted_at") is not None,
     }
+    if "notas" in d:
+        salida["notas"] = d["notas"]
     if "extra_data" in d:
         salida["extra_data"] = a_json(d["extra_data"])
     return salida

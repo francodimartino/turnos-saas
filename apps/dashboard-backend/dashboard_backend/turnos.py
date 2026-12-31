@@ -111,6 +111,20 @@ select id, deleted_at from public.end_customers
 where tenant_id = $1 and id = any($2::uuid[]) and deleted_at is not null
 """
 
+# Lo que el panel muestra de cada turno además de sus datos: $2 es la lista de ids de la página.
+SQL_SEGUIMIENTO = """
+select b.id,
+       exists (select 1 from public.envios_manuales e
+               where e.tenant_id = $1 and e.booking_id = b.id and e.tipo = 'recordatorio') as recordatorio_enviado,
+       exists (select 1 from public.confirmaciones_turno c
+               where c.tenant_id = $1 and c.booking_id = b.id) as cliente_confirmo
+from public.bookings b
+where b.tenant_id = $1 and b.id = any($2::uuid[])
+"""
+
+# Las notas internas de la ficha, solo para el detalle del turno: los listados no las traen.
+SQL_NOTAS = "select notas from public.end_customers where tenant_id = $1 and id = $2"
+
 SQL_CLIENTE_PACK = "select id, deleted_at from public.end_customers where tenant_id = $1 and id = $2"
 
 SQL_INSERTAR_PACK = f"""

@@ -85,6 +85,55 @@ def _hora_local_a_utc(dia: date, hora: time, zona: ZoneInfo) -> datetime:
     return datetime.combine(dia, hora, tzinfo=zona).astimezone(UTC)
 
 
+def espacios_libres(
+    reglas: list[ReglaSemanal], ocupados: list[Ventana], rango: Ventana, *, zona: ZoneInfo = ZONA_HORARIA
+) -> list[Ventana]:
+    """Lo que queda de las ventanas de `reglas` dentro de `rango` sacando los ocupados, ordenado y en la zona `zona`.
+
+    Las ventanas que se superponen o se tocan se unen; con `ocupados` vacío devuelve el horario de atención.
+    """
+    desde, hasta = rango.inicio.astimezone(UTC), rango.fin.astimezone(UTC)
+    if hasta <= desde:
+        return []
+
+    ventanas: list[tuple[datetime, datetime]] = []
+    for dia in _fechas(desde, hasta, zona):
+        dia_semana = (dia.weekday() + 1) % 7  # weekday(): lunes = 0; en la base domingo = 0
+        for regla in reglas:
+            if regla.dia_semana != dia_semana:
+                continue
+            inicio = max(_hora_local_a_utc(dia, regla.hora_inicio, zona), desde)
+            fin = min(_hora_local_a_utc(dia, regla.hora_fin, zona), hasta)
+            if inicio < fin:
+                ventanas.append((inicio, fin))
+
+    bloqueos = _fusionar([(o.inicio.astimezone(UTC), o.fin.astimezone(UTC)) for o in ocupados if o.inicio < o.fin])
+    return [
+        Ventana(inicio.astimezone(zona), fin.astimezone(zona)) for inicio, fin in _restar(_fusionar(ventanas), bloqueos)
+    ]
+
+
+def inicios_en(
+    libre: Ventana,
+    duracion_minutos: int,
+    *,
+    paso_minutos: int = 15,
+    zona: ZoneInfo = ZONA_HORARIA,
+    no_antes_de: datetime | None = None,
+) -> list[datetime]:
+    """Los comienzos de la grilla desde los que entra un turno de `duracion_minutos` dentro de `libre`."""
+    inicio, fin = libre.inicio.astimezone(UTC), libre.fin.astimezone(UTC)
+    duracion = timedelta(minutes=duracion_minutos)
+    paso = timedelta(minutes=paso_minutos)
+    comienzo = _EPOCA + paso * -(-(inicio - _EPOCA) // paso)  # primer punto de la grilla >= inicio
+    inicios: list[datetime] = []
+    while comienzo + duracion <= fin:
+        if no_antes_de is None or comienzo >= no_antes_de:
+            inicios.append(comienzo.astimezone(zona))
+        comienzo += paso
+    return inicios
+
+
 def huecos_libres(
     reglas: list[ReglaSemanal],
     ocupados: list[Ventana],
@@ -108,32 +157,11 @@ def huecos_libres(
         raise ValueError("duracion_minutos debe ser mayor que 0")
     if paso_minutos <= 0:
         raise ValueError("paso_minutos debe ser mayor que 0")
-    desde, hasta = rango.inicio.astimezone(UTC), rango.fin.astimezone(UTC)
-    if hasta <= desde:
-        return []
-
-    ventanas: list[tuple[datetime, datetime]] = []
-    for dia in _fechas(desde, hasta, zona):
-        dia_semana = (dia.weekday() + 1) % 7  # weekday(): lunes = 0; en la base domingo = 0
-        for regla in reglas:
-            if regla.dia_semana != dia_semana:
-                continue
-            inicio = max(_hora_local_a_utc(dia, regla.hora_inicio, zona), desde)
-            fin = min(_hora_local_a_utc(dia, regla.hora_fin, zona), hasta)
-            if inicio < fin:
-                ventanas.append((inicio, fin))
-
-    bloqueos = _fusionar([(o.inicio.astimezone(UTC), o.fin.astimezone(UTC)) for o in ocupados if o.inicio < o.fin])
     duracion = timedelta(minutes=duracion_minutos)
-    paso = timedelta(minutes=paso_minutos)
-
-    huecos: list[Ventana] = []
-    for inicio, fin in _restar(_fusionar(ventanas), bloqueos):
-        comienzo = _EPOCA + paso * -(-(inicio - _EPOCA) // paso)  # primer punto de la grilla >= inicio
-        while comienzo + duracion <= fin:
-            if no_antes_de is not None and comienzo < no_antes_de:
-                comienzo += paso
-                continue
-            huecos.append(Ventana(comienzo.astimezone(zona), (comienzo + duracion).astimezone(zona)))
-            comienzo += paso
-    return huecos
+    return [
+        Ventana(comienzo, (comienzo.astimezone(UTC) + duracion).astimezone(zona))
+        for libre in espacios_libres(reglas, ocupados, rango, zona=zona)
+        for comienzo in inicios_en(
+            libre, duracion_minutos, paso_minutos=paso_minutos, zona=zona, no_antes_de=no_antes_de
+        )
+    ]

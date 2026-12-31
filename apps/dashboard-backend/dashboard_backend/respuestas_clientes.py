@@ -52,6 +52,8 @@ class ClienteOut(ClienteBaseOut):
 
     # Datos personales que el negocio define por tenant (§2.11): su forma no se puede fijar de antemano, por eso `Any`.
     extra_data: dict[str, Any] | None
+    # Notas internas del negocio: nunca salen en la web de reservas ni en el bot.
+    notas: str | None
 
 
 class ClienteFichaOut(VisitasDeFilaOut, ClienteOut):

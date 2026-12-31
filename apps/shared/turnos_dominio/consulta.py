@@ -63,6 +63,17 @@ _MINIMO = datetime.min.replace(tzinfo=UTC)
 _MAXIMO = datetime.max.replace(tzinfo=UTC)
 
 
+def ocupados_por_profesional(filas: Sequence[Any], ids: Sequence[Any]) -> dict[Any, list[Ventana]]:
+    """Las filas de `SQL_OCUPADOS` repartidas entre `ids`; un bloqueo sin profesional es de todo el local."""
+    ocupados: dict[Any, list[Ventana]] = {p: [] for p in ids}
+    for f in filas:
+        ventana = Ventana(f["inicio"] or _MINIMO, f["fin"] or _MAXIMO)
+        dueno = f["professional_id"]
+        for p in ids if dueno is None else (dueno,):
+            ocupados[p].append(ventana)
+    return ocupados
+
+
 async def calcular_huecos_por_profesional(
     conn: Any,
     profesional_ids: Sequence[Any],
@@ -90,12 +101,8 @@ async def calcular_huecos_por_profesional(
     reglas: dict[Any, list[ReglaSemanal]] = {p: [] for p in ids}
     for f in await conn.fetch(SQL_REGLAS, ids):
         reglas[f["professional_id"]].append(ReglaSemanal(f["day_of_week"], f["start_time"], f["end_time"]))
-    ocupados: dict[Any, list[Ventana]] = {p: [] for p in ids}
-    for f in await conn.fetch(SQL_OCUPADOS, ids, rango.inicio, rango.fin, excluir_turno):
-        ventana = Ventana(f["inicio"] or _MINIMO, f["fin"] or _MAXIMO)
-        dueno = f["professional_id"]
-        for p in ids if dueno is None else (dueno,):  # un bloqueo sin profesional es de todo el local
-            ocupados[p].append(ventana)
+    filas = await conn.fetch(SQL_OCUPADOS, ids, rango.inicio, rango.fin, excluir_turno)
+    ocupados = ocupados_por_profesional(filas, ids)
     return {
         p: huecos_libres(
             reglas[p], ocupados[p], duraciones[p], rango, paso_minutos=paso_minutos, zona=zona, no_antes_de=no_antes_de

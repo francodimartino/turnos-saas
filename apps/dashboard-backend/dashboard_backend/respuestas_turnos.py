@@ -43,12 +43,18 @@ class TurnoListadoOut(TurnoBaseOut):
     """Un turno dentro de `GET /turnos`."""
 
     created_at: FechaHora
+    # Hay un recordatorio de este turno registrado como enviado; el cliente confirmó que va a asistir.
+    recordatorio_enviado: bool
+    cliente_confirmo: bool
 
 
 class TurnoDetalleOut(TurnoBaseOut):
-    """`GET /turnos/{id}`: suma el contacto del cliente, el precio y la duración del servicio."""
+    """`GET /turnos/{id}`: suma el contacto del cliente y sus notas internas, el precio y la duración del servicio."""
 
     created_at: FechaHora
+    recordatorio_enviado: bool
+    cliente_confirmo: bool
+    notas: str | None
     google_calendar_event_id: str | None
     customer_phone: str | None
     service_duration_minutes: int
