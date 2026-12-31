@@ -19,7 +19,6 @@ from turnos_dominio.limites import (
     interpretar,
     ultimo_dia_reservable,
 )
-from turnos_http.fechas import en_rango
 from turnos_negocio import ZONA_HORARIA
 
 from web_backend import consultas
@@ -136,14 +135,13 @@ def parsear_fecha(texto: str) -> date:
 
 
 def validar_rango(desde: date, hasta: date, ahora: datetime) -> date:
-    """Lo que no depende del negocio: orden, tamaño, que no empiece en el pasado y que no pase del último año admitido
-    (`turnos_http.fechas`). Devuelve "hoy" del negocio."""
+    """Lo que no depende del negocio: orden, tamaño y que no empiece en el pasado. Devuelve "hoy" del negocio."""
     if hasta < desde:
         raise RangoInvalido
     if (hasta - desde).days + 1 > MAX_DIAS_RANGO:
         raise RangoDemasiadoGrande
     hoy = ahora.astimezone(ZONA_HORARIA).date()
-    if desde < hoy or not en_rango(hasta):
+    if desde < hoy:
         raise FechaFueraDeRango
     return hoy
 

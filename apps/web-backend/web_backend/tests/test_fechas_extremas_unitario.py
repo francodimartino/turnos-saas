@@ -96,12 +96,22 @@ async def _mover_por_enlace(inicio):
     )
 
 
-@pytest.mark.parametrize("dia", DIAS)
-@pytest.mark.parametrize("ruta", [_huecos, _horarios_para_mover, _horarios_del_enlace, _lista_de_espera])
-async def test_un_dia_extremo_es_4xx(ruta, dia):
+HORARIOS = [_huecos, _horarios_para_mover, _horarios_del_enlace]
+
+
+@pytest.mark.parametrize(("ruta", "dia"), [(r, "0001-01-01") for r in HORARIOS] + [(_lista_de_espera, d) for d in DIAS])
+async def test_un_dia_que_no_se_puede_usar_es_422(ruta, dia):
     r = await ruta(dia)
 
     assert (r.status_code, r.json()["detail"]["codigo"]) == (422, "fecha_fuera_de_rango"), r.text
+
+
+@pytest.mark.parametrize("ruta", HORARIOS)
+async def test_los_horarios_de_un_dia_remoto_vienen_vacios(ruta):
+    r = await ruta("9999-12-31")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["huecos"] == [] and r.json()["limite_alcanzado"] is True
 
 
 @pytest.mark.parametrize("inicio", INSTANTES)

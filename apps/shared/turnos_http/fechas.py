@@ -1,4 +1,4 @@
-"""Las fechas y horas que aceptan las rutas: entre los años 2000 y 2100, en los tres backends.
+"""Las fechas y horas que aceptan las rutas del panel y de la administración: entre los años 2000 y 2100.
 
 Fuera de ese rango, pasar un instante a otra zona (lo hacen el controlador de la base y las respuestas) o sumarle una
 duración se sale de lo que `datetime` puede guardar, y el pedido termina en 500. Acá se rechaza al validar la entrada:

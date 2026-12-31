@@ -13,11 +13,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from platform_auth import Permiso
+from turnos_http.fechas import PRIMER_DIA, ULTIMO_DIA
 from turnos_negocio import ZONA_HORARIA
 
 from dashboard_backend import agenda
 from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion_con_permiso
-from dashboard_backend.rango_de_fechas import PRIMER_DIA, ULTIMO_DIA
 from dashboard_backend.respuestas_agenda import AgendaOut
 
 router = APIRouter(tags=["agenda"])
