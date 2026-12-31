@@ -15,10 +15,15 @@ from typing import Any
 
 from fastapi import Request
 from platform_tenancy import tenant_tx
+from turnos_http import error_http
 from turnos_observabilidad import contexto_log
+from turnos_proteccion_login import ip_real
 
 # Donde la ruta deja el negocio ya resuelto para que el log de la petición lo lleve como `tenant_id`.
 CLAVE_TENANT_EN_SCOPE = "tenant_id_del_negocio"
+# Pedidos en curso a la vez desde una IP en las rutas que usan `lugar_por_ip`, todas juntas. Menor que el pool de la web
+# (5): un solo origen no deja sin conexiones a los demás.
+MAX_PEDIDOS_SIMULTANEOS_IP = 3
 
 
 def fijar_tenant_para_logs(request: Request, tenant_id: uuid.UUID):
@@ -53,6 +58,17 @@ def turnstile_actual(request: Request) -> Any:
 def correo_actual(request: Request) -> Any:
     """El cliente de email (Resend), creado al arrancar."""
     return request.app.state.cliente_email
+
+
+async def lugar_por_ip(request: Request) -> AsyncIterator[None]:
+    """Dependencia de las rutas sin sesión con enlace y de las que canjean un código: ocupa un lugar de la IP mientras
+    dura el pedido, antes de tomar una conexión. Sin lugar, 429 `demasiados_intentos` con `Retry-After`."""
+    with request.app.state.pedidos_simultaneos.lugar(ip_real(request, request.app.state.config.ip)) as hay_lugar:
+        if not hay_lugar:
+            error = error_http(429, "demasiados_intentos", "Hay demasiados pedidos a la vez. Probá de nuevo.")
+            error.headers = {"Retry-After": "1"}
+            raise error
+        yield
 
 
 @asynccontextmanager

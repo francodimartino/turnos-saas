@@ -34,6 +34,7 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
+from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
 from web_backend.lista_espera import MAX_PEDIDOS_ACTIVOS, MAX_PEDIDOS_IP_HORA
 from web_backend.tests.soporte import AHORA, ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _con_cookie, _equivocado, _pedir, _sesion_abierta
@@ -170,6 +171,7 @@ TABLA: dict[tuple[str, str], dict[int, set[str]]] = {
         **SESION_INVALIDA,
         403: {"origen_no_permitido", "requiere_codigo_reciente"},
         422: {"parametros_invalidos", "sin_cambios", "nombre_invalido", "telefono_invalido"},
+        429: {"demasiados_intentos"},
     },
     PEDIR_CAMBIO: {
         **COMUNES,
@@ -449,6 +451,13 @@ async def _especificas() -> list[tuple[tuple[str, str], httpx.Response]]:
     pool.conn.acceso.avanzar(11 * 60)
     for ruta in (EDITAR_DATOS, PEDIR_CAMBIO):
         r.append((ruta, await _pedir_a(app, _base(ruta, **_con_cookie(token)))))
+    # Editar en bucle: el tope de cambios por ficha y por hora.
+    app, _ = _escenario()
+    token = await _sesion_abierta(app)
+    for n in range(MAX_CAMBIOS_DE_DATOS_HORA + 1):
+        pedido = _con(_base(EDITAR_DATOS, **_con_cookie(token)), json={"nombre": f"Ana {n % 2}"})
+        respuesta = await _pedir_a(app, pedido)
+    r.append((EDITAR_DATOS, respuesta))
     # Tope de pedidos de código del cambio.
     app, _ = _escenario(limite_codigos_por_email=1)
     token = await _sesion_abierta(app)
