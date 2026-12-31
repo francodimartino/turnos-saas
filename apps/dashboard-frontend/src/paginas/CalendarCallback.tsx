@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { completarCallbackCalendar } from "../api/calendar";
+import { listarProfesionales } from "../api/catalogo";
 import { ErrorApi } from "../api/cliente";
+import { useSinSaber } from "../compartido/useSinSaber";
 import { esResultadoConocido } from "./calendar/resultados";
 import "../compartido/ajustes.css";
 
@@ -14,6 +16,7 @@ export function CalendarCallback() {
   const [consulta] = useSearchParams();
   const navegar = useNavigate();
   const enviado = useRef(false);
+  const { preguntar, hoja } = useSinSaber();
 
   useEffect(() => {
     if (enviado.current) return;
@@ -31,13 +34,18 @@ export function CalendarCallback() {
 
     completarCallbackCalendar(code, state, error).then(
       (r) => volver("ok", r.profesional_id),
-      (e: unknown) => volver(e instanceof ErrorApi && esResultadoConocido(e.codigo) ? e.codigo : "error"),
+      (e: unknown) => {
+        if (e instanceof ErrorApi && esResultadoConocido(e.codigo)) volver(e.codigo);
+        // Pudo haber quedado conectado: se mira en la ficha del profesional.
+        else if (!preguntar(e, listarProfesionales, () => navegar("/profesionales", { replace: true }))) volver("error");
+      },
     );
-  }, [consulta, navegar]);
+  }, [consulta, navegar, preguntar]);
 
   return (
     <section className="ajustes">
       <h1>Google Calendar</h1>
+      {hoja}
       <p role="status" aria-busy="true" className="ajustes-tarjeta">
         Conectando con Google Calendar…
       </p>

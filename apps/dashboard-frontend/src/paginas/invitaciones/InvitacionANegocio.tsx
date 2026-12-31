@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { aceptarInvitacionPendiente, refrescarSesion } from "../../api/auth";
+import { aceptarInvitacionPendiente, listarNegocios, refrescarSesion } from "../../api/auth";
 import { ErrorApi } from "../../api/cliente";
 import { esIdDeInvitacion, olvidarInvitacion, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { useSesion } from "../../auth/SesionContext";
 import { Entrada } from "../../compartido/Entrada";
 import { Boton } from "../../compartido/ui/Boton";
+import { useSinSaber } from "../../compartido/useSinSaber";
 import { mensajeDeError } from "../../compartido/WidgetTurnstile";
 
 const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Pedí que te inviten de nuevo.";
@@ -16,7 +17,8 @@ const NO_DISPONIBLE = "Esta invitación no está disponible para tu cuenta. Ped�
  */
 export function InvitacionANegocio() {
   const { invitacionId } = useParams();
-  const { estado, entrar, salir } = useSesion();
+  const { estado, negocios, entrar, salir } = useSesion();
+  const { preguntar, hoja } = useSinSaber();
   const navegar = useNavigate();
   const vieneDeIngresar = (useLocation().state as { ingreso?: boolean } | null)?.ingreso === true;
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +36,7 @@ export function InvitacionANegocio() {
     [navegar],
   );
 
-  const aceptar = useCallback(async () => {
+  const aceptar = useCallback(async function intentar() {
     if (!esIdDeInvitacion(invitacionId)) return;
     setError(null);
     setEnviando(true);
@@ -54,10 +56,24 @@ export function InvitacionANegocio() {
       if (e instanceof ErrorApi && e.codigo === "invitacion_no_encontrada") {
         olvidarInvitacion();
         setNoDisponible(true);
-      } else setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
+      } else {
+        // Sin saber si quedó aceptada: el negocio que aparezca en la lista y antes no estaba es el de la invitación.
+        // Sin lista y sin un negocio activo, la cuenta todavía no tenía ninguno.
+        const sinNegocio = estado.estado === "anonima" || estado.estado === "sin_acceso";
+        const antes = negocios?.map((n) => n.id) ?? (sinNegocio ? [] : undefined);
+        const releer = async () => {
+          if (aceptada.current) return;
+          const nuevo = (await listarNegocios()).find((n) => antes && !antes.includes(n.id));
+          if (nuevo) aceptada.current = nuevo.id;
+        };
+        const seguir = () => {
+          if (aceptada.current) void intentar();
+        };
+        if (!preguntar(e, releer, seguir)) setError(mensajeDeError(e, "No pudimos aceptar la invitación. Probá de nuevo."));
+      }
       setEnviando(false);
     }
-  }, [entrar, invitacionId, irAIngresar, navegar]);
+  }, [entrar, invitacionId, irAIngresar, navegar, negocios, estado.estado, preguntar]);
 
   // Quien ingresó para aceptarla no tiene que volver a tocar el botón.
   useEffect(() => {
@@ -75,6 +91,7 @@ export function InvitacionANegocio() {
 
   return (
     <Entrada titulo="Te invitaron.">
+      {hoja}
       {noDisponible ? (
         <>
           <p role="alert">{NO_DISPONIBLE}</p>

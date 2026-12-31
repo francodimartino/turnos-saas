@@ -383,9 +383,9 @@ describe("Invitación: cargando y error", () => {
     expect(screen.getByRole("button", { name: "No soy yo" })).toBeDisabled();
   });
 
-  it("un error del servidor se avisa y deja reintentar", async () => {
+  it("un rechazo se avisa y deja reintentar", async () => {
     const usuario = userEvent.setup();
-    instalarBackend({ ...conSesion, [ACEPTAR]: [falla(503, "auth_no_disponible", "Autenticación no disponible")] });
+    instalarBackend({ ...conSesion, [ACEPTAR]: [falla(403, "sin_permiso", "Autenticación no disponible")] });
     montar(`/invitaciones/${INVITACION}`);
     await screen.findByRole("button", { name: "No soy yo" });
     await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
@@ -692,7 +692,8 @@ describe("Respuesta ilegible: cada pantalla avisa con su texto", () => {
     const usuario = ilegible(`/auth/invitaciones/${INVITACION}/aceptar`);
     montar(`/invitaciones/${INVITACION}`);
     await usuario.click(await screen.findByRole("button", { name: "Aceptar invitación" }));
-    await aviso("No pudimos aceptar la invitación. Probá de nuevo.");
+    expect(await screen.findByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 

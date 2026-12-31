@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { ConfirmarEmail, tokenDelFragmento } from "./ConfirmarEmail";
+import { Route, Routes } from "react-router-dom";
+import { PaginaCuenta } from "./PaginaCuenta";
 
 const sesion = vi.hoisted(() => ({
   estado: { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: [] } } as unknown,
@@ -98,10 +100,7 @@ describe("ConfirmarEmail", () => {
   });
 
   it.each([
-    [error(502, "cambio_email_fallido"), /No pudimos cambiar el email/],
-    [error(503, "cambio_email_fallido"), /No pudimos cambiar el email/],
     [error(429, "demasiados_intentos"), /Esperá un rato/],
-    [error(500, "error_interno", "Algo falló en el servidor"), /Algo falló/],
   ])("error pasajero %#: conserva el token y permite reintentar", async (respuesta, mensaje) => {
     const backend = instalarBackend({ [RUTA]: [respuesta, OK] });
     const u = userEvent.setup();
@@ -113,13 +112,25 @@ describe("ConfirmarEmail", () => {
     expect(backend.llamadas.map((l) => l.cuerpo)).toEqual([{ token: TOKEN }, { token: TOKEN }]);
   });
 
-  it("sin conexión informa el problema y deja reintentar", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("red")));
+  it.each([
+    ["sin conexión", "red" as const],
+    ["con un 500", { status: 500 }],
+    ["con un 502", error(502, "cambio_email_fallido")],
+  ])("%s no sabe si se cambió: deja ver cómo quedó, sin ofrecer confirmar de nuevo", async (_, respuesta) => {
+    const backend = instalarBackend({ [RUTA]: respuesta === "red" ? () => Promise.reject(new TypeError("red")) : [respuesta] });
     const u = userEvent.setup();
-    montarPantalla(<ConfirmarEmail />);
+    montarPantalla(
+      <Routes>
+        <Route path="/" element={<ConfirmarEmail />} />
+        <Route path="/cuenta" element={<PaginaCuenta />} />
+      </Routes>,
+    );
     await confirmar(u);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/conectarnos con el servidor/);
-    expect(screen.getByRole("button", { name: "Confirmar cambio de email" })).toBeEnabled();
+    // Al verlo se pasa a otra pantalla: se comprueba a dónde, sin el ayudante de las que se quedan.
+    await u.click(await screen.findByRole("button", { name: "Ver cómo quedó" }));
+    expect(await screen.findByRole("heading", { name: "Mi cuenta" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirmar/ })).not.toBeInTheDocument();
+    expect(backend.cuantas(RUTA)).toBe(1);
   });
 
   it.each(["", "#", "#token=", "#otro=1"])("sin token (%j): enlace no válido y no llama al servidor", async (fragmento) => {
