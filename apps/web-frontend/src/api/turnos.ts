@@ -3,6 +3,7 @@ import type { HuecosParaMover } from "./negocios";
 import type { Esquemas } from "./tipos";
 
 export type TurnoPropio = Esquemas["TurnoPropioOut"];
+export type TurnoCancelado = Esquemas["TurnoCanceladoOut"];
 export type Cancelacion = Esquemas["CancelacionOut"];
 export type Movimiento = Esquemas["MovimientoOut"];
 
@@ -10,11 +11,11 @@ const rutaDeTurno = (slug: string, id: string) => `/negocios/${encodeURIComponen
 
 /**
  * `GET /negocios/{slug}/mis-turnos`: los turnos pendientes o confirmados que todavía no terminaron de la persona de la
- * sesión. Sin sesión es un 401 `sesion_invalida` (`ErrorApi`).
+ * sesión y, en `cancelados`, los que no salieron (rechazados, vencidos o cancelados) hasta 7 días después. Sin sesión es un 401 `sesion_invalida` (`ErrorApi`).
  */
-export async function verMisTurnos(slug: string, senal?: AbortSignal): Promise<TurnoPropio[]> {
+export async function verMisTurnos(slug: string, senal?: AbortSignal): Promise<{ turnos: TurnoPropio[]; cancelados: TurnoCancelado[] }> {
   const r = await solicitar<Esquemas["MisTurnosOut"]>(`/negocios/${encodeURIComponent(slug)}/mis-turnos`, { senal });
-  return r.turnos;
+  return { turnos: r.turnos, cancelados: r.cancelados ?? [] };
 }
 
 /** `POST .../reservas/{id}/cancelar`: aplica el plazo del negocio (409 `fuera_de_plazo` con `horasPlazo`). */

@@ -20,7 +20,7 @@ import { FormularioDeDatos } from "./FormularioDeDatos";
 import { HojaDeOcupado } from "./HojaDeOcupado";
 import { huellaDelPedido, type AlmacenDeIntento } from "./intento";
 import { FALLA_DE_VERIFICACION, FALTA_LA_VERIFICACION, falloAlReservar, textoDelPedido, type FalloAlReservar } from "./mensajes";
-import { normalizarTelefono } from "./telefono";
+import { normalizarTelefono } from "../../../compartido/telefono";
 import { DetalleDelTurno, momentoDe, type Servicio } from "./turno";
 
 /** Lo que el servidor confirmó, con lo necesario para el talón final. */

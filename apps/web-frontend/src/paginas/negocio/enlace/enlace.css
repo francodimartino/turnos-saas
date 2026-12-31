@@ -1,0 +1,124 @@
+/* El enlace privado de un turno (complemento 1, punto 8), sobre el color del negocio. Medidas en píxeles: la raíz es 17 px. */
+
+.pagina-enlace .reserva-titulo {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.1;
+  outline-offset: 4px;
+}
+
+.pagina-enlace .reserva-enlaces {
+  margin: 0;
+}
+
+.pagina-enlace .reserva-texto {
+  font-size: 16px;
+}
+
+.pagina-enlace .reserva-principal {
+  min-height: 64px;
+  font-size: 19px;
+}
+
+.pagina-enlace a.reserva-principal {
+  color: var(--negocio-boton-texto);
+}
+
+.enlace-talon {
+  --ui-talon-detras: var(--negocio-fondo);
+  --ui-foco: var(--tinta);
+  overflow-wrap: anywhere;
+}
+
+.enlace-talon p {
+  margin: 0;
+}
+
+.enlace-talon .ui-talon-cuerpo {
+  padding: 20px 20px 14px;
+}
+
+.enlace-talon .ui-talon-pie {
+  padding: 16px 20px 20px;
+  font-size: 16px;
+}
+
+/* El sello va arriba: la primera línea le deja el lugar. */
+.enlace-talon-rotulo {
+  min-height: 30px;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.enlace-talon-hora {
+  font-family: var(--f-titulo);
+  font-size: 76px;
+  font-weight: 800;
+  letter-spacing: -3px;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.enlace-talon-fecha {
+  color: var(--negocio-acento);
+  font-family: var(--f-voz);
+  font-style: italic;
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.enlace-talon .ui-sello {
+  top: -4px;
+  right: 10px;
+  border-width: 4px;
+  border-color: var(--negocio-acento);
+  color: var(--negocio-acento);
+  font-size: 22px;
+  white-space: nowrap;
+}
+
+/* En las pantallas más angostas el sello se achica para no tapar el código del turno. */
+@media (max-width: 359px) {
+  .enlace-talon .ui-sello {
+    top: 3px;
+    border-width: 3px;
+    font-size: 16px;
+  }
+}
+
+.enlace-talon-espera .ui-sello {
+  border-style: dashed;
+}
+
+.pagina-reserva.con-contorno .enlace-talon {
+  filter: drop-shadow(1.5px 0 0 var(--tinta)) drop-shadow(-1.5px 0 0 var(--tinta)) drop-shadow(0 1.5px 0 var(--tinta)) drop-shadow(0 -1.5px 0 var(--tinta));
+}
+
+.enlace-esqueleto {
+  height: 280px;
+}
+
+/* La forma final aparece recién si la espera pasa de 300 ms. */
+.enlace-cargando {
+  animation: enlace-aparecer 0s linear 0.3s backwards;
+}
+
+@keyframes enlace-aparecer {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Las hojas se dibujan fuera de la página: no llevan los colores del negocio. */
+.enlace-nota {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ui-tinta-2);
+}
+
+.enlace-alternativas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

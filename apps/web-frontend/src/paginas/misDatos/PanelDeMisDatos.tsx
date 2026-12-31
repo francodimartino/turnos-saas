@@ -6,9 +6,11 @@ import type { Negocio } from "../../api/negocios";
 import { reautenticar } from "../../api/sesion";
 import { AccesoConCodigo } from "../../compartido/acceso/AccesoConCodigo";
 import { zonaValida } from "../../compartido/horarios/fechas";
+import { Boton } from "../../compartido/ui/Boton";
 import { AVISO_DE_BORRADO } from "../avisoDeBorrado";
 import { BorrarDatos } from "./BorrarDatos";
 import { DatosPropios } from "./DatosPropios";
+import { EditarDatos, type Borrador } from "./EditarDatos";
 import { borradoIncierto, CODIGO_VENCIDO, esSesionInvalida, mensajeAlBorrar, mensajeAlVer, pideCodigoReciente, SESION_VENCIDA } from "./mensajes";
 import "./misDatos.css";
 
@@ -21,12 +23,12 @@ type Vista =
   | { tipo: "verificar"; aviso: string | null }
   | { tipo: "listo"; datos: MisDatos };
 
-const INTRO_INGRESO = "Para ver o borrar tus datos, ingresá con el email con el que reservaste. Te mandamos un código.";
+const INTRO_INGRESO = "Para ver, cambiar o borrar tus datos, ingresá con el email con el que reservaste. Te mandamos un código.";
 const INTRO_VERIFICAR =
-  "Por seguridad, para ver o borrar tus datos necesitamos que confirmes de nuevo tu email. Escribí el email con el que reservaste y te mandamos un código.";
+  "Por seguridad, para ver, cambiar o borrar tus datos necesitamos que confirmes de nuevo tu email. Escribí el email con el que reservaste y te mandamos un código.";
 
 /**
- * "Mis datos" de un negocio: lo que el negocio guarda de la persona y el borrado. Pide la sesión y un código reciente: sin
+ * "Mis datos" de un negocio: lo que el negocio guarda de la persona, su edición y el borrado. Pide la sesión y un código reciente: sin
  * sesión hace el ingreso por código; con la sesión pero sin código reciente, lo verifica de nuevo. Nada se guarda en el
  * navegador: los datos viven solo en el estado de la pantalla.
  */
@@ -35,6 +37,7 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
   const zona = zonaValida(negocio.zona_horaria);
   const navegar = useNavigate();
   const [vista, setVista] = useState<Vista>({ tipo: "cargando" });
+  const [borrador, setBorrador] = useState<Borrador | null>(null);
   const [intento, setIntento] = useState(0);
   const [confirmando, setConfirmando] = useState(false);
   const [borrando, setBorrando] = useState(false);
@@ -42,8 +45,6 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
   const [borradoDudoso, setBorradoDudoso] = useState(false);
   const enCurso = useRef(false);
   const control = useRef<AbortController | null>(null);
-  const botonBorrar = useRef<HTMLButtonElement>(null);
-  const habiaConfirmacion = useRef(false);
 
   useEffect(() => {
     const c = new AbortController();
@@ -66,12 +67,6 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
     );
     return () => c.abort();
   }, [slug, intento]);
-
-  // Al cerrar la confirmación, el foco vuelve al botón que la abrió.
-  useEffect(() => {
-    if (habiaConfirmacion.current && !confirmando) botonBorrar.current?.focus();
-    habiaConfirmacion.current = confirmando;
-  }, [confirmando]);
 
   const recargar = useCallback(() => {
     setVista({ tipo: "cargando" });
@@ -126,10 +121,15 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
 
   return (
     <section className="mis-datos" aria-labelledby="mis-datos-titulo">
-      <h2 id="mis-datos-titulo">Mis datos</h2>
+      <Link to={`/${slug}/mis-turnos`} className="ui-enlace-suelto mis-datos-volver">
+        <span aria-hidden="true">‹ </span>Mis turnos
+      </Link>
+      <h2 id="mis-datos-titulo" tabIndex={-1}>
+        Mis datos
+      </h2>
 
       {vista.tipo === "cargando" && (
-        <div role="status" className="mis-datos-cargando">
+        <div role="status" aria-busy="true" className="mis-datos-cargando">
           <span className="solo-lectores">Cargando tus datos…</span>
           <div className="esqueleto esqueleto-datos" aria-hidden="true" />
         </div>
@@ -137,14 +137,11 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
 
       {vista.tipo === "error" && (
         <>
+          <h3>Algo se trabó.</h3>
           <p role="alert" className="mensaje-error">
             {vista.mensaje}
           </p>
-          <p className="acciones">
-            <button type="button" className="boton" onClick={recargar}>
-              Reintentar
-            </button>
-          </p>
+          <Boton onClick={recargar}>Reintentar</Boton>
         </>
       )}
 
@@ -156,9 +153,29 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
 
       {vista.tipo === "listo" && (
         <>
+          <EditarDatos
+            slug={slug}
+            datos={vista.datos}
+            borrador={borrador}
+            onBorrador={setBorrador}
+            onDatos={(datos) => setVista({ tipo: "listo", datos })}
+            onSinSesion={(aviso) => setVista({ tipo: "ingreso", aviso })}
+            onVerificar={(aviso) => setVista({ tipo: "verificar", aviso })}
+          />
           <DatosPropios datos={vista.datos} zona={zona} />
-          {confirmando ? (
+          <Boton
+            variante="enlace"
+            className="mis-datos-borrar"
+            onClick={() => {
+              setErrorDeBorrado(null);
+              setConfirmando(true);
+            }}
+          >
+            Borrar mis datos
+          </Boton>
+          {confirmando && (
             <BorrarDatos
+              slug={slug}
               borrando={borrando}
               error={errorDeBorrado}
               incierto={borradoDudoso}
@@ -166,29 +183,10 @@ export function PanelDeMisDatos({ negocio }: { negocio: Negocio }) {
               onConfirmar={() => void borrar()}
               onVolver={() => setConfirmando(false)}
             />
-          ) : (
-            <p className="acciones">
-              <button
-                ref={botonBorrar}
-                type="button"
-                className="boton boton-peligro"
-                onClick={() => {
-                  setErrorDeBorrado(null);
-                  setConfirmando(true);
-                }}
-              >
-                Borrar mis datos
-              </button>
-            </p>
           )}
-          <p className="acciones">
-            <Link to={`/${slug}/mis-turnos`} className="boton boton-secundario">
-              Ver mis turnos
-            </Link>
-            <Link to={`/${slug}`} className="boton boton-secundario">
-              Volver a la página del negocio
-            </Link>
-          </p>
+          <Link to={`/${slug}`} className="ui-enlace-suelto">
+            Volver a la página del negocio
+          </Link>
         </>
       )}
     </section>

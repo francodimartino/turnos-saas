@@ -91,3 +91,45 @@
 .turnstile {
   min-height: 4.1rem;
 }
+
+/* Seis casilleros dibujados debajo de un solo campo transparente. */
+.casilleros {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.casillero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border: 1.5px solid var(--tinta-suave);
+  border-radius: var(--ui-radio);
+  background: var(--blanco);
+  color: var(--tinta);
+  font-family: var(--f-titulo);
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.casilleros[data-seleccionado] .casillero {
+  border: 3px solid var(--tinta);
+  background: var(--durazno);
+}
+
+.casilleros:focus-within .casillero[data-activo] {
+  outline: 3px solid var(--ui-foco);
+}
+
+.casilleros input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 1rem;
+  opacity: 0;
+}

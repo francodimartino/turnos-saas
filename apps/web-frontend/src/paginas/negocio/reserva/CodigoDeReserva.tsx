@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorApi } from "../../../api/cliente";
-import { soloDigitosDelCodigo } from "../../../compartido/acceso/codigo";
+import { Casilleros } from "../../../compartido/acceso/Casilleros";
 import type { FalloAlPedirCodigo } from "../../../compartido/acceso/mensajes";
 import { siteKeyTurnstile, useTurnstile } from "../../../compartido/acceso/WidgetTurnstile";
 import { FALLA_DE_VERIFICACION, textoDelPedido } from "./mensajes";
@@ -122,33 +122,17 @@ export function CodigoDeReserva({ email, vigenciaMin, mensaje, enviando, onConfi
           {texto}
         </p>
       )}
-      <div className="casilleros" data-seleccionado={aviso?.tipo === "incorrecto" || undefined}>
-        {Array.from({ length: 6 }, (_, i) => (
-          <span key={i} className="casillero" aria-hidden="true" data-activo={i === Math.min(codigo.length, 5) || undefined}>
-            {codigo[i] ?? ""}
-          </span>
-        ))}
-        <input
-          ref={campo}
-          id="reserva-codigo"
-          aria-label="Código de 6 números"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="one-time-code"
-          autoCapitalize="none"
-          spellCheck={false}
-          readOnly={enviando}
-          value={codigo}
-          onChange={(e) => {
-            const valor = soloDigitosDelCodigo(e.target.value);
-            if (valor === codigo) return;
-            setCodigo(valor);
-            setAviso((a) => (a?.tipo === "gastado" ? a : null));
-            if (valor.length === 6 && !gastado) void confirmar(valor);
-          }}
-        />
-      </div>
+      <Casilleros
+        ref={campo}
+        valor={codigo}
+        seleccionado={aviso?.tipo === "incorrecto"}
+        soloLectura={enviando}
+        onCambio={(valor) => {
+          setCodigo(valor);
+          setAviso((a) => (a?.tipo === "gastado" ? a : null));
+          if (valor.length === 6 && !gastado) void confirmar(valor);
+        }}
+      />
       <button type="submit" className="reserva-principal" disabled={enviando || (!gastado && codigo.length !== 6)}>
         {enviando ? "Confirmando…" : gastado ? "Mandame otro código" : "Confirmar turno"}
       </button>

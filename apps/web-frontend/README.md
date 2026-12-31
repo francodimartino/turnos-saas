@@ -18,15 +18,17 @@ Rutas:
   Con el negocio cargado muestra el logo (si tiene y carga), el nombre, la dirección, el enlace "Mis turnos" y la reserva
   (ver "Reserva en una página").
 - `/<slug>/mis-turnos`: los turnos de la persona en ese negocio (ver "Mis turnos"). Mismas reglas de slug que `/<slug>`.
-- `/<slug>/mis-datos`: ver y borrar los datos propios (ver "Mis datos"). Mismas reglas de slug.
+- `/<slug>/mis-datos`: ver, cambiar y borrar los datos propios (ver "Mis datos"). Mismas reglas de slug.
+- `/<slug>/turno#<token>`: un turno desde su enlace privado, sin sesión (ver "Turno desde el enlace"). Mismas reglas de slug.
 
 ## Página del negocio
 
 - **Colores**: la web usa solo el color principal del negocio, validado como `#RRGGBB`; uno inválido o ausente cae al de la
-  marca. En la reserva, `temaNegocio` (`src/paginas/negocio/reserva/talon/temaNegocio.ts`) decide con él el fondo de la página y los colores de
-  texto, botón y acento, siempre con 4,5:1 como mínimo, y suma un contorno cuando el color es casi blanco. "Mis turnos" y
-  "Mis datos" usan las variables de `src/compartido/negocio/colores.ts`. Se aplican solo como variables CSS, nunca como texto
-  de estilo.
+  marca. En la reserva y en la página del enlace, `temaNegocio` (`src/paginas/negocio/reserva/talon/temaNegocio.ts`) decide con él el fondo de la
+  página y los colores de texto, botón y acento, siempre con 4,5:1 como mínimo, y suma un contorno cuando el color es casi
+  blanco (`src/paginas/negocio/paginaDeNegocio.tsx`). "Mis turnos" y "Mis datos" van sobre el papel con los colores de la
+  marca; el del negocio solo llega como `--negocio-acento` (`src/compartido/negocio/colores.ts`). Se aplican solo como
+  variables CSS, nunca como texto de estilo.
 - **Logo**: solo una URL `https`; la CSP (`vercel.json`) permite en `img-src` únicamente el host exacto del proyecto de
   Supabase Storage (`https://<proyecto>.supabase.co`); si cambia el proyecto hay que actualizarlo ahí y en
   `src/seguridad.test.ts`.
@@ -73,7 +75,7 @@ El talón de un turno, el sello y la hoja son las piezas de la reserva (`src/pag
    en la misma pantalla y deja reintentar o confirmar. Nada de esto usa `sessionStorage` ni `localStorage`.
 2. **Datos y consentimiento** (sin sesión): nombre, WhatsApp, email y la casilla de la política (sin marcar, con enlace a
    `/privacidad` en otra pestaña para no perder lo escrito; se manda `VERSION_POLITICA`). El teléfono se normaliza a E.164
-   argentino con las mismas reglas del servidor (`telefono.ts`, contrastado caso por caso con `normalizar_e164`) y el email
+   argentino con las mismas reglas del servidor (`src/compartido/telefono.ts`, contrastado caso por caso con `normalizar_e164`) y el email
    se recorta y pasa a minúsculas antes de enviar; los errores se muestran antes de pedir nada.
 3. **Turnstile** (`src/compartido/acceso/WidgetTurnstile.tsx`, copia del que usan el dashboard y el admin: no hay paquete
    compartido entre apps) y
@@ -126,44 +128,73 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
 
 `src/paginas/misTurnos/` (`PanelDeMisTurnos.tsx`) trabaja con la sesión del negocio (cookie `HttpOnly`):
 
-- **Lista.** `GET /negocios/{slug}/mis-turnos` (la respuesta trae además `cancelados`, que esta pantalla todavía no muestra): un 401 es "hay que ingresar", no un error. Cada turno se ve en la hora del
-  negocio con su estado ("Confirmado" o "Pendiente de aprobación"). Si tiene un cambio de horario esperando al negocio, se
-  ven el horario **vigente** y el **propuesto** (con hasta cuándo vence) y no se ofrece mover hasta que el negocio responda.
-  Sin turnos próximos, ofrece reservar uno. "Cerrar sesión" llama a `POST /sesion/cerrar`.
+- **Lista.** `GET /negocios/{slug}/mis-turnos`: un 401 es "hay que ingresar", no un error. Cada turno por venir es un talón
+  con día y hora en la zona del negocio, servicio, profesional, código y estado ("Agendado" o "En espera"), y "Ver talón",
+  que abre una hoja (`HojaDeTurno.tsx`) con "Cambiar" y "Cancelar". Si tiene un cambio de horario esperando al negocio, se
+  ven el horario vigente y el propuesto (con hasta cuándo vence) y no se ofrece cambiar hasta que responda. Debajo,
+  "Anteriores" lista lo que devuelve `cancelados` (cancelados, rechazados y vencidos, hasta 7 días después del horario), con
+  el motivo del negocio si lo dio y sin acciones. "Salir" llama a `POST /sesion/cerrar`.
 - **Ingreso.** Sin sesión o con la sesión vencida: email, Turnstile y código, con los mismos pasos que la reserva
-  (`src/compartido/acceso/`: `useAccesoPorCodigo`, `PasoCodigo`, `CampoEmail`, `WidgetTurnstile`).
-- **Cancelar.** Pide confirmación con el turno a la vista ("Sí, cancelar el turno" / "No, mantener el turno").
-- **Mover.** Los horarios salen de `GET .../reservas/{id}/huecos` (servicio y profesional son los del turno y el propio turno
-  no cuenta como ocupado); el selector es el mismo de la página del negocio, con el mismo "Ver más fechas" hasta el límite
-  de anticipación del negocio (esta ruta también responde `limite_alcanzado` y `ultima_fecha`). Si el negocio aprueba el cambio
+  (`src/compartido/acceso/`: `useAccesoPorCodigo`, `PasoCodigo`, `Casilleros`, `CampoEmail`, `WidgetTurnstile`). El código
+  se envía al escribir el sexto número.
+- **Cancelar.** La hoja pregunta "¿Cancelar tu turno?" ("Sí, cancelar" o "Volver").
+- **Cambiar.** Los horarios salen de `GET .../reservas/{id}/huecos` (servicio y profesional son los del turno y el propio
+  turno no cuenta como ocupado); el selector es el mismo de la página del negocio, con el mismo "Ver más fechas" hasta el
+  límite de anticipación (esta ruta también responde `limite_alcanzado` y `ultima_fecha`). Si el negocio aprueba el cambio
   (`pendiente_de_aprobacion`), el aviso dice que el horario original se mantiene hasta que responda.
-- **Errores.** `fuera_de_plazo` dice "Fuera de plazo: contactá al negocio" con las horas del plazo; `turno_no_modificable`,
-  `cambio_ya_pendiente` y `no_encontrado` actualizan la lista; `horario_ocupado`, `horario_pasado`, `horario_sin_cambios` y
-  `anticipacion_insuficiente` limpian el horario elegido y vuelven a pedir los horarios; 503 y la red permiten reintentar.
-- **Sesión vencida a mitad de una acción** (401): se pide el código y, al volver, el mismo panel (la confirmación de cancelar
-  o el horario elegido para mover) sigue abierto; nada se confirma solo.
-- Un solo pedido a la vez: mientras hay uno en vuelo ningún botón actúa.
+- **Errores.** `fuera_de_plazo` dice "Fuera de plazo: contactá al negocio" con las horas del plazo; `demasiados_cambios`,
+  que se comunique con el negocio; `turno_no_modificable`, `cambio_ya_pendiente` y `no_encontrado` actualizan la lista;
+  `horario_ocupado`, `horario_pasado`, `horario_sin_cambios` y `anticipacion_insuficiente` limpian el horario elegido y
+  vuelven a pedir los horarios.
+- **Respuesta incierta** (red caída, tiempo agotado o 5xx al cancelar o cambiar): no se dice que falló. Se relee la lista y
+  se informa cómo quedó; si tampoco se puede leer, se dice que no se pudo confirmar.
+- **Sesión vencida a mitad de una acción** (401): se pide el código y, al volver, la misma hoja sigue abierta; nada se
+  confirma solo.
+- Un solo pedido a la vez: mientras hay uno en vuelo ningún botón actúa y la hoja no se cierra.
+
+## Turno desde el enlace
+
+`/<slug>/turno#<token>` (`src/paginas/TurnoDelEnlace.tsx` y `src/paginas/negocio/enlace/`) muestra un solo turno sin sesión,
+con las rutas `POST /negocios/{slug}/enlace-turno` y sus `confirmar`, `cancelar`, `horarios` y `mover` (`src/api/enlace.ts`).
+
+- **El token** llega en el fragmento, que el navegador no manda al servidor, y viaja siempre en el cuerpo del `POST`. Al
+  abrir se saca de la dirección (se reemplaza la entrada del historial) y queda en el estado de esa entrada, no en
+  `localStorage`, `sessionStorage` ni cookies: **recargar o volver atrás sigue funcionando** en esa pestaña, y copiar la
+  dirección o abrir `/<slug>/turno` sin el fragmento muestra "Este enlace no funciona.". La dirección con el fragmento puede
+  haber quedado en el historial general del navegador antes del reemplazo. Sentry no recibe la dirección ni el estado
+  (`limpiarEvento`), y `vercel.json` manda `Referrer-Policy: no-referrer`.
+- **Acciones.** "Confirmo" (también con el turno por aprobar o fuera de plazo), "Cambiar" (solo día y hora; no se ofrece con
+  un cambio ya pedido) y "Cancelar" (con pregunta previa). Fuera de plazo queda "Confirmo" y el contacto del negocio como
+  texto: es un campo libre y no se arma un enlace con él.
+- **Respuestas.** 404 `enlace_no_disponible` (incluye turnos cancelados, rechazados o ya empezados): "Este enlace no
+  funciona.", con el camino a "Mis turnos". 409 `turno_no_modificable` saca las acciones; `horario_ocupado` ofrece las
+  alternativas; `fuera_de_plazo`, `demasiados_cambios` y 429 `demasiados_intentos` se explican. Al cancelar, el código del
+  comprobante sale de la respuesta, porque el enlace deja de servir.
+- **Respuesta incierta**: como en "Mis turnos", se relee el turno antes de afirmar nada.
+- Esta pantalla solo atiende enlaces ya emitidos: la web no emite ninguno.
 
 ## Mis datos
 
-`src/paginas/misDatos/` (`PanelDeMisDatos.tsx`) muestra lo que el negocio guarda de la persona y deja borrarlo:
+`src/paginas/misDatos/` (`PanelDeMisDatos.tsx`) muestra lo que el negocio guarda de la persona y deja cambiarlo o borrarlo:
 
-- **Datos.** `GET /negocios/{slug}/mis-datos`: nombre, teléfono, email, canales de contacto (con si están verificados) y la
-  política de privacidad aceptada (versión y fecha en la hora del negocio). Lo que falta se dice ("No cargado").
-- **Código reciente.** Ver o borrar exige, además de la sesión, un código verificado hace menos de 10 minutos. Si el
-  servidor responde 403 `requiere_codigo_reciente`, no es un error: la pantalla pide el email, el Turnstile y un código
+- **Datos.** `GET /negocios/{slug}/mis-datos`: nombre, WhatsApp y email en un formulario, los canales de contacto (con si
+  están verificados) y la política de privacidad aceptada (versión y fecha en la hora del negocio).
+- **Código reciente.** Ver, cambiar o borrar exige, además de la sesión, un código verificado hace menos de 10 minutos. Si
+  el servidor responde 403 `requiere_codigo_reciente`, no es un error: la pantalla pide el email, el Turnstile y un código
   nuevo y lo canjea con `POST /sesion/reautenticar` (`reautenticar` en `src/api/sesion.ts`); después vuelve a pedir los
-  datos. Sin sesión (401 `sesion_invalida`) hace el ingreso completo (`POST /sesion`). Los dos usan
-  `src/compartido/acceso/AccesoConCodigo.tsx`, el mismo de "Mis turnos".
-- **Borrar.** "Borrar mis datos" abre una confirmación que dice qué se borra (nombre, teléfono, email, política y canales),
-  que se cierran todas las sesiones, que se cancelan los turnos pendientes de aprobación que todavía no empezaron y que los
-  confirmados quedan en la agenda sin los datos. Recién con "Sí, borrar mis datos" llama a `DELETE /negocios/{slug}/mis-datos`
-  (un solo pedido aunque se toque dos veces) y vuelve a `/<slug>`, que avisa que se borraron los datos y se cerró la sesión.
-  Si el código venció justo antes de borrar (403) se verifica de nuevo y se vuelve a los datos: el borrado no se confirma
-  solo. Un 503 `borrado_no_disponible` o la red caída avisan que los datos siguen como estaban y dejan reintentar. Si el
-  servidor no contesta a tiempo (tiempo agotado) no se puede saber si el borrado se hizo: el aviso dice "No pudimos confirmar
-  si se borraron tus datos: puede que ya se hayan borrado" (nunca "siguen como estaban") y ofrece "Verificar mis datos", que
-  vuelve a pedirlos (si ya se borraron, la sesión terminó y pide ingresar), además de "Ver mis turnos".
+  datos, y lo que estaba escrito se conserva sin mandarse solo. Sin sesión (401 `sesion_invalida`) hace el ingreso completo
+  (`POST /sesion`). Los dos usan `src/compartido/acceso/AccesoConCodigo.tsx`, el mismo de "Mis turnos".
+- **Editar** (`EditarDatos.tsx`). `PATCH /negocios/{slug}/mis-datos` lleva solo lo que cambió (nombre y teléfono, este
+  normalizado). El email se cambia aparte: `POST .../mis-datos/email/codigos` (con Turnstile) manda un código a la dirección
+  nueva y `POST .../mis-datos/email` lo confirma. Ante una respuesta incierta se releen los datos y nunca se afirma que no
+  se guardó.
+- **Borrar.** "Borrar mis datos" abre una hoja que dice qué se borra (nombre, teléfono, email, política y canales), que se
+  cierran todas las sesiones, que se cancelan los turnos pendientes de aprobación que todavía no empezaron y que los
+  confirmados quedan en la agenda sin los datos. Recién con "Sí, borrar mis datos" llama a
+  `DELETE /negocios/{slug}/mis-datos` (un solo pedido aunque se toque dos veces) y vuelve a `/<slug>`, que avisa que se
+  borraron los datos y se cerró la sesión. Si el código venció justo antes (403) se verifica de nuevo y el borrado no se
+  confirma solo. Un 503 `borrado_no_disponible` asegura que los datos siguen como estaban; con la red caída, el tiempo
+  agotado u otro 5xx la pantalla dice que no pudo confirmar si se borraron y ofrece "Verificar mis datos" y "Ver mis turnos".
 - **Privacidad.** Los datos viven solo en el estado de la pantalla: nada va a `localStorage`, `sessionStorage`, cookies de
   JavaScript, la URL ni Sentry. El aviso de borrado viaja en el estado de la navegación (solo "se borraron") y se limpia al
   mostrarse.
@@ -180,7 +211,7 @@ Al pie de `/<slug>` hay un formulario "Reportar este negocio" (`src/paginas/nego
   (`{detail: {codigo, mensaje}}`) salen como `ErrorApi` (`estado`, `codigo`, `campos`, `horasPlazo`, `slugVigente` y
   `reintentarEnSeg`, de `Retry-After`); la red caída, el tiempo agotado y una respuesta que no es JSON, como `ErrorRed`.
 - `negocios.ts`: `verNegocio(slug)` y `verHuecos(slug, consulta)`. `sesion.ts`: `consultarSesion`, `pedirCodigo`, `iniciarSesion`,
-  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos` y `borrarMisDatos`. `reservas.ts`: `reservar` (con la clave de idempotencia). `reportes.ts`: `denunciarNegocio`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
+  `reautenticar` y `cerrarSesion`. `datos.ts`: `verMisDatos`, `editarMisDatos`, `pedirCodigoDeEmail`, `cambiarEmail` y `borrarMisDatos`. `enlace.ts`: las cinco llamadas del enlace privado. `reservas.ts`: `reservar` (con la clave de idempotencia). `reportes.ts`: `denunciarNegocio`. `turnos.ts`: `verMisTurnos`, `cancelarTurno`, `moverTurno` y `verHuecosDeTurno`. Con un slug anterior el backend responde 301 y `fetch` lo sigue solo hasta el
   vigente (el 301 lleva CORS), así que `Negocio.slug` es siempre el vigente y la pantalla reemplaza la dirección.
 - `entorno.ts`: valida `VITE_API_URL`.
 - `relojDelServidor.ts`: la diferencia entre la hora del servidor (cabecera `Date` de cualquier respuesta, `cliente.ts` la
@@ -214,7 +245,7 @@ Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
   Python más `codigo` y `token`; el mismo test lo compara.
 - **Nada de datos de personas en el navegador**: ni `localStorage` ni `sessionStorage` (lo impide eslint y
   `src/seguridad.test.ts`). La sesión va en una cookie `HttpOnly` del backend.
-- **Estructura**: `src/paginas/` (una por pantalla) y `src/compartido/` (lo usado por 2 o más páginas: el selector de horarios,
+- **Estructura**: `src/paginas/` (una por pantalla) y `src/compartido/` (lo usado por 2 o más páginas: el selector de horarios, el formato del teléfono,
   el acceso por código, `ConsultaDeNegocio` y el encabezado con los colores del negocio).
 - **CSP** (`vercel.json`): el propio origen, el backend de la web (`https://reservas-api.agendemos.ar`), el host de Supabase Storage para el logo, Turnstile
   (`https://challenges.cloudflare.com` solo en `script-src` y `frame-src`) y el envío de errores a Sentry; sin `unsafe-inline` ni `unsafe-eval`. `src/seguridad.test.ts` fija la política exacta.

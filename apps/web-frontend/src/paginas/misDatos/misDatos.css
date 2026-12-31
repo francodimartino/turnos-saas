@@ -1,27 +1,89 @@
-/* Mis datos: los datos de la ficha y la confirmación del borrado. */
+/* Mis datos: el formulario, lo demás que se guarda y la confirmación del borrado. Medidas en píxeles: la raíz es 17 px. */
 
 .mis-datos {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: 16px;
+  overflow-wrap: anywhere;
 }
 
-.mis-datos h2,
-.mis-datos h3 {
+.pagina-negocio .mis-datos h2 {
   margin: 0;
+  font-size: 34px;
+  line-height: 1.15;
+}
+
+.pagina-negocio .mis-datos h3 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.mis-datos .mis-datos-volver {
+  justify-self: start;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.mis-datos > a.ui-enlace-suelto:not(.mis-datos-volver) {
+  justify-self: start;
+  color: var(--ui-tinta);
+}
+
+.mis-datos .mis-datos-borrar {
+  justify-self: start;
+  padding: 0;
+}
+
+.editar-datos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.editar-datos .ui-control {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.editar-datos .ui-etiqueta {
+  font-size: 14px;
+}
+
+.editar-datos .ui-ayuda {
+  font-size: 14px;
+}
+
+.editar-datos .ui-control[aria-invalid="true"] {
+  border: 3px solid var(--tinta);
+}
+
+.editar-datos .ui-error-campo {
+  padding: 8px 12px;
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
 }
 
 .mis-datos-cargando {
   display: grid;
-  gap: 1rem;
+  gap: 16px;
+  animation: mis-datos-aparecer 0s linear 0.3s backwards;
+}
+
+@keyframes mis-datos-aparecer {
+  from {
+    opacity: 0;
+  }
 }
 
 .esqueleto-datos {
-  height: 8.5rem;
+  height: 144px;
 }
 
 .datos-propios {
   display: grid;
-  gap: 0.5rem;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -29,49 +91,25 @@
 
 .datos-propios li {
   display: grid;
-  gap: 0.15rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--ui-linea);
-  border-radius: 0.75rem;
-  background: var(--ui-superficie);
-  overflow-wrap: anywhere;
+  gap: 2px;
+  padding: 12px 18px;
+  border-radius: var(--r-talon);
+  background: var(--blanco);
 }
 
-.datos-propios strong {
-  color: var(--ui-tinta-2);
-  font-size: 0.95rem;
-}
-
+.datos-propios strong,
 .datos-canal-estado {
   color: var(--ui-tinta-2);
-  font-size: 0.95rem;
-}
-
-.mis-datos .acciones {
-  margin: 0;
+  font-size: 14px;
 }
 
 .borrar-datos {
   display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
-  border: 2px solid var(--ui-error);
-  border-radius: var(--ui-radio-grande);
-  background: var(--ui-superficie);
-}
-
-.borrar-datos h3:focus {
-  outline: 3px solid var(--ui-foco);
-  outline-offset: 3px;
-}
-
-.borrar-datos ul {
-  display: grid;
-  gap: 0.35rem;
+  gap: 6px;
   margin: 0;
-  padding-left: 1.25rem;
+  padding-left: 20px;
 }
 
-.borrar-datos p {
-  margin: 0;
+.mis-datos-volver {
+  gap: 4px;
 }

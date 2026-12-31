@@ -88,20 +88,23 @@ function FormularioDeIngreso({
     if (enviando) return;
     if (turnstile.activo && turnstile.token === null) return;
     // El token se gasta al llegar al servidor: una validación local fallida lo conserva, y solo un intento rechazado pide uno nuevo.
+    const formulario = e.currentTarget as HTMLFormElement;
+    // El botón queda deshabilitado mientras se espera: el foco no se cae a la página.
+    formulario.focus();
     turnstile.tras(await onEnviar(turnstile.token));
   };
   return (
-    <form className="formulario" noValidate onSubmit={(e) => void alEnviar(e)}>
+    <form className="formulario" tabIndex={-1} noValidate onSubmit={(e) => void alEnviar(e)}>
       <p>{introduccion}</p>
       {mensaje !== null && (
         <p role="alert" className="mensaje-error">
           {mensaje}
         </p>
       )}
-      <CampoEmail valor={email} onCambio={onEmail} error={error} />
+      <CampoEmail valor={email} onCambio={onEmail} error={error} ayuda="" />
       {turnstile.widget}
-      <button type="submit" className="boton" disabled={enviando || (turnstile.activo && turnstile.token === null)}>
-        {enviando ? "Enviando el código…" : "Enviarme el código"}
+      <button type="submit" className="ui-boton ui-boton-primario" disabled={enviando || (turnstile.activo && turnstile.token === null)}>
+        {enviando ? "Mandando…" : "Mandame el código"}
       </button>
     </form>
   );
