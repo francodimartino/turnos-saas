@@ -328,6 +328,17 @@ describe("recordatorio del turno", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it("en el celular, Escape cierra solo la hoja del mensaje y el foco vuelve al botón", async () => {
+    conAncho(390);
+    backend({ "POST /mensajes/borradores/recordatorio": [{ cuerpo: RECORDATORIO }] });
+    const usuario = await elegirTurno();
+    await usuario.click(await screen.findByRole("button", { name: "Mandar recordatorio" }));
+    await screen.findByRole("button", { name: "Abrir WhatsApp" });
+    await usuario.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Turno de Lucía Pérez");
+    expect(screen.getByRole("button", { name: "Mandar recordatorio" })).toHaveFocus();
+  });
+
   it("si el servidor dice que ya se mandó, no se vuelve a abrir", async () => {
     backend({}, OWNER, [{ ...TURNO, recordatorio_enviado: true }]);
     const usuario = await elegirTurno();
@@ -363,6 +374,14 @@ describe("lista de espera", () => {
     expect(dialogo).toHaveTextContent("Corte · con cualquiera");
     expect(dialogo).toHaveTextContent("jue 8 · Tarde");
     expect(dialogo).toHaveTextContent("+5491155500109");
+  });
+
+  it("avisa si la lista viene cortada y nombra a quien no tiene nombre", async () => {
+    const muchos = Array.from({ length: 200 }, (_, i) => ({ ...PEDIDO, id: `w-${i}`, customer_name: i ? `Persona ${i}` : null }));
+    backend({ "GET /lista-espera": [espera(muchos)] });
+    const { dialogo } = await abrir();
+    expect(await within(dialogo).findByText("Se muestran los primeros 200 pedidos.")).toBeInTheDocument();
+    expect(within(dialogo).getByRole("button", { name: "Dar de baja el pedido de Sin nombre del jue 8" })).toBeInTheDocument();
   });
 
   async function preguntar() {
