@@ -135,7 +135,7 @@ class ServiciosAuth:
     ante un login rechazado por Supabase (`error`) o por una cuenta sin acceso (`error=None`).
 
     `acceso_por_invitacion(identidad, tenant_user_id)` es opcional: deja entrar a una cuenta que todavía no tiene
-    acceso pero sí una invitación sin aceptar. `quien_audita(request, identidad)`, también opcional, completa con datos
+    acceso pero sí una invitación sin aceptar (`tenant_user_id` es el que trajo el login, o `None`). `quien_audita(request, identidad)`, también opcional, completa con datos
     del pedido la identidad que recibe `auditar` en el login, el refresco y el logout.
     """
 
@@ -155,7 +155,7 @@ class ServiciosAuth:
     auditar: Callable[[str, Any, dict[str, Any] | None], Awaitable[None]]
     cuerpo_sesion: Callable[[Request], Awaitable[dict[str, Any]]]
     login_fallido: Callable[[str, ErrorSupabaseAuth | None], Awaitable[None]] | None = None
-    acceso_por_invitacion: Callable[[IdentidadJWT, uuid.UUID], Awaitable[bool]] | None = None
+    acceso_por_invitacion: Callable[[IdentidadJWT, uuid.UUID | None], Awaitable[bool]] | None = None
     quien_audita: Callable[[Request, IdentidadJWT], Any] | None = None
     # Topes por cuenta. `por_email` bloquea una clave (email, IP agrupada): quien falla desde otra IP no deja afuera al
     # dueño. Contra la fuerza bruta repartida en muchas IPs: `por_email_distribuido` cuenta los fallos del email desde
