@@ -37,37 +37,42 @@ export function EstadoError({ mensaje, alReintentar }: { mensaje: string; alRein
 }
 
 /** Demora antes de dibujar los bloques de carga: una respuesta rápida no llega a parpadear. */
-export const DEMORA_ESQUELETO_MS = 300;
+const DEMORA_ESQUELETO_MS = 300;
 
-export function useTrasUnMomento(): boolean {
+interface PropsDeEsqueleto {
+  /** La forma de lo que se está cargando. */
+  className?: string;
+  etiqueta?: string;
+  /** Puede recibir el foco; con `tomarFoco` lo toma al aparecer (quien reintentó se queda en la pantalla). */
+  enfocable?: boolean;
+  tomarFoco?: boolean;
+  /** Los bloques ya se demoran desde la hoja de estilos: se dibujan enseguida. */
+  demoraEnCss?: boolean;
+  /** Los bloques traen su propio aviso a lectores: el de acá dura solo hasta que aparecen. */
+  avisoPropio?: boolean;
+  /** Los bloques, sin giradores. */
+  children: ReactNode;
+}
+
+/** La envoltura de todo lo que está cargando: ocupada, con su aviso a lectores y los bloques demorados. */
+export function Esqueleto({ className, etiqueta = "Cargando…", enfocable = false, tomarFoco = false, demoraEnCss = false, avisoPropio = false, children }: PropsDeEsqueleto) {
+  const caja = useRef<HTMLDivElement>(null);
   const [tarda, setTarda] = useState(false);
   useEffect(() => {
     const reloj = window.setTimeout(() => setTarda(true), DEMORA_ESQUELETO_MS);
     return () => window.clearTimeout(reloj);
   }, []);
-  return tarda;
-}
-
-interface PropsDeEsqueleto {
-  /** La forma de lo que se está cargando. */
-  className: string;
-  etiqueta?: string;
-  /** Puede recibir el foco; con `tomarFoco` lo toma al aparecer (quien reintentó se queda en la pantalla). */
-  enfocable?: boolean;
-  tomarFoco?: boolean;
-  /** Los bloques, sin giradores. */
-  children: ReactNode;
-}
-
-export function Esqueleto({ className, etiqueta = "Cargando…", enfocable = false, tomarFoco = false, children }: PropsDeEsqueleto) {
-  const caja = useRef<HTMLDivElement>(null);
-  const visible = useTrasUnMomento();
   useEffect(() => {
     if (tomarFoco) caja.current?.focus();
   }, [tomarFoco]);
+  const visible = demoraEnCss || tarda;
   return (
-    <div ref={caja} className={className} role="status" aria-busy="true" tabIndex={enfocable ? -1 : undefined}>
-      <span className="ui-solo-lectores">{etiqueta}</span>
+    <div ref={caja} className={className} role={avisoPropio ? undefined : "status"} aria-busy="true" tabIndex={enfocable ? -1 : undefined}>
+      {!(avisoPropio && visible) && (
+        <span className="ui-solo-lectores" role={avisoPropio ? "status" : undefined}>
+          {etiqueta}
+        </span>
+      )}
       {visible && children}
     </div>
   );

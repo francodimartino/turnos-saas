@@ -1,8 +1,6 @@
 import { ErrorApi } from "../../api/cliente";
 import { AlgoSeTrabo, Esqueleto as Cargando } from "../../compartido/ui/Estados";
 
-export { DEMORA_ESQUELETO_MS } from "../../compartido/ui/Estados";
-
 /** Bloques con la forma de lo que se está cargando. */
 export function Esqueleto({ que, filas = 3 }: { que: string; filas?: number }) {
   return (

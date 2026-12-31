@@ -7,6 +7,7 @@ import { useSesion } from "../auth/SesionContext";
 import { useTerminarMfa } from "../auth/useTerminarMfa";
 import { Entrada } from "../compartido/Entrada";
 import { Boton } from "../compartido/ui/Boton";
+import { Esqueleto } from "../compartido/ui/Estados";
 import { Campo } from "../compartido/ui/Campo";
 import { useSinSaber } from "../compartido/useSinSaber";
 
@@ -74,14 +75,9 @@ export function MfaEnrolar() {
     <Entrada titulo="Configurá la verificación en dos pasos">
       <p>Escaneá el código QR con tu app autenticadora y escribí el código de 6 dígitos que muestra.</p>
       {!factor && !error && (
-        <>
-          <p role="status" className="ui-solo-lectores">
-            Cargando…
-          </p>
-          <div className="entrada-esqueleto entrada-qr" aria-busy="true">
-            <span aria-hidden="true" />
-          </div>
-        </>
+        <Esqueleto className="entrada-esqueleto entrada-qr" demoraEnCss>
+          <span aria-hidden="true" />
+        </Esqueleto>
       )}
       {factor && (
         <>

@@ -67,6 +67,21 @@ describe("Hoja", () => {
   });
 });
 
+describe("Hoja: lo ya elegido", () => {
+  it.each([
+    ["un botón apretado", <button key="b" type="button" aria-pressed="true">11:00</button>, "button"],
+    ["una casilla marcada", <input key="i" type="radio" aria-label="11:00" defaultChecked />, "radio"],
+  ])("al abrir, el foco va a %s y no a la hoja", (_n, elegida, rol) => {
+    render(
+      <Hoja titulo="¿A qué hora?" alCerrar={() => {}}>
+        <button type="button">10:00</button>
+        {elegida}
+      </Hoja>,
+    );
+    expect(screen.getByRole(rol, { name: "11:00" })).toHaveFocus();
+  });
+});
+
 describe("Hoja: lo enfocado desaparece", () => {
   // En la app la hoja se vuelve a dibujar cuando cambia lo que muestra: el estado es de quien la usa.
   function Padre() {
@@ -101,7 +116,7 @@ describe("talón y sello del cliente: medidas", () => {
   function regla(hoja: string, selector: string, ancho: number | null = null) {
     const bloques = [...hoja.matchAll(/@media \(max-width: (\d+)px\) \{\n([\s\S]*?)\n\}/g)];
     const dentro = ancho === null ? bloques.reduce((resto, b) => resto.replace(b[0], ""), hoja) : bloques.filter((b) => Number(b[1]) === ancho).map((b) => b[2]!.replace(/^ {2}/gm, "")).join("\n");
-    const escapado = selector.replace(/[.]/g, "\\.");
+    const escapado = selector.replace(/[.+]/g, "\\$&");
     return [...dentro.matchAll(new RegExp(`(?:^|\\n)${escapado} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
   }
 
@@ -199,6 +214,16 @@ describe("talón y sello del cliente: medidas", () => {
     const reglas = regla(css(ruta), selector);
     expect(reglas).toMatch(/max-height: 88vh;/);
     expect(reglas).toMatch(/overflow-y: auto;/);
+  });
+
+  // El talón es el compartido: estos ajustes son los que dejan el de la reserva como se ve.
+  it.each([
+    ["el pie no es una grilla (no separa los renglones del detalle)", ".cliente-talon .ui-talon-pie", /display: block;/],
+    ["las muescas toman el color del fondo de la página", ".cliente-talon", /--ui-talon-detras: var\(--talon-muesca, var\(--ui-fondo\)\);/],
+    ["el sello se ubica con su zona, no por su cuenta", ".cliente-talon-sellos .ui-sello", /position: static;/],
+    ["el talón sale pegado a la ranura", ".cliente-ranura + .cliente-talon", /margin-top: -5px;/],
+  ])("la reserva: %s", (_n, selector, esperado) => {
+    expect(regla(css("talon.css"), selector)).toMatch(esperado);
   });
 
   it("con sello el talón baja la hora; sin sello, no", () => {
