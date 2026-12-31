@@ -49,7 +49,7 @@ from turnos_observabilidad import (
     iniciar_sentry,
     nuevo_id_de_pedido,
 )
-from turnos_proteccion_login import VerificadorTurnstile
+from turnos_proteccion_login import LimitadorIntentos, VerificadorTurnstile
 from turnos_seguridad_http import MiddlewareHeadersSeguridad, MiddlewareLimiteBody, MiddlewareOrigenVerificado
 from turnos_sesion import MiddlewareSesionCookie, cerrar_al_vencer
 from turnos_sesion import eventos as eventos_sesion
@@ -61,6 +61,7 @@ from admin_backend.config import Config
 from admin_backend.dependencias import DependenciasAdmin
 from admin_backend.errores import http_desde_error_dominio
 from admin_backend.rutas_auth import servicios_auth
+from admin_backend.rutas_cuenta import router as router_cuenta
 from admin_backend.rutas_impersonacion import router as router_impersonacion
 from admin_backend.rutas_panel import router as router_panel
 from admin_backend.rutas_visores import router as router_visores
@@ -237,6 +238,9 @@ def crear_app(
     app.state.dependencias = deps
     app.state.auth = servicios_auth(config, cliente, verificador, verificador_turnstile, contenedor.obtener)
     app.state.config = config
+    # Intentos fallidos al confirmar la contraseña actual (cambio de la propia contraseña): por cuenta y por IP.
+    app.state.limite_cuenta = LimitadorIntentos(config.login_limite_email, config.login_ventana_seg)
+    app.state.limite_cuenta_ip = LimitadorIntentos(config.login_limite_ip, config.login_ventana_seg)
     app.state.obtener_pool = contenedor.obtener
     app.state.obtener_pool_readonly = contenedor_readonly.obtener
     app.state.cliente_auth_admin = cliente_auth_admin
@@ -314,6 +318,7 @@ def crear_app(
     app.include_router(router_panel)
     app.include_router(router_visores)
     app.include_router(router_impersonacion)
+    app.include_router(router_cuenta)
 
     # El último en agregarse es el más externo:
     # logs > headers > cabecera de origen > CORS > límite de body > origen/cookie > rutas.

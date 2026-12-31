@@ -46,7 +46,7 @@ async def escenario(db_superuser, clave_hmac):
         "insert into auth.users (id, email) values ($1, $2)", ids["cuenta"], f"notas-{sufijo}@ejemplo.com"
     )
     await db_superuser.execute(
-        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner) values ($1, $2, true)",
+        "insert into public.tenant_users (tenant_id, auth_user_id, is_owner, aceptada_at) values ($1, $2, true, now())",
         ids["tenant"],
         ids["cuenta"],
     )
