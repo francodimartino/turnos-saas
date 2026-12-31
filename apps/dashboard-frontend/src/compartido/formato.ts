@@ -2,10 +2,16 @@
 export const ZONA_HORARIA = "America/Argentina/Buenos_Aires";
 const DESFASE_MS = 3 * 60 * 60 * 1000;
 
+/** Pesos, sin decimales cuando el importe es entero ("$ 8.500"). */
 export function formatearDinero(valor: string | number): string {
   const n = Number(valor);
   if (Number.isNaN(n)) return String(valor);
-  return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(n);
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(n);
 }
 
 export function formatearFechaHora(iso: string): string {

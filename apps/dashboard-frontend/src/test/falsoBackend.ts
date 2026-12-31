@@ -1,4 +1,5 @@
-import { vi } from "vitest";
+import { act, waitFor } from "@testing-library/react";
+import { expect, vi } from "vitest";
 
 export interface RespuestaFalsa {
   status?: number;
@@ -56,6 +57,21 @@ export function instalarBackend(rutas: Record<string, ManejadorFalso | Respuesta
   });
   vi.stubGlobal("fetch", falso);
   return { llamadas, cuantas: (clave: string) => llamadas.filter((l) => l.clave === clave).length };
+}
+
+/**
+ * Una respuesta que se suelta a mano. `responder` espera a que el pedido haya llegado al backend antes de contestar,
+ * así el test no depende de cuánto tarde en llegar.
+ */
+export function retenida() {
+  let soltar: ((r: RespuestaFalsa) => void) | undefined;
+  return {
+    manejador: () => new Promise<RespuestaFalsa>((ok) => (soltar = ok)),
+    async responder(r: RespuestaFalsa) {
+      await waitFor(() => expect(soltar).toBeDefined());
+      await act(async () => soltar?.(r));
+    },
+  };
 }
 
 export const SIN_SESION: RespuestaFalsa = {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { ErrorApi } from "../api/cliente";
 import { mensajeDeError } from "./errores";
 
-export type Carga<T> = { estado: "cargando" } | { estado: "error"; mensaje: string } | { estado: "lista"; datos: T };
+export type Carga<T> = { estado: "cargando" } | { estado: "error"; mensaje: string; sinPermiso?: boolean } | { estado: "lista"; datos: T };
 
 /** Carga datos al montar (y al cambiar `cargar`, que el llamador debe memorizar) y permite recargar. */
 export function useCarga<T>(cargar: () => Promise<T>): { carga: Carga<T>; recargar: () => void } {
@@ -12,7 +13,7 @@ export function useCarga<T>(cargar: () => Promise<T>): { carga: Carga<T>; recarg
     let vigente = true;
     cargar().then(
       (datos) => vigente && setCarga({ estado: "lista", datos }),
-      (e: unknown) => vigente && setCarga({ estado: "error", mensaje: mensajeDeError(e) }),
+      (e: unknown) => vigente && setCarga({ estado: "error", mensaje: mensajeDeError(e), sinPermiso: e instanceof ErrorApi && e.estado === 403 }),
     );
     return () => {
       vigente = false;
