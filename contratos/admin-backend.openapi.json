@@ -353,6 +353,41 @@
         "title": "CadenaAuditOut",
         "type": "object"
       },
+      "CambiarContrasenaIn": {
+        "properties": {
+          "contrasena_actual": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Contrasena Actual",
+            "type": "string"
+          },
+          "contrasena_nueva": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Contrasena Nueva",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contrasena_actual",
+          "contrasena_nueva"
+        ],
+        "title": "CambiarContrasenaIn",
+        "type": "object"
+      },
+      "CambiarContrasenaOut": {
+        "properties": {
+          "otras_sesiones_cerradas": {
+            "title": "Otras Sesiones Cerradas",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "otras_sesiones_cerradas"
+        ],
+        "title": "CambiarContrasenaOut",
+        "type": "object"
+      },
       "CambioSlugIn": {
         "properties": {
           "slug": {
@@ -1773,6 +1808,47 @@
         "summary": "Sesion",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/cuenta/contrasena": {
+      "post": {
+        "operationId": "cambiar_contrasena_cuenta_contrasena_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambiarContrasenaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CambiarContrasenaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Cambiar Contrasena",
+        "tags": [
+          "cuenta"
         ]
       }
     },
