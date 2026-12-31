@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ErrorApi } from "../api/cliente";
 import { detalleCliente, modificarCliente } from "../api/clientes";
 import { contarCambiosDeNegocio } from "../api/negocioActivo";
+import { personaActiva } from "../api/personaActiva";
 import { AvisoDeCambios } from "./AvisoDeCambios";
 import { erroresDeApi } from "./errores";
 import { Boton } from "./ui/Boton";
@@ -40,8 +41,12 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
   const baseActual = useRef(base);
   const cola = useRef(Promise.resolve());
   const montado = useRef(true);
-  // Las notas son del negocio con el que se abrieron: si la pestaña pasó a otro, no se manda nada.
-  const [negocio] = useState(contarCambiosDeNegocio);
+  // Lo escrito es de quien abrió las notas, en ese negocio: si cambió cualquiera de los dos, se descarta sin mandar nada.
+  const [deQuien] = useState(() => ({ persona: personaActiva(), negocio: contarCambiosDeNegocio() }));
+  const cambioQuien = useCallback(
+    () => personaActiva() !== deQuien.persona || contarCambiosDeNegocio() !== deQuien.negocio,
+    [deQuien],
+  );
   const afuera = useRef(alFallarAfuera);
   const campo = useRef<HTMLTextAreaElement>(null);
   const id = useId();
@@ -68,7 +73,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
 
   const guardar = useCallback(async () => {
     const mio = textoActual.current;
-    if (normal(mio) === normal(baseActual.current) || contarCambiosDeNegocio() !== negocio) return;
+    if (normal(mio) === normal(baseActual.current) || cambioQuien()) return;
     const avisar = (mensaje: string, nuevo: Estado) => {
       if (montado.current) setEstado(nuevo);
       else afuera.current?.(`Notas de ${nombre}: ${mensaje}`);
@@ -81,7 +86,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
         avisar("no se guardaron, porque alguien más las cambió.", { tipo: "conflicto", guardadas: guardadas ?? "" });
         return;
       }
-      if (contarCambiosDeNegocio() !== negocio) return;
+      if (cambioQuien()) return;
       mandado = true;
       await modificarCliente(clienteId, { notas: normal(mio) === "" ? null : mio });
       fijarBase(mio);
@@ -95,7 +100,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
           : "No se guardaron. Probá de nuevo.";
       avisar(mensaje, { tipo: "fallo", mensaje });
     }
-  }, [clienteId, nombre, negocio]);
+  }, [clienteId, nombre, cambioQuien]);
 
   const encolar = useCallback(() => {
     cola.current = cola.current.then(guardar);
