@@ -21,12 +21,12 @@ Cada endpoint usa una única transacción (la dependencia `transaccion*`) para l
 """
 
 import uuid
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
 from platform_auth import Permiso
 from turnos_http import no_encontrado
+from turnos_http.fechas import Instante
 
 from dashboard_backend import disponibilidad
 from dashboard_backend.dependencias import Transaccion, con_transaccion, transaccion, transaccion_con_permiso
@@ -98,8 +98,8 @@ async def borrar_regla(regla_id: uuid.UUID, tx: GestionaAgenda):
 async def listar_bloqueos(
     tx: Lectura,
     professional_id: uuid.UUID | None = None,
-    desde: datetime | None = None,
-    hasta: datetime | None = None,
+    desde: Instante | None = None,
+    hasta: Instante | None = None,
     limite: Limite = 200,
     offset: Offset = 0,
 ):
