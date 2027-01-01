@@ -88,6 +88,9 @@ Una caída de más de una hora de la base o de la web de reservas se avisa a los
 | GitHub | No se puede integrar ni correr el CI ni los workflows | Posponer cambios; si es urgente, revertir desde Render o Vercel |
 | NIC Argentina (dominio) | Si el dominio deja de resolver, no se llega a nada | Revisar vencimiento y delegación; reclamar a NIC |
 
+La **prueba de carga** todavía no se hizo: depende del entorno desplegado. Hasta hacerla no hay un número comprobado de
+cuánta carga aguantan los servicios.
+
 ### Certificaciones de los proveedores
 
 La seguridad física la delegamos en los proveedores. Qué certificaciones tiene cada uno **no está comprobado**: el día del

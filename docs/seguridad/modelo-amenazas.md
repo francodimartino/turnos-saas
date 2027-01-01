@@ -172,7 +172,8 @@ Se protege: los teléfonos y nombres de los clientes, sus turnos, los horarios q
 - **Un enlace privado reenviado sirve a quien lo tenga** hasta que el turno empiece, se cancele o el negocio lo anule. Ver la sección 9.
 - **La clave de la Auth Admin API en el panel del negocio.** Habilita toda esa API de Supabase (incluso generar enlaces
   de acceso). Se acepta para el piloto porque invitar staff es una función central; cada servicio tiene su clave propia,
-  revocable por separado (ver [`claves.md`](claves.md)).
+  revocable por separado (ver [`claves.md`](claves.md)). La excepción se revisa cada 90 días, junto con la rotación de esa
+  clave (la primera vez, el día del deploy; [`docs/deploy.md`](../deploy.md), "Claves de la Auth Admin API").
 - **Regla de rate limiting del borde todavía no creada.** `docs/deploy.md` prevé una sola regla combinada (plan Free) que
   cubre `reservas-api`, `/auth/*` de los paneles y el webhook del bot; se crea el día del deploy. Hasta entonces, y para
   lo que la regla no cubre (por ejemplo, el resto de la API de los paneles), quedan los topes de la aplicación (por IP,
@@ -185,3 +186,28 @@ Se protege: los teléfonos y nombres de los clientes, sus turnos, los horarios q
 - **El backup externo (previsto) lleva los datos de `auth`.** Se acepta porque sin ellos restaurar dejaría a todos sin acceso; el cifrado con age y el bucket privado son el control. El token de R2 y la clave privada de age pasan a ser de máxima criticidad.
 - **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.
 - **Un backup restaurado trae de vuelta lo borrado** (cuando existan backups). Se mitiga con el procedimiento de reaplicación.
+
+### Aceptados por el dueño del producto el 1/1/2027
+
+| Riesgo | Consecuencia | Qué lo acota | Revisión |
+|---|---|---|---|
+| Se puede dar por comprobado un teléfono sin permiso de ver turnos | Quien edita clientes puede comprobar, dentro de su negocio, si un número que adivina es el de una ficha | Exige `manage_customers`; la respuesta no entrega los datos de la ficha a quien no tiene `view_bookings`; queda auditado | Sin plazo fijo |
+| Al conectar Google Calendar por primera vez no se cargan los turnos ya agendados | El calendario arranca incompleto. No es un riesgo de seguridad | El panel sigue siendo la fuente de verdad | Sin plazo fijo |
+| La invitación enviada a un email anterior queda pendiente | Quien tenga ese email confirmado puede aceptarla, con los permisos de esa invitación, mientras no se retire | Se ve en Equipo y el owner la retira si no corresponde (sección 4) | Sin plazo fijo |
+| Quien ya pasó sus turnos a otra persona solo se desactiva, no se elimina | Su nombre se conserva en el historial | La baja le quita el acceso | Sin plazo fijo |
+| A quien fue dado de baja se lo reactiva, no se lo vuelve a invitar | Su email sigue ocupado en ese negocio | Reactivar exige que la persona vuelva a aceptar | Sin plazo fijo |
+| Las claves de servicio se cambian cada 90 días | Una clave filtrada sin que nadie lo note sirve, como mucho, hasta el cambio siguiente | Ante una sospecha se rota enseguida ([`claves.md`](claves.md)) | Cada 90 días |
+| El captcha de Cloudflare se carga sin verificación de integridad (SRI) | Si el script que publica Cloudflare fuera alterado, el navegador lo ejecutaría igual. No se puede fijar una versión: Cloudflare lo actualiza sin avisar y fijarlo cortaría el ingreso y el pedido del código | La CSP solo admite scripts propios y de `challenges.cloudflare.com` ([`docs/deploy.md`](../deploy.md), "Captcha: excepción de SRI") | Cada 90 días |
+| La búsqueda de clientes viaja en la dirección del pedido | El nombre, teléfono o email buscado puede quedar en los registros de un intermediario que guarde direcciones completas | Va cifrada en el camino y nuestros registros no la guardan. Qué guardan los proveedores se comprueba en el deploy | Cada 90 días |
+| Pedidos de código con el email de otra persona la dejan sin códigos nuevos | Tras 10 pedidos con un mismo email (5 en un mismo negocio), esa persona no recibe códigos durante un máximo de 15 minutos | El tope evita que le llenen la casilla; cada pedido exige el captcha y hay tope por IP | Cada 90 días |
+
+### Límites conocidos, aceptados por criterio técnico en el repaso de seguridad del 1/1/2027
+
+| Límite | Consecuencia | Qué lo acota o cómo se resuelve |
+|---|---|---|
+| Al reenviar la invitación de un owner mientras empieza la purga del negocio, la cuenta recién creada que sobra se borra en un paso aparte de la comprobación | En una coincidencia de instantes, otro negocio puede perder la cuenta que acaba de invitar. Si el borrado falla, la cuenta queda suelta y se anota en el registro. No da acceso a nadie | Se vuelve a invitar |
+| El convertidor de logos atiende de a uno por proceso | Quien sube logos sin parar hace que otros negocios reciban "probá de nuevo" al subir el suyo. No afecta reservas ni turnos | Espera acotada y 429 `logo_ocupado`. Si pasara, se agrega un tope de subidas por negocio |
+| La limpieza diaria de Google Calendar decide y registra el resultado en dos pasos, porque Google queda fuera de la transacción | Si coincide con un traspaso del mismo turno y además se corta el borrado inmediato, el evento puede quedar en el calendario anterior sin nada pendiente | Se borra a mano en ese calendario |
+| Reactivar a alguien justo mientras confirma su email | Puede quedar aceptada sola otra invitación verdadera de esa misma cuenta, que la persona no eligió una por una. No cruza datos ni permisos entre negocios | La ventana es mínima; si la pertenencia no corresponde, el negocio la da de baja |
+| El envío de la invitación de Supabase puede fallar o demorarse (por ejemplo, al llegar a su límite de envíos, que comparte todo el proyecto) | Los errores no se igualan entre un email con cuenta y uno sin ella: quien invita puede deducir que ese email ya tenía una cuenta, no en qué negocio. Es la excepción a lo que dice la sección 4 sobre las invitaciones | Topes de invitaciones por persona y por negocio; el límite de envíos de Supabase se fija por encima del uso esperado ([`docs/deploy.md`](../deploy.md), "Supabase Auth") |
+| Conexiones de Google Calendar anteriores, sin la cuenta de Google guardada | No se pueden comparar por cuenta de Google: al revocar en otro lado pueden cortarse hasta reconectar, y al reemplazarlas no se retiran los eventos de la anterior. No expone datos | Toda conexión nueva guarda la cuenta; reconectar la completa |
