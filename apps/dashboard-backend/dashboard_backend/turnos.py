@@ -93,9 +93,11 @@ __all__ = ["SQL_BLOQUEAR_PROFESIONAL"]  # re-export: la misma sentencia de lock 
 
 # El id solo se guarda si el turno sigue con el que se leyó ($4: nulo si no tenía): el enviador puede haber guardado el
 # suyo mientras tanto, y un id viejo de Google que el turno ya tenía nunca se pisa a ciegas.
+SQL_EVENTO_GUARDADO = "select google_calendar_event_id from public.bookings where tenant_id = $1 and id = $2"
 SQL_GUARDAR_EVENTO = (
     "update public.bookings set google_calendar_event_id = $3 "
-    "where tenant_id = $1 and id = $2 and google_calendar_event_id is not distinct from $4::text"
+    "where tenant_id = $1 and id = $2 and google_calendar_event_id is not distinct from $4::text "
+    "and professional_id = $5"
 )
 
 # $2 servicio, $3 profesional, $4 cliente. Sin fila: alguno no existe en este tenant.

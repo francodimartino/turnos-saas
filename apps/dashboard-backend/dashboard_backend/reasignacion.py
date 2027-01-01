@@ -21,6 +21,7 @@ from platform_tenancy import ConexionBajoDemanda
 from turnos_dominio.avisos import encolar_avisos_liberados, leer_ficha_para_aviso
 from turnos_dominio.reasignar import motivos_para_no_tomar, pasar_turno
 from turnos_negocio.calendario import id_evento_de_turno
+from turnos_negocio.calendario_traspaso import SQL_INTEGRACION, limpieza_de_traspaso
 from turnos_negocio.reasignacion import PLANTILLA_TURNO_REASIGNADO
 
 from dashboard_backend import turnos as t
@@ -55,7 +56,6 @@ select b.id, b.service_id, lower(b.time_range) as start_at, upper(b.time_range) 
     + _VIVOS
     + " and ($5::uuid[] is null or b.id = any($5::uuid[])) order by lower(b.time_range), b.id limit $3 offset $4"
 )
-SQL_INTEGRACION = "select public.find_integration('google_calendar', $1)"
 SQL_TRASPASOS_DE_HOY = "select public.traspasos_de_hoy($1)"
 
 
@@ -148,19 +148,13 @@ async def _anotar_evento_anterior(conn: Any, fila: Any, anterior: uuid.UUID) -> 
     if integracion is None:  # no hay calendario al que hablarle
         return fila["google_calendar_event_id"], None
     await registrar(
-        conn, "calendar_scrub_pending", "bookings", fila["id"], _limpieza(fila["id"], anterior, evento, integracion)
+        conn,
+        "calendar_scrub_pending",
+        "bookings",
+        fila["id"],
+        limpieza_de_traspaso(fila["id"], anterior, evento, integracion),
     )
     return evento, integracion
-
-
-def _limpieza(turno_id: uuid.UUID, profesional_id: uuid.UUID, evento: str, integracion: uuid.UUID) -> dict[str, str]:
-    return {
-        "event_id": evento,
-        "integration_id": str(integracion),
-        "professional_id": str(profesional_id),
-        "booking_id": str(turno_id),
-        "motivo": "traspaso",
-    }
 
 
 async def pasar(
@@ -226,7 +220,7 @@ async def _retirar_evento_anterior(pool: Any, sesion: Any, fabrica: FabricaCalen
     if pasado.integracion is None:
         return "sin_conexion"
     turno_id = pasado.cambio.fila["id"]
-    anotado = _limpieza(turno_id, pasado.anterior, pasado.evento_anterior, pasado.integracion)
+    anotado = limpieza_de_traspaso(turno_id, pasado.anterior, pasado.evento_anterior, pasado.integracion)
     try:
         async with fabrica(ConexionBajoDemanda(lambda: abrir_tx(pool, sesion))) as servicio:
             resultado = await servicio.retirar_evento(pasado.anterior, pasado.evento_anterior)

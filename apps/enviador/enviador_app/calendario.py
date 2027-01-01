@@ -289,6 +289,10 @@ class SincronizadorCalendario:
         except FalloCalendario as fallo:
             estado = await self._estado_del_reclamo(base, outbox, reclamo)
             if estado is not None and estado["vigente"]:
+                if _de_otra_persona(estado, turno) and turno.estado == "confirmed":
+                    # Google pudo escribir aunque la respuesta no haya llegado, y el reintento ya no mira esa agenda.
+                    posible = turno.evento_id or id_evento_de_turno(turno.turno_id)
+                    await self._retirar_del_anterior(base, outbox, turno, posible)
                 raise
             # sin poder comprobarlo se toma como perdido: lo escrito en Google queda reconciliado o registrado, y si la
             # fila seguía siendo nuestra la retoma el reclamo al vencer el arriendo
@@ -323,6 +327,10 @@ class SincronizadorCalendario:
             estado = await self._estado_del_reclamo(base, outbox, reclamo)
             if estado is None or not estado["vigente"]:
                 return await self._reclamo_perdido(base, outbox, reclamo, turno, resultado, estado, None)
+            # El traspaso pudo sacar el evento antes de que esta escritura llegara, y reescribirlo lo revive.
+            if resultado.event_id and _de_otra_persona(estado, turno):
+                await self._retirar_del_anterior(base, outbox, turno, resultado.event_id)
+                return ResultadoCalendario("sincronizado", estado["evento_id"]), estado["evento_id"], True
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
         if await self._guardar(base, outbox, reclamo, turno, resultado.event_id):
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
@@ -391,13 +399,10 @@ class SincronizadorCalendario:
         if actual is None:  # la cerraron entre las dos consultas: sin el turno no se sabe si el evento sobra
             estado = await self._estado_del_reclamo(base, outbox, reclamo)
             return await self._reclamo_perdido(base, outbox, reclamo, turno, resultado, estado, None)
-        if actual.evento_id == resultado.event_id:
+        otra_persona = actual.profesional_id != turno.profesional_id
+        if actual.evento_id == resultado.event_id and not otra_persona:
             return ResultadoCalendario("sincronizado", resultado.event_id), resultado.event_id, False
-        if (
-            resultado.accion is AccionSync.CREADO
-            and resultado.event_id
-            and actual.profesional_id != turno.profesional_id
-        ):
+        if resultado.event_id and otra_persona:
             await self._retirar_del_anterior(base, outbox, turno, resultado.event_id)
         elif resultado.accion is AccionSync.CREADO and resultado.event_id:
             sobrante = resultado.event_id
@@ -478,6 +483,7 @@ class SincronizadorCalendario:
         el log."""
         creado = resultado.event_id if resultado is not None and resultado.accion is AccionSync.CREADO else None
         sobrante = creado or sobrante_dudoso
+        reescrito = resultado.event_id if resultado is not None else None
         escrito = sobrante or (resultado.event_id if resultado is not None else None) or turno.evento_id
         if estado is None:
             estado = await self._estado_del_reclamo(base, outbox, reclamo)  # un segundo intento
@@ -485,6 +491,8 @@ class SincronizadorCalendario:
         a_registrar: list[str] = []
         if estado is not None and self._google is not None:
             for _ in range(MAX_PASADAS):
+                if sobrante is None and _de_otra_persona(estado, turno):
+                    sobrante = reescrito  # lo reescrito quedó en la agenda de quien ya no lo atiende
                 try:
                     a_registrar += await self._reconciliar(base, estado, sobrante, turno.profesional_id)
                 except (FalloCalendario, ErrorConexionEliminada):
@@ -608,6 +616,10 @@ class SincronizadorCalendario:
             raise FalloCalendario(
                 MOTIVO_EVENTO_SIN_GUARDAR, evento_a_limpiar=evento if previo is None and evento else None
             ) from None
+
+
+def _de_otra_persona(estado: Any, turno: TurnoDeCalendario) -> bool:
+    return estado["profesional_id"] is not None and estado["profesional_id"] != turno.profesional_id
 
 
 def _foto(estado: Any) -> tuple[Any, ...]:
