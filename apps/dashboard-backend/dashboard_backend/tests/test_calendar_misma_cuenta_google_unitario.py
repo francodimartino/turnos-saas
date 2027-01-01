@@ -122,3 +122,25 @@ async def test_el_identificador_de_google_no_sale_en_respuestas_logs_ni_auditori
 
 def test_el_retiro_no_muestra_la_cuenta_de_google_al_imprimirse():
     assert GOOGLE_DEL_LOCAL not in repr(rc.Retiro(uuid.uuid4(), cuenta_google=GOOGLE_DEL_LOCAL))
+
+
+@pytest.mark.parametrize("ruta", ["/profesionales/{}/calendar", "/profesionales/{}"])
+async def test_la_respuesta_sale_antes_de_hablar_con_google(ruta):
+    """Lo que tarda la respuesta no depende de si hubo que revocar: eso diría si otro negocio usa esa cuenta."""
+    app, conn, google = _entorno()
+    ana = _persona(conn, GOOGLE_DEL_LOCAL)
+    revocaciones_al_responder = []
+
+    async def observada(scope, receive, send):
+        async def enviar(mensaje):
+            if mensaje["type"] == "http.response.body" and not mensaje.get("more_body"):
+                revocaciones_al_responder.append(len(google.revocaciones))
+            await send(mensaje)
+
+        await app(scope, receive, enviar)
+
+    observada.state = app.state  # el cliente de pruebas lee de ahí la configuración de cookies
+    r = await http(observada).delete(ruta.format(ana), headers=_h())
+    assert r.status_code in (200, 204), r.text
+    assert revocaciones_al_responder == [0]
+    assert len(google.revocaciones) == 1

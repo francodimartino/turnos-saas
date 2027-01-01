@@ -42,7 +42,7 @@ Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `ca
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from platform_auth import IdentidadDashboard, Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
@@ -232,7 +232,9 @@ async def modificar_profesional(
 
 
 @router.delete("/profesionales/{profesional_id}", status_code=204, response_class=Response)
-async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica):
+async def borrar_profesional(
+    profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica, tareas: BackgroundTasks
+):
     dependencias = dependencias_de(request)
 
     def abrir() -> Any:
@@ -252,7 +254,9 @@ async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identi
             retiro = await repetir_si_la_base_corta(abrir, borrar)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
-    await conexion_calendar.revocar_retiro(
+    # Con la respuesta ya enviada, como al desconectar: lo que tarda no depende de si hubo que revocar.
+    tareas.add_task(
+        conexion_calendar.revocar_retiro,
         dependencias.abrir_sesion,
         conexion_corta(request, identidad),
         fabrica,
