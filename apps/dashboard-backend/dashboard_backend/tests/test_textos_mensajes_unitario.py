@@ -4,6 +4,7 @@ El nombre de la ficha lo escribe quien reserva, y WhatsApp vuelve clickeable lo 
 se prueba en los cuatro textos que arma el módulo.
 """
 
+import unicodedata
 from datetime import datetime, timezone
 
 import pytest
@@ -113,6 +114,10 @@ SIN_NOMBRE = {
     "signos": "?? !!",
     "emoji": "\U0001f485",
     "relleno invisible": "\u115f\u115f",
+    "rotulo y telefono separados": "Cel 1155500101",
+    "rotulo con punto y telefono": "Tel. 11 5550-0101",
+    "otro rotulo": "WhatsApp 1155500101",
+    "cifras en la palabra": "Juana2",
 }
 
 
@@ -132,10 +137,40 @@ def test_un_telefono_o_solo_signos_no_se_usan_de_nombre(armar, nombre):
         ("Ana\u2026", "Hola Ana. "),
         ("\u00c1ngela.", "Hola \u00c1ngela. "),
         ("Ren\u00e9e 1155500101", "Hola Ren\u00e9e. "),
+        ("J..P", "Hola J.P. "),
+        ("J\u2025P", "Hola J.P. "),
+        ("Ma..Eugenia", "Hola. "),
+        ("Ana\u2024", "Hola Ana. "),
+        ("Ana\u2025", "Hola Ana. "),
+        ("Ana\ufe52", "Hola Ana. "),
+        ("Ana.\u2024", "Hola Ana. "),
+        ("Ma.\ufe0f", "Hola Ma. "),
+        ("Ma.\u034f.", "Hola Ma. "),
+        ("Ana.\u3164", "Hola Ana. "),
+        ("Ana.\u0301", "Hola. "),
     ],
-    ids=["dos puntos finales", "inicial", "inicial repetida", "suspensivos", "con acento", "nombre y telefono"],
+    ids=[
+        "dos puntos finales",
+        "inicial",
+        "inicial repetida",
+        "suspensivos",
+        "con acento",
+        "nombre y telefono",
+        "repetidos en medio",
+        "de dos en medio",
+        "queda como un dominio",
+        "punto guia",
+        "de dos puntos",
+        "punto chico",
+        "punto y punto guia",
+        "selector invisible",
+        "marca invisible",
+        "relleno invisible",
+        "marca suelta",
+    ],
 )
 def test_el_saludo_nunca_sale_con_puntos_dobles(armar, nombre, saludo):
     texto = armar(nombre)
     assert texto.startswith(saludo), texto
-    assert ".." not in texto.split(" ", 3)[1]
+    primera = unicodedata.normalize("NFKC", texto.split(" ", 3)[1])  # los puntos que se ven igual cuentan igual
+    assert ".." not in primera

@@ -22,6 +22,8 @@ async def test_muchos_pedidos_de_codigo_de_una_ip_no_dejan_sin_conexion_a_otra(m
     """Sin plazos de reloj: se avanza hasta que cada pedido de la IP quede en un estado del que no sale solo, o hasta
     que alguno encuentre el pool sin conexiones, que es lo que la protección tiene que impedir."""
     app, pool = app_de_prueba()
+    # Los que esperan lugar no se rinden por reloj: siguen en la fila hasta que la prueba suelta el candado.
+    app.state.pedidos_simultaneos.espera_seg = CORTE_SI_SE_CUELGA_SEG
     conexiones, soltar = asyncio.Semaphore(CONEXIONES), asyncio.Event()
     tomadas, en_el_candado, sin_conexion = 0, 0, False
     adquirir, consultar = pool.acquire, pool.conn.fetchval
