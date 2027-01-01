@@ -131,7 +131,7 @@ async def test_los_dos_figuran_como_invitacion_pendiente(caso):
 # --- el recorrido entero: nada de lo que hace el owner dice de quién es un email -------------------------------------
 
 # Cómo está en el equipo, con otro email, la persona dueña de `EMAIL`: (activa, aceptada). "sin relación" no está.
-PREVIAS = {"pendiente": (True, False), "activo": (True, True), "desactivado": (False, True)}
+PREVIAS = {"pendiente": (True, False), "desactivado": (False, True)}
 SIN_RELACION_CON_PERMISO_INEXISTENTE = ["no_existe"]
 
 

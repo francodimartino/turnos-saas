@@ -352,3 +352,18 @@ async def test_las_invitaciones_son_de_la_cuenta_del_token_aunque_el_pedido_diga
     assert r.status_code == 200
     actores = [a for s, a in pool.conn.ejecutado if "app.current_actor_id" in s]
     assert actores and all(str(USUARIO) in map(str, a) and str(AJENO) not in map(str, a) for a in actores)
+
+
+async def test_si_la_base_falla_despues_de_gastar_el_enlace_igual_entra(monkeypatch):
+    async def _sin_base(*_):
+        raise OSError("sin base")
+
+    monkeypatch.setattr("dashboard_backend.rutas_auth.tiene_invitacion", _sin_base)
+    app, sb, _ = _app(negocios=())
+    sb.responder("POST", "/auth/v1/verify", 200, sesion_json(access=_acceso(tiene_negocio=False)))
+    sb.responder("PUT", "/auth/v1/user", 200, {"id": str(USUARIO)})
+    r = await _pedir(
+        app, "POST", "/auth/invitacion/aceptar", json={"token_hash": "x", "password": CLAVE_USUARIO}, headers=ORIGEN_H
+    )
+    assert r.status_code == 200, r.text
+    assert "__Host-dash_acceso" in "".join(r.headers.get_list("set-cookie"))

@@ -41,7 +41,7 @@ aceptar. La respuesta es la misma en los dos casos (201 `creado: true`) y tarda 
 200 `creado: false`, y también a quien aceptó sin haber confirmado su cuenta. Un email que el equipo muestra en una
 fila desactivada, o de quien aceptó con la cuenta confirmada, es 409 `staff_ya_en_este_negocio`. Un email que el
 negocio no conoce, de alguien que ya tiene una fila con otro, crea una invitación sin cuenta: responde y se lista
-igual, no se puede aceptar y el email queda hasta la purga del negocio. Un rechazo definitivo de la API es 502
+igual, y la acepta la cuenta de ese email (la fila anterior queda sin cuenta). Un rechazo definitivo de la API es 502
 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
 
 Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los topes de la
@@ -244,7 +244,7 @@ async def _invitar(
             pool,
             sesion,
             datos.email,
-            r.enlace_id or r.tenant_user_id,
+            r.tenant_user_id,
             request.app.state.config.dashboard_origin,
         )
     respuesta = JSONResponse(

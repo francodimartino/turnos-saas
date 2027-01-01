@@ -468,9 +468,8 @@ async def test_un_email_desconocido_de_alguien_del_equipo_se_invita_como_uno_nue
     assert cliente.llamadas == ["nuevo@ejemplo.invalid"]  # el mismo camino que un email sin relación
     assert base.permisos == {(r.tenant_user_id, "view_bookings"), (r.tenant_user_id, "approve_bookings")}
     assert len(base.auditoria) == 1
-    # El aviso solo lleva a algún lado si la persona tiene algo que aceptar acá
-    pendiente = estado == {"aceptada": False}
-    assert (r.avisar_por_email, r.enlace_id) == (pendiente, previa if pendiente else None)
+    # el aviso lleva a la invitación recién creada, que la cuenta de ese email puede aceptar
+    assert r.avisar_por_email is True
 
 
 @pytest.mark.parametrize(("activa", "aceptada"), [(False, True), (True, True)])

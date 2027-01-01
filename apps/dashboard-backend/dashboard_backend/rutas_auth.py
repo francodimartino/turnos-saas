@@ -168,7 +168,12 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
         return error
     s.cookies.borrar_invitacion_pendiente(respuesta)
     # Con invitaciones de varios negocios, confirmar la cuenta no acepta ninguna: entra para aceptar cada una.
-    invitada = await tiene_invitacion(s, tokens, None)
+    try:
+        invitada = await tiene_invitacion(s, tokens, None)
+    except Exception as e:
+        # El enlace ya se gastó y la contraseña quedó puesta: entra igual y la lista de invitaciones se vuelve a pedir.
+        _log.error("invitaciones_no_consultadas", extra={"codigo_error": type(e).__name__})
+        invitada = True
     cuerpo = {**siguiente_paso(request, tokens, invitada=invitada), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
     await auditar_con_tokens(request, "auth_invitation_accepted", tokens)

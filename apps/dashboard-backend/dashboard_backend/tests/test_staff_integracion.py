@@ -730,3 +730,40 @@ async def test_el_recorrido_entero_no_dice_si_el_email_nuevo_es_de_alguien_del_e
 
     assert relacionada == ajena
     assert [v[0] for v in ajena if isinstance(v, tuple)] == [201, 200, 200, 409, 200, 200]
+
+
+async def test_aceptar_la_invitacion_del_email_nuevo_se_ve_igual_que_la_de_alguien_sin_relacion(
+    dashboard, escenario, db_superuser
+):
+    """La cuenta ya tiene una fila pendiente bajo otro email: acepta la invitación nueva, con sus permisos, y la
+    anterior sigue en el listado como estaba."""
+    invitado = escenario["auth"]["invitado"]
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+    viejo = await db_superuser.fetchval("select email from auth.users where id = $1", invitado)
+    anterior = await db_superuser.fetchval(
+        "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2) returning id",
+        escenario["a"],
+        invitado,
+    )
+    cambiado = f"cambiado-{invitado.hex[:12]}@prueba.invalid"
+    await db_superuser.execute("update auth.users set email = $2 where id = $1", invitado, cambiado)
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    app = _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada))
+
+    vistas = {}
+    for quien, correo in (("invitado", cambiado), ("b_staff", escenario["correo"]["b_staff"])):
+        cuerpo = {"email": correo, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+        r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+        assert r.status_code == 201, r.text
+        nueva = r.json()["tenant_user_id"]
+        r = await http(app).post(f"/auth/invitaciones/{nueva}/aceptar", headers=_como_en(escenario, quien, "a"))
+        assert r.status_code == 200, r.text
+        lista = await http(app).get("/staff", headers=_h(escenario, "owner", escribe=False))
+        por_id = {f["id"]: f for f in lista.json()["staff"]}
+        assert por_id[nueva]["email"] == correo
+        assert await _permisos(db_superuser, uuid.UUID(nueva)) == ["view_bookings"]
+        vistas[quien] = {k: v for k, v in por_id[nueva].items() if k not in ("id", "email", "created_at")}
+
+    assert vistas["invitado"] == vistas["b_staff"] and vistas["invitado"]["invitacion_pendiente"] is False
+    previa = por_id[str(anterior)]
+    assert (previa["email"], previa["invitacion_pendiente"]) == (viejo, True)

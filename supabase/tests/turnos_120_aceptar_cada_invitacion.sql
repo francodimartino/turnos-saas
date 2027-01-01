@@ -3,7 +3,7 @@
 -- demás las encuentra y acepta la propia cuenta. Un negocio con la invitación pendiente sigue viendo solo el email con
 -- el que invitó.
 begin;
-select plan(24);
+select plan(33);
 
 -- d1: invitada por A y B sin confirmar. d2: invitada solo por A. d3: con A ya aceptada y B pendiente.
 insert into auth.users (id, email) values
@@ -138,6 +138,40 @@ $$;
 select ok((select pending_invite_email is null from public.tenant_users
             where auth_user_id = '00000000-0000-0000-0000-0000000120c8'),
   'con auth_user_id el email no se guarda');  -- 24
+
+-- La cuenta con una fila en A bajo otro email acepta la invitación sin cuenta de su email actual
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-0000-0000-0000000120c9', 'vieja9-120@ejemplo.invalid', now());
+insert into public.tenant_users (id, tenant_id, auth_user_id) values ('00000000-0000-0000-0000-0000000120f1', '00000000-0000-0000-0000-0000000120a1', '00000000-0000-0000-0000-0000000120c9');
+update auth.users set email = 'nueva9-120@ejemplo.invalid' where id = '00000000-0000-0000-0000-0000000120c9';
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000120ca', 'sin-confirmar-120@ejemplo.invalid');
+insert into public.tenant_users (id, tenant_id, pending_invite_email) values
+  ('00000000-0000-0000-0000-0000000120f2', '00000000-0000-0000-0000-0000000120a1', 'NUEVA9-120@ejemplo.invalid'),
+  ('00000000-0000-0000-0000-0000000120f3', '00000000-0000-0000-0000-0000000120a1', 'de-nadie-120@ejemplo.invalid'),
+  ('00000000-0000-0000-0000-0000000120f4', '00000000-0000-0000-0000-0000000120a1', 'duena-120@ejemplo.invalid'),
+  ('00000000-0000-0000-0000-0000000120f5', '00000000-0000-0000-0000-0000000120a1', 'sin-confirmar-120@ejemplo.invalid');
+
+create function pg_temp.aceptar(p_cuenta text, p_fila text) returns int language plpgsql as $$
+begin
+  perform set_config('app.current_actor_id', '00000000-0000-0000-0000-0000000120' || p_cuenta, true);
+  return (select count(*)::int from public.aceptar_pertenencia(('00000000-0000-0000-0000-0000000120' || p_fila)::uuid));
+end
+$$;
+create function pg_temp.visto(p_fila text) returns text language sql as
+  $$select email from public.identidad_staff_de_tenant('00000000-0000-0000-0000-0000000120a1')
+     where tenant_user_id = ('00000000-0000-0000-0000-0000000120' || p_fila)::uuid$$;
+
+select is(pg_temp.pendientes('c9'), 'A,A', 'ofrece la de antes y la del email actual');  -- 25
+select is(pg_temp.aceptar('c3', 'f3') + pg_temp.aceptar('c3', 'f2'), 0, 'con otro email no se acepta');  -- 26
+select is(pg_temp.aceptar('c3', 'f4'), 0, 'quien ya es parte activa del negocio no acepta otra');  -- 27
+select is(pg_temp.aceptar('ca', 'f5'), 0, 'sin el email confirmado no se acepta');  -- 28
+select is(pg_temp.aceptar('c9', 'f2'), 1, 'la cuenta acepta la invitación nueva');  -- 29
+select ok(pg_temp.aceptada('f2') and not pg_temp.aceptada('f1'), 'queda aceptada la nueva y no la anterior');  -- 30
+select ok((select auth_user_id is null from public.tenant_users where id = '00000000-0000-0000-0000-0000000120f1'),
+  'la anterior queda sin cuenta');  -- 31
+select is(pg_temp.visto('f1') || ' ' || pg_temp.visto('f2'),
+  'vieja9-120@ejemplo.invalid nueva9-120@ejemplo.invalid', 'el negocio ve la anterior como antes');  -- 32
+select is(pg_temp.pendientes('c9'), '', 'la anterior ya no se le ofrece');  -- 33
 
 select * from finish();
 rollback;
