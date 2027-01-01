@@ -133,7 +133,8 @@ class CalendarioGoogle(ServicioCalendario):
             "response_type": "code",
             "scope": SCOPE,
             "access_type": "offline",
-            "prompt": "consent",
+            # `select_account`: quien ya tiene un calendario conectado puede elegir otra cuenta de Google.
+            "prompt": "select_account consent",
             "state": state,
             "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()),
             "code_challenge_method": METODO_PKCE,

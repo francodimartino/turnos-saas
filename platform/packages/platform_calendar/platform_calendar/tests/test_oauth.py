@@ -50,7 +50,7 @@ def test_url_de_autorizacion_trae_state_verificable(config, almacen, google):
     assert urlsplit(url).netloc == "accounts.google.com"
     assert q["client_id"] == [config.client_id]
     assert q["redirect_uri"] == [config.redirect_uri]
-    assert q["access_type"] == ["offline"] and q["prompt"] == ["consent"]
+    assert q["access_type"] == ["offline"] and q["prompt"] == ["select_account consent"]
     assert q["response_type"] == ["code"]
     assert "calendar.events" in q["scope"][0]
     assert config.client_secret not in url

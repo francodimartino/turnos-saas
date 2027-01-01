@@ -359,6 +359,30 @@ async def test_callback_ante_fallos_de_google_no_guarda_nada(google, esperado):
     assert conn.integraciones == {}
 
 
+@pytest.mark.parametrize(
+    ("google", "cuerpo", "esperado"),
+    [
+        (GoogleSimulado(), {"error": "access_denied"}, "cancelado"),
+        (GoogleSimulado(estado=400, cuerpo={"error": "invalid_grant"}), {"code": "c"}, "google_rechazo"),
+        (GoogleSimulado(red=True), {"code": "c"}, "google_no_disponible"),
+    ],
+)
+async def test_estando_conectado_se_puede_volver_a_conectar_y_si_no_se_completa_no_cambia_nada(
+    google, cuerpo, esperado
+):
+    app, conn, google = app_calendar(google=google)
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    conn.conectar(prof)
+    antes = dict(conn.integraciones[prof])
+    _como(conn)
+    r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h())
+    assert r.status_code == 200, r.text
+    state = parse_qs(urlsplit(r.json()["url"]).query)["state"][0]
+    r = await http(app).post("/calendar/callback", json={**cuerpo, "state": state}, headers=_h())
+    assert _resultado(r)["google_calendar"] == [esperado]
+    assert conn.integraciones == {prof: antes} and conn.auditoria == []
+
+
 async def test_callback_sin_sesion_es_401():
     app, _, google = app_calendar()
     state = google.state_de(TENANT, uuid.uuid4(), YO)
