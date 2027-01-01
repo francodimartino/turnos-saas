@@ -26,6 +26,7 @@ from enviador_app.tests.soporte import (
     Reportes,
     ceder,
     fila,
+    hasta,
     sin_espera,
 )
 
@@ -37,12 +38,6 @@ GOOGLE = ConfigGoogle(
     client_secret="valor-de-prueba-del-cliente",
     redirect_uri="https://app.example.test/calendar/callback",
 )
-
-
-async def _hasta(condicion):
-    """Cede el control hasta que el simulador llegó a lo que el test espera."""
-    while not condicion():  # noqa: ASYNC110 - el simulador no tiene un evento al que esperar
-        await asyncio.sleep(0)
 
 
 def _fila(intentos=1, tenant=TENANT):
@@ -464,7 +459,7 @@ async def test_si_el_proceso_muere_justo_despues_de_crear_el_evento_el_reintento
 
     g.tras_crear = muerte
     tarea = asyncio.ensure_future(_procesar(proc, f))
-    await _hasta(lambda: g.creados > 0)
+    await hasta(lambda: g.creados > 0)
     tarea.cancel()
     with pytest.raises(asyncio.CancelledError):
         await tarea
@@ -478,7 +473,7 @@ async def test_un_corte_a_mitad_de_la_llamada_no_cierra_la_fila_ni_guarda_nada()
     f, m, t, g, proc = _escenario()
     g.demora = 3600
     tarea = asyncio.ensure_future(_procesar(proc, f))
-    await _hasta(lambda: g.pedidos_de_token > 0)
+    await hasta(lambda: g.pedidos_de_token > 0)
     await asyncio.sleep(0.01)
     tarea.cancel()
     with pytest.raises(asyncio.CancelledError):

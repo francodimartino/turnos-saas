@@ -26,6 +26,7 @@ from platform_tenancy import tenant_tx  # noqa: E402
 from web_backend import acceso, cookie_sesion  # noqa: E402
 from web_backend import consultas_acceso as consultas  # noqa: E402
 from web_backend.app import crear_app  # noqa: E402
+from web_backend.tests.avance import esperar_bloqueada  # noqa: E402
 from web_backend.tests.soporte import CLAVE_HMAC, ORIGEN, config_prueba, http  # noqa: E402
 from web_backend.tests.soporte_acceso import EmailFalso, TurnstileFalso  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _negocio, _PoolDeUnaConexion  # noqa: E402
@@ -295,8 +296,7 @@ async def test_dos_renovaciones_simultaneas_escriben_una_sola_vez(servicio, esce
     assert await primera.execute(consultas.SQL_RENOVAR_USO_SESION, sesion_id, escenario["a"]) == "UPDATE 1"
     # La segunda espera el bloqueo de la fila; al confirmar la primera reevalúa la condición y ya no cumple.
     pendiente = asyncio.create_task(segunda.execute(consultas.SQL_RENOVAR_USO_SESION, sesion_id, escenario["a"]))
-    await asyncio.sleep(0.5)
-    assert not pendiente.done()
+    await esperar_bloqueada(db_superuser, segunda, pendiente)
     await primera.execute("commit")
     assert await asyncio.wait_for(pendiente, 10) == "UPDATE 0"
     await segunda.execute("commit")
@@ -316,7 +316,7 @@ async def test_una_renovacion_concurrente_con_una_revocacion_no_revive_la_sesion
     sentencias = {uno: consultas.SQL_REVOCAR_SESION, otro: consultas.SQL_RENOVAR_USO_SESION}
     await primero.execute(sentencias[primero], sesion_id, escenario["a"])
     pendiente = asyncio.create_task(segundo.execute(sentencias[segundo], sesion_id, escenario["a"]))
-    await asyncio.sleep(0.5)
+    await esperar_bloqueada(db_superuser, segundo, pendiente)
     await primero.execute("commit")
     await asyncio.wait_for(pendiente, 10)
     await segundo.execute("commit")

@@ -42,6 +42,41 @@ async def ceder(vueltas=50):
         await asyncio.sleep(0)
 
 
+# Valor de `plazo_fila_seg` que no vence por reloj sino cuando la prueba lo dice (`PlazoDeFila`).
+PLAZO_QUE_VENCE_LA_PRUEBA = 10**6
+
+
+class PlazoDeFila:
+    """El plazo de la fila vence recién cuando la prueba ya observó lo que tenía que pasar antes. Reemplaza, solo para
+    `PLAZO_QUE_VENCE_LA_PRUEBA`, la espera con la que el procesador aplica ese plazo."""
+
+    def __init__(self, monkeypatch):
+        self.vencido = asyncio.Event()
+        real = asyncio.wait
+
+        # La misma firma que `asyncio.wait`, a la que reemplaza.
+        async def wait(tareas, *, timeout=None, return_when=asyncio.ALL_COMPLETED):  # noqa: ASYNC109
+            if timeout != PLAZO_QUE_VENCE_LA_PRUEBA:
+                return await real(tareas, timeout=timeout, return_when=return_when)
+            aviso = asyncio.ensure_future(self.vencido.wait())
+            pendientes = set(tareas)
+            while pendientes and not aviso.done():
+                hechas, _ = await real(pendientes | {aviso}, return_when=asyncio.FIRST_COMPLETED)
+                pendientes -= hechas
+            aviso.cancel()
+            return set(tareas) - pendientes, pendientes
+
+        monkeypatch.setattr(asyncio, "wait", wait)
+
+    async def vencer_tras(self, procesando, paso):
+        """Lanza `procesando`, espera a que `paso` se cumpla, vence el plazo y devuelve la salida."""
+        tarea = asyncio.ensure_future(procesando)
+        await hasta(paso)
+        await ceder()
+        self.vencido.set()
+        return await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)
+
+
 def fila(tenant, template="turno_confirmado", intentos=1, *, negocio=False):
     """Una fila de `claim_notification_outbox` (las del negocio no tienen ficha ni canal de origen)."""
     return {
@@ -136,6 +171,7 @@ class Mundo:
         self.sostener_entrega = None  # asyncio.Event: la escritura de la entrega no termina hasta que se abra
         self.entregas_a_la_vez = 0  # el máximo de escrituras de entrega que coincidieron
         self.colgar_lectura_token = False
+        self.lecturas_colgadas = 0
         self.falla_lectura_token = None  # la base falla al leer el token del bot (no que el negocio no tenga bot)
         self.rol = "enviador"  # lo que responde la base sobre el rol de la conexión
         self.falla_fetchrow = None
@@ -377,6 +413,7 @@ class Conexion(TransaccionPorExecute):
             if args[0] in self.m.refresh_tokens:
                 return self.m.refresh_tokens[args[0]]
             if self.m.colgar_lectura_token:
+                self.m.lecturas_colgadas += 1
                 await asyncio.sleep(3600)
             if self.m.falla_lectura_token is not None:
                 raise self.m.falla_lectura_token

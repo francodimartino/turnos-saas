@@ -16,6 +16,7 @@ pytest.importorskip("asyncpg")
 
 from platform_tenancy import tenant_tx  # noqa: E402
 
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG, esperar_bloqueada  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _catalogo, _negocio, _PoolDeUnaConexion  # noqa: E402
 
 HUELLA = "a" * 64
@@ -61,14 +62,28 @@ async def _reclamar(tx, ficha, clave, huella, turno):
     return fila["resultado"], fila["turno_id"]
 
 
-async def _reservar_con_clave(conn, escenario, clave=CLAVE, huella=HUELLA, *, pausa=0.0):
+class _Retencion:
+    """Quien reclama la clave avisa y no cierra su transacción hasta que la prueba lo suelta."""
+
+    def __init__(self):
+        self.reclamada, self.soltar = asyncio.Event(), asyncio.Event()
+
+    async def retener(self):
+        self.reclamada.set()
+        await asyncio.wait_for(self.soltar.wait(), CORTE_SI_SE_CUELGA_SEG)
+
+    async def esperar_reclamo(self):
+        await asyncio.wait_for(self.reclamada.wait(), CORTE_SI_SE_CUELGA_SEG)
+
+
+async def _reservar_con_clave(conn, escenario, clave=CLAVE, huella=HUELLA, *, retencion=None):
     """Lo que hará el servicio: en una transacción, reclamar la clave y crear el turno solo si es nueva."""
     turno = uuid.uuid4()
     async with tenant_tx(_PoolDeUnaConexion(conn), escenario["a"]) as tx:
         resultado, id_turno = await _reclamar(tx, escenario["a1"], clave, huella, turno)
         if resultado == "nueva":
-            if pausa:
-                await asyncio.sleep(pausa)
+            if retencion:
+                await retencion.retener()
             await tx.execute(_TURNO, turno, escenario["a"], escenario["a1"], escenario["s_a"], escenario["p_a"])
     return resultado, id_turno
 
@@ -79,7 +94,19 @@ async def _contar(db, tabla, tenant):
 
 async def test_cinco_pedidos_simultaneos_con_la_misma_clave_crean_un_solo_turno(conectar_como, escenario, db_superuser):
     conexiones = [await conectar_como("web_reservas") for _ in range(5)]
-    resultados = await asyncio.gather(*[_reservar_con_clave(c, escenario, pausa=0.3) for c in conexiones])
+    retencion = _Retencion()
+    tareas = [asyncio.create_task(_reservar_con_clave(c, escenario, retencion=retencion)) for c in conexiones]
+    await retencion.esperar_reclamo()
+
+    async def las_otras_esperan():
+        consulta = "select count(*) from pg_stat_activity where pid = any($1::int[]) and wait_event_type = 'Lock'"
+        pids = [c.get_server_pid() for c in conexiones]
+        while await db_superuser.fetchval(consulta, pids) != 4:  # noqa: ASYNC110 - lo que se mira está en la base
+            await asyncio.sleep(0.02)
+
+    await asyncio.wait_for(las_otras_esperan(), CORTE_SI_SE_CUELGA_SEG)
+    retencion.soltar.set()
+    resultados = await asyncio.gather(*tareas)
     assert sorted(r for r, _ in resultados) == ["nueva"] + ["repetida"] * 4
     assert len({t for _, t in resultados}) == 1
     assert await _contar(db_superuser, "bookings", escenario["a"]) == 1
@@ -90,9 +117,13 @@ async def test_cinco_pedidos_simultaneos_con_la_misma_clave_crean_un_solo_turno(
 
 async def test_el_segundo_pedido_espera_al_primero_y_recibe_su_turno(conectar_como, escenario, db_superuser):
     primera, segunda = await conectar_como("web_reservas"), await conectar_como("web_reservas")
-    primero = asyncio.create_task(_reservar_con_clave(primera, escenario, pausa=0.5))
-    await asyncio.sleep(0.2)  # el primero ya reclamó la clave y todavía no cerró su transacción
-    segundo = await asyncio.wait_for(_reservar_con_clave(segunda, escenario), timeout=10)
+    retencion = _Retencion()
+    primero = asyncio.create_task(_reservar_con_clave(primera, escenario, retencion=retencion))
+    await retencion.esperar_reclamo()  # reclamó la clave y todavía no cerró su transacción
+    pendiente = asyncio.create_task(_reservar_con_clave(segunda, escenario))
+    await esperar_bloqueada(db_superuser, segunda, pendiente)
+    retencion.soltar.set()
+    segundo = await asyncio.wait_for(pendiente, CORTE_SI_SE_CUELGA_SEG)
     resultado_primero = await primero
     assert resultado_primero[0] == "nueva"
     assert segundo == ("repetida", resultado_primero[1])
@@ -102,16 +133,21 @@ async def test_el_segundo_pedido_espera_al_primero_y_recibe_su_turno(conectar_co
 async def test_si_el_primero_se_cae_el_segundo_toma_la_clave(conectar_como, escenario, db_superuser):
     primera, segunda = await conectar_como("web_reservas"), await conectar_como("web_reservas")
 
+    retencion = _Retencion()
+
     async def _que_falla():
         async with tenant_tx(_PoolDeUnaConexion(primera), escenario["a"]) as tx:
             resultado, _ = await _reclamar(tx, escenario["a1"], CLAVE, HUELLA, uuid.uuid4())
             assert resultado == "nueva"
-            await asyncio.sleep(0.5)
+            await retencion.retener()
             raise RuntimeError("el pedido se cayó después de reclamar la clave")
 
     caido = asyncio.create_task(_que_falla())
-    await asyncio.sleep(0.2)
-    resultado, turno = await asyncio.wait_for(_reservar_con_clave(segunda, escenario), timeout=10)
+    await retencion.esperar_reclamo()
+    pendiente = asyncio.create_task(_reservar_con_clave(segunda, escenario))
+    await esperar_bloqueada(db_superuser, segunda, pendiente)
+    retencion.soltar.set()
+    resultado, turno = await asyncio.wait_for(pendiente, CORTE_SI_SE_CUELGA_SEG)
     with pytest.raises(RuntimeError):
         await caido
     assert resultado == "nueva"
@@ -119,14 +155,17 @@ async def test_si_el_primero_se_cae_el_segundo_toma_la_clave(conectar_como, esce
     assert await db_superuser.fetchval("select booking_id from public.claves_reserva_web") == turno
 
 
-async def test_la_misma_clave_con_otro_pedido_es_un_conflicto_aunque_sea_simultanea(conectar_como, escenario):
+async def test_la_misma_clave_con_otro_pedido_es_un_conflicto_aunque_sea_simultanea(
+    conectar_como, escenario, db_superuser
+):
     primera, segunda = await conectar_como("web_reservas"), await conectar_como("web_reservas")
-    primero = asyncio.create_task(_reservar_con_clave(primera, escenario, pausa=0.5))
-    await asyncio.sleep(0.2)
-    assert await asyncio.wait_for(_reservar_con_clave(segunda, escenario, huella=OTRA_HUELLA), timeout=10) == (
-        "conflicto",
-        None,
-    )
+    retencion = _Retencion()
+    primero = asyncio.create_task(_reservar_con_clave(primera, escenario, retencion=retencion))
+    await retencion.esperar_reclamo()
+    pendiente = asyncio.create_task(_reservar_con_clave(segunda, escenario, huella=OTRA_HUELLA))
+    await esperar_bloqueada(db_superuser, segunda, pendiente)
+    retencion.soltar.set()
+    assert await asyncio.wait_for(pendiente, CORTE_SI_SE_CUELGA_SEG) == ("conflicto", None)
     assert (await primero)[0] == "nueva"
 
 

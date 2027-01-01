@@ -22,10 +22,12 @@ from enviador_app.tests.soporte import (
     EMAIL_CLIENTE,
     EMAIL_NEGOCIO,
     INICIO,
+    PLAZO_QUE_VENCE_LA_PRUEBA,
     TOKEN,
     CorreoSimulado,
     Esperas,
     Mundo,
+    PlazoDeFila,
     Reportes,
     Telegram,
     ceder,
@@ -838,11 +840,13 @@ class CorreoColgado(CorreoSimulado):
         await asyncio.sleep(3600)
 
 
-async def test_el_canal_que_agota_el_plazo_queda_failed_en_entregas_y_en_el_log_y_la_fila_se_reprograma():
+async def test_el_canal_que_agota_el_plazo_queda_failed_en_entregas_y_en_el_log_y_la_fila_se_reprograma(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [telegram(), email()]))
-    proc, tg, _ = _procesador(m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.5)
-    salida = await _procesar(proc, f)
+    correo = CorreoColgado(mundo=m)
+    proc, tg, _ = _procesador(m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados and _telegram_enviado(m, f))
     assert tg.chats == [CHAT]
     assert salida.tipo == "reprogramada" and _cierre(m, f)[:3:2] == ("pending", REINTENTO)
     assert m.entregas[(f["id"], "cc:mail")] == ("failed", "plazo")
@@ -852,23 +856,30 @@ async def test_el_canal_que_agota_el_plazo_queda_failed_en_entregas_y_en_el_log_
     assert m.tx_abiertas == 0
 
 
-async def test_el_plazo_agotado_en_el_ultimo_intento_cierra_la_fila_segun_lo_entregado():
+async def test_el_plazo_agotado_en_el_ultimo_intento_cierra_la_fila_segun_lo_entregado(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=MAX_INTENTOS)
     m = _mundo((f, [telegram(), email()]))
-    proc, _, _ = _procesador(m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.5)
-    salida = await _procesar(proc, f)
+    correo = CorreoColgado(mundo=m)
+    proc, _, _ = _procesador(m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados and _telegram_enviado(m, f))
     assert salida.tipo == "enviada" and _cierre(m, f)[0] == "sent"  # el Telegram salió
     g = fila(TENANT, intentos=MAX_INTENTOS)
     m2 = _mundo((g, [email()]))
-    proc2, _, _ = _procesador(m2, correo=CorreoColgado(mundo=m2), plazo_fila_seg=0.5)
-    assert (await _procesar(proc2, g)).tipo == "fallo" and _cierre(m2, g)[0] == "failed"
+    correo2 = CorreoColgado(mundo=m2)
+    plazo.vencido.clear()
+    proc2, _, _ = _procesador(m2, correo=correo2, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA)
+    segunda = await plazo.vencer_tras(_procesar(proc2, g), lambda: correo2.enviados)
+    assert segunda.tipo == "fallo" and _cierre(m2, g)[0] == "failed"
 
 
-async def test_el_canal_que_espera_su_cupo_cuando_vence_el_plazo_no_deja_rastro_de_envio():
+async def test_el_canal_que_espera_su_cupo_cuando_vence_el_plazo_no_deja_rastro_de_envio(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [email(), telegram()]))
-    proc, tg, _ = _procesador(m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.5, concurrencia_envios=1)
-    salida = await _procesar(proc, f)
+    correo = CorreoColgado(mundo=m)
+    proc, tg, _ = _procesador(m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, concurrencia_envios=1)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados)
     # el email tomó el único cupo y se colgó; Telegram nunca empezó: no hay pedido, ni entrega, ni fila en el log
     assert tg.pedidos == [] and [c.codigo for c in salida.canales] == ["plazo", "plazo"]
     assert (f["id"], "cc:tg") not in m.entregas and not [r for r in m.registros if r[2] == "telegram"]
@@ -946,17 +957,22 @@ async def test_varias_filas_comparten_el_tope_de_envios_simultaneos():
 # --- Cortes en los puntos límite: el proveedor ya aceptó, el registro, sin credencial, sin rastro ------------------
 
 
+def _telegram_enviado(m, f):
+    return m.entregas.get((f["id"], "cc:tg")) == ("sent", None)
+
+
 def _registros_de(m, canal):
     return [r[4] for r in m.registros if r[2] == canal]
 
 
-async def test_si_cortan_mientras_se_escribe_sent_en_el_log_el_mensaje_queda_enviado_y_no_se_reenvia():
+async def test_si_cortan_mientras_se_escribe_sent_en_el_log_el_mensaje_queda_enviado_y_no_se_reenvia(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     """El proveedor ya aceptó el mensaje cuando cae el plazo, justo en `record_notification_attempt(sent)`."""
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [telegram()]))
     m.colgar_sent_una_vez = True
-    proc, tg, _ = _procesador(m, plazo_fila_seg=0.5, plazo_registro_seg=2.0)  # la fila vence antes que la escritura
-    salida = await _procesar(proc, f)
+    proc, tg, _ = _procesador(m, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=2.0)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: not m.colgar_sent_una_vez)
     assert [(c.canal, c.estado) for c in salida.canales] == [("telegram", "sent")]
     assert m.entregas[(f["id"], "cc:tg")] == ("sent", None)  # no `failed`/`plazo`
     assert _registros_de(m, "telegram") == ["pending", "sent"]  # el log no queda `pending`
@@ -967,14 +983,16 @@ async def test_si_cortan_mientras_se_escribe_sent_en_el_log_el_mensaje_queda_env
     assert len(tg.pedidos) == 1
 
 
-async def test_si_cortan_entre_el_envio_y_el_registro_de_la_entrega_esta_se_registra_igual():
+async def test_si_cortan_entre_el_envio_y_el_registro_de_la_entrega_esta_se_registra_igual(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [telegram()]))
     m.sostener_entrega = asyncio.Event()  # la escritura de la entrega tarda más que el plazo de la fila
-    proc, tg, _ = _procesador(m, plazo_fila_seg=0.5, plazo_registro_seg=CORTE_SI_SE_CUELGA_SEG)
+    proc, tg, _ = _procesador(m, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=CORTE_SI_SE_CUELGA_SEG)
     tarea = asyncio.ensure_future(_procesar(proc, f))
     await hasta(lambda: m.entregas_en_vuelo > 0)
-    await asyncio.sleep(1.0)  # dura el doble que el plazo de la fila, que arrancó antes: ya venció
+    plazo.vencido.set()
+    await ceder()  # el corte llega con la entrega todavía en vuelo
     m.sostener_entrega.set()
     salida = await tarea
     assert m.entregas[(f["id"], "cc:tg")] == ("sent", None)
@@ -982,12 +1000,16 @@ async def test_si_cortan_entre_el_envio_y_el_registro_de_la_entrega_esta_se_regi
     assert salida.tipo == "enviada" and len(tg.pedidos) == 1 and m.tx_abiertas == 0
 
 
-async def test_si_la_base_no_responde_al_registrar_la_entrega_el_corte_no_cuelga_ni_deja_una_transaccion_abierta():
+async def test_si_la_base_no_responde_al_registrar_la_entrega_el_corte_no_cuelga_ni_deja_una_transaccion_abierta(
+    monkeypatch,
+):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [telegram()]))
     m.demora_entrega = 3600  # la base no contesta
-    proc, tg, _ = _procesador(m, plazo_fila_seg=0.5, plazo_registro_seg=0.5)
-    salida = await asyncio.wait_for(_procesar(proc, f), CORTE_SI_SE_CUELGA_SEG)  # lo acota el plazo de la escritura
+    proc, tg, _ = _procesador(m, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=0.5)
+    # lo acota el plazo de la escritura
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: m.entregas_en_vuelo > 0)
     assert [(c.estado, c.registrada) for c in salida.canales] == [("sent", False)]  # enviado, entrega sin registrar
     assert (f["id"], "cc:tg") not in m.entregas and m.tx_abiertas == 0 and len(tg.pedidos) == 1
 
@@ -1020,11 +1042,13 @@ async def test_un_aviso_al_negocio_sin_integracion_no_escribe_notifications_log(
     assert m.registros == []
 
 
-async def test_en_el_ultimo_reclamo_el_canal_que_esperaba_su_cupo_queda_failed_con_su_rastro():
+async def test_en_el_ultimo_reclamo_el_canal_que_esperaba_su_cupo_queda_failed_con_su_rastro(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=MAX_INTENTOS)
     m = _mundo((f, [email(), telegram()]))
-    proc, tg, _ = _procesador(m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.5, concurrencia_envios=1)
-    salida = await _procesar(proc, f)
+    correo = CorreoColgado(mundo=m)
+    proc, tg, _ = _procesador(m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, concurrencia_envios=1)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados)
     assert tg.pedidos == []  # nunca llegó a enviar
     assert m.entregas[(f["id"], "cc:tg")] == ("failed", "plazo")
     assert m.entregas[(f["id"], "cc:mail")] == ("failed", "plazo")
@@ -1032,12 +1056,15 @@ async def test_en_el_ultimo_reclamo_el_canal_que_esperaba_su_cupo_queda_failed_c
     assert salida.tipo == "fallo" and _cierre(m, f)[0] == "failed"
 
 
-async def test_en_un_reclamo_intermedio_el_canal_que_esperaba_su_cupo_no_deja_rastro_y_sale_en_la_pasada_siguiente():
+async def test_en_un_reclamo_intermedio_el_canal_que_esperaba_su_cupo_no_deja_rastro_y_sale_en_la_pasada_siguiente(
+    monkeypatch,
+):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=2)
     m = _mundo((f, [email(), telegram()]))
     correo = CorreoColgado(mundo=m)
-    proc, tg, _ = _procesador(m, correo=correo, plazo_fila_seg=0.5, concurrencia_envios=1)
-    await _procesar(proc, f)
+    proc, tg, _ = _procesador(m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, concurrencia_envios=1)
+    await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados)
     assert (f["id"], "cc:tg") not in m.entregas and _registros_de(m, "telegram") == []
     assert _cierre(m, f)[0] == "pending"
     proc2, tg2, _ = _procesador(m, tg=tg)
@@ -1046,12 +1073,13 @@ async def test_en_un_reclamo_intermedio_el_canal_que_esperaba_su_cupo_no_deja_ra
     assert len(tg.pedidos) == 1
 
 
-async def test_en_el_ultimo_reclamo_el_canal_cortado_mientras_se_lee_el_token_deja_su_rastro():
+async def test_en_el_ultimo_reclamo_el_canal_cortado_mientras_se_lee_el_token_deja_su_rastro(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=MAX_INTENTOS)
     m = _mundo((f, [telegram()]))
     m.colgar_lectura_token = True
-    proc, tg, _ = _procesador(m, plazo_fila_seg=0.5)
-    salida = await _procesar(proc, f)
+    proc, tg, _ = _procesador(m, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: m.lecturas_colgadas > 0)
     assert tg.pedidos == [] and m.tx_abiertas == 0
     assert m.entregas[(f["id"], "cc:tg")] == ("failed", "plazo") and _registros_de(m, "telegram") == ["failed"]
     assert salida.tipo == "fallo"
@@ -1132,14 +1160,16 @@ async def test_un_segundo_corte_mientras_el_canal_espera_su_cierre_no_lo_suelta(
     assert m.tx_abiertas == 0 and len(tg.pedidos) == 1
 
 
-async def test_un_segundo_corte_tras_vencer_el_plazo_de_la_fila_tampoco_suelta_el_cierre():
+async def test_un_segundo_corte_tras_vencer_el_plazo_de_la_fila_tampoco_suelta_el_cierre(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [telegram()]))
     m.sostener_entrega = asyncio.Event()
-    proc, tg, _ = _procesador(m, plazo_fila_seg=0.5, plazo_registro_seg=CORTE_SI_SE_CUELGA_SEG)
+    proc, tg, _ = _procesador(m, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=CORTE_SI_SE_CUELGA_SEG)
     tarea = asyncio.ensure_future(_procesar(proc, f))
     await hasta(lambda: m.entregas_en_vuelo > 0)
-    await asyncio.sleep(1.0)  # el plazo venció y el canal cortado está cerrando lo suyo
+    plazo.vencido.set()
+    await ceder()  # el plazo venció y el canal cortado está cerrando lo suyo
     tarea.cancel()
     await ceder()
     m.sostener_entrega.set()
@@ -1152,15 +1182,17 @@ def _muchos_emails(cantidad):
     return [destino("email", f"p{i}@ejemplo.test", clave=f"cc:mail{i}") for i in range(cantidad)]
 
 
-async def test_la_limpieza_de_los_canales_cortados_en_el_ultimo_reclamo_se_hace_en_paralelo():
+async def test_la_limpieza_de_los_canales_cortados_en_el_ultimo_reclamo_se_hace_en_paralelo(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=MAX_INTENTOS)
     destinos = _muchos_emails(40)
     m = _mundo((f, destinos))
     m.demora_entrega = 0.05
+    correo = CorreoColgado(mundo=m)
     proc, _, _ = _procesador(
-        m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.5, plazo_registro_seg=30.0, concurrencia_envios=1
+        m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=30.0, concurrencia_envios=1
     )
-    salida = await _procesar(proc, f)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados)
     # 39 canales esperaban cupo y uno estaba en vuelo: se escriben de a diez a la vez (en serie, el máximo sería 1).
     # Se cuentan las que se superponen y no los segundos, que dependen de la carga de la máquina.
     assert m.entregas_a_la_vez == 10, m.entregas_a_la_vez
@@ -1169,14 +1201,16 @@ async def test_la_limpieza_de_los_canales_cortados_en_el_ultimo_reclamo_se_hace_
     assert salida.tipo == "fallo" and m.tx_abiertas == 0
 
 
-async def test_la_limpieza_de_los_canales_cortados_tiene_un_tope_total_aunque_la_base_no_conteste():
+async def test_la_limpieza_de_los_canales_cortados_tiene_un_tope_total_aunque_la_base_no_conteste(monkeypatch):
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=MAX_INTENTOS)
     m = _mundo((f, _muchos_emails(40)))
     m.demora_entrega = 3600  # la base no contesta ninguna escritura de entrega
+    correo = CorreoColgado(mundo=m)
     proc, _, _ = _procesador(
-        m, correo=CorreoColgado(mundo=m), plazo_fila_seg=0.5, plazo_registro_seg=0.1, concurrencia_envios=1
+        m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=0.1, concurrencia_envios=1
     )
-    salida = await asyncio.wait_for(_procesar(proc, f), CORTE_SI_SE_CUELGA_SEG)
+    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados)
     # Cada tanda de diez dura un plazo y el tope son dos: las últimas no llegan a empezar. Se cuenta cuántas empezaron
     # y no los segundos, que dependen de la carga de la máquina.
     assert m.entregas_empezadas < 40, m.entregas_empezadas

@@ -160,7 +160,8 @@ async def test_el_plazo_de_la_fila_la_corta_y_las_demas_siguen():
 
     reportes = Reportes()
     proc = Lento()
-    env = _enviador(m, proc, reportes, plazo_fila_seg=0.5)
+    # Holgado: la otra fila tiene que terminar dentro del plazo también con la máquina cargada.
+    env = _enviador(m, proc, reportes, plazo_fila_seg=5.0)
     await asyncio.wait_for(env.ciclo(asyncio.Event()), CORTE_SI_SE_CUELGA_SEG)
     assert (env.contadores.enviadas, env.contadores.fallos) == (1, 1)
     assert proc.agotadas == [filas[0]["id"]]  # se le pide cerrar según lo entregado (en el último reclamo)
