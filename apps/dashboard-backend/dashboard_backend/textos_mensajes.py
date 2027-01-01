@@ -6,9 +6,10 @@ ficha no llegan acá: ninguna función de este módulo las recibe.
 
 El nombre de la persona lo escribe quien reserva y WhatsApp vuelve clickeable lo que parezca una dirección: si tiene
 forma de enlace o de dominio, una arroba, barras o dos puntos, el texto saluda sin nombre. También saluda sin nombre si
-la primera palabra es el rótulo de un teléfono ("Cel", "Tel", "WhatsApp") o lleva algo que no sea letras, apóstrofos,
-guiones o puntos (un teléfono, un signo). Los puntos repetidos o que se ven igual cuentan como uno. Es solo para el
-saludo: la ficha y lo que muestra el panel no cambian.
+el campo trae un teléfono (seis o más cifras en total, aunque haya además un nombre) o si la primera palabra, sin los
+signos de sus bordes, es un rótulo suelto ("Cel", "Tel", "Wa", "Nro") o lleva algo que no sea letras, apóstrofos,
+guiones o puntos. Los puntos repetidos o que se ven igual cuentan como uno. Es solo para el saludo: la ficha y lo que
+muestra el panel no cambian.
 """
 
 import re
@@ -35,7 +36,11 @@ _PUNTOS_PARECIDOS = str.maketrans(dict.fromkeys("\u2024\u2025\u2026\u3002\ufe52\
 _PUNTOS_REPETIDOS = re.compile(r"\.{2,}")
 # Lo que puede acompañar a las letras de un nombre ("D'Angelo", "O’Connor", "Pérez-Gómez", "J.P.", "Gal·la").
 _SIGNOS_DE_UN_NOMBRE = frozenset("'\u2019-.\u00b7")
-# Con qué se anota un teléfono en el lugar del nombre ("Cel 1155500101").
+# Con seis cifras o más, en total y con o sin separadores, el campo trae un teléfono.
+_CIFRAS_DE_UN_TELEFONO = 6
+# Los signos que se quitan de los dos bordes de la primera palabra.
+_SIGNOS_DE_BORDE = ".-'\u2019\u00b7,;:"
+# Rótulos de teléfono que quedaron sin el número ("Cel").
 _ROTULOS_DE_TELEFONO = frozenset(
     [
         "cel",
@@ -51,6 +56,14 @@ _ROTULOS_DE_TELEFONO = frozenset(
         "wpp",
         "wapp",
         "whatsapp",
+        "tlf",
+        "tfno",
+        "wa",
+        "wp",
+        "wasap",
+        "nro",
+        "numero",
+        "número",
     ]
 )
 
@@ -84,15 +97,17 @@ def _es_un_nombre(palabra: str) -> bool:
 
 
 def _nombre_de_pila(nombre: str | None) -> str:
-    """La primera palabra del nombre, sin invisibles, con los puntos repetidos en uno y sin los del final (el saludo
-    pone el suyo). Vacía si el nombre parece una dirección o si esa palabra no sirve para saludar."""
-    if _parece_direccion(nombre or ""):
+    """La primera palabra del nombre, sin invisibles, con los puntos repetidos en uno y sin signos en los bordes (el
+    saludo pone su punto). Vacía si el campo trae un teléfono o parece una dirección, o si esa palabra no sirve para
+    saludar."""
+    cifras = sum(c.isdigit() for c in unicodedata.normalize("NFKC", nombre or ""))
+    if cifras >= _CIFRAS_DE_UN_TELEFONO or _parece_direccion(nombre or ""):
         return ""
     visible = _MARCAS_INVISIBLES.sub("", "".join(c for c in limpio(nombre) if c not in _INVISIBLES))
     partes = _PUNTOS_REPETIDOS.sub(".", visible.translate(_PUNTOS_PARECIDOS)).split()
     if not partes:
         return ""
-    palabra = partes[0].rstrip(".,;")
+    palabra = partes[0].strip(_SIGNOS_DE_BORDE)
     if unicodedata.normalize("NFKC", palabra).casefold() in _ROTULOS_DE_TELEFONO:
         return ""
     return palabra if _es_un_nombre(palabra) else ""
