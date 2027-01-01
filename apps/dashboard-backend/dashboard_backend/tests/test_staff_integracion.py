@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from platform_auth import ErrorInvitacion
+from platform_auth.invitaciones import _SQL_BLOQUEAR_CUENTA
 
 pytestmark = pytest.mark.integracion
 
@@ -809,3 +810,100 @@ async def test_la_invitacion_anterior_no_se_acepta_por_su_enlace_salvo_que_sea_l
     assert (await _aceptar(anterior)).status_code == 404
     assert (await _aceptar(nueva)).status_code == 200
     assert await _permisos(db_superuser, uuid.UUID(nueva)) == ["view_bookings"]
+
+
+async def test_dos_negocios_invitan_un_email_sin_cuenta_y_confirmar_no_elige_por_la_persona(
+    dashboard, escenario, db_superuser
+):
+    """B conserva una invitación sin cuenta a un email que quedó libre; A lo invita, nace la cuenta y B reinvita. Al
+    confirmar no se acepta ninguna: la persona las ve y elige."""
+    invitado = escenario["auth"]["invitado"]
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+    libre = await db_superuser.fetchval("select email from auth.users where id = $1", invitado)
+    anterior = await db_superuser.fetchval(
+        "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2) returning id",
+        escenario["b"],
+        invitado,
+    )
+    cambiado = f"cambiado-{invitado.hex[:12]}@prueba.invalid"
+    await db_superuser.execute("update auth.users set email = $2 where id = $1", invitado, cambiado)
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    app = _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada))
+    permisos = {"nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+    h_b = _h(escenario, "b_owner")
+    r = await http(app).post("/staff/invitaciones", json={"email": cambiado, **permisos}, headers=h_b)
+    r = await http(app).post(
+        f"/auth/invitaciones/{r.json()['tenant_user_id']}/aceptar", headers=_como_en(escenario, "invitado", "b")
+    )
+    assert r.status_code == 200, r.text
+
+    # El email quedó libre: A lo invita y Auth crea la cuenta; después B reinvita.
+    nuevo = escenario["auth"]["nuevo"] = uuid.uuid4()
+    await db_superuser.execute("insert into auth.users (id, email) values ($1, $2)", nuevo, libre)
+    app = _app(dashboard, cliente_admin=auth_admin_http(nuevo))
+    cuerpo = {"email": libre, **permisos}
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "owner"))
+    assert r.status_code == 201, r.text
+    en_a = r.json()["tenant_user_id"]
+    r = await http(app).post("/staff/invitaciones", json=cuerpo, headers=h_b)
+    assert r.status_code == 200 and r.json()["tenant_user_id"] == str(anterior), r.text
+
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", nuevo)
+    for negocio in ("a", "b"):
+        entrar = f"/auth/negocios/{escenario[negocio]}/entrar"
+        assert (await http(app).post(entrar, headers=_como_en(escenario, "nuevo", negocio))).status_code == 403
+    r = await http(app).get("/auth/invitaciones", headers=_como_en(escenario, "nuevo", "a"))
+    assert sorted(i["id"] for i in r.json()["invitaciones"]) == sorted([en_a, str(anterior)])
+
+    aceptar = f"/auth/invitaciones/{anterior}/aceptar"
+    assert (await http(app).post(aceptar, headers=_como_en(escenario, "nuevo", "b"))).status_code == 200
+    entrar = f"/auth/negocios/{escenario['a']}/entrar"
+    assert (await http(app).post(entrar, headers=_como_en(escenario, "nuevo", "a"))).status_code == 403
+
+
+async def _aceptadas(db, cuenta):
+    filas = await db.fetch(
+        "select tenant_id, aceptada_at is not null as aceptada from public.tenant_users where auth_user_id = $1", cuenta
+    )
+    return {f["tenant_id"]: f["aceptada"] for f in filas}
+
+
+async def test_confirmar_mientras_otro_negocio_invita_espera_y_no_acepta_ninguna(
+    escenario, db_superuser, db_superuser_aparte, esperar_bloqueada_por
+):
+    invitado = escenario["auth"]["invitado"]
+    alta = "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2)"
+    await db_superuser.execute(alta, escenario["a"], invitado)
+    async with db_superuser.transaction():
+        # el alta de B a medio hacer, con el mismo lock por cuenta que toma invitar_staff
+        await db_superuser.execute(_SQL_BLOQUEAR_CUENTA, invitado)
+        await db_superuser.execute(alta, escenario["b"], invitado)
+        confirmar = asyncio.create_task(
+            db_superuser_aparte.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+        )
+        await esperar_bloqueada_por(db_superuser, db_superuser, confirmar)
+    await confirmar
+
+    assert await _aceptadas(db_superuser, invitado) == {escenario["a"]: False, escenario["b"]: False}
+
+
+async def test_invitar_mientras_se_confirma_espera_y_deja_la_segunda_pendiente(
+    dashboard, escenario, db_superuser, db_superuser_aparte, esperar_bloqueada_por
+):
+    invitado = escenario["auth"]["invitado"]
+    await db_superuser.execute(
+        "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2)", escenario["a"], invitado
+    )
+    correo = await db_superuser.fetchval("select email from auth.users where id = $1", invitado)
+    app = _app(dashboard, cliente_admin=auth_admin_http(invitado))
+    cuerpo = {"email": correo, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+    async with db_superuser_aparte.transaction():
+        await db_superuser_aparte.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+        invitar = asyncio.create_task(
+            http(app).post("/staff/invitaciones", json=cuerpo, headers=_h(escenario, "b_owner"))
+        )
+        await esperar_bloqueada_por(db_superuser, db_superuser_aparte, invitar)
+    r = await invitar
+
+    assert r.status_code == 201, r.text
+    assert await _aceptadas(db_superuser, invitado) == {escenario["a"]: True, escenario["b"]: False}

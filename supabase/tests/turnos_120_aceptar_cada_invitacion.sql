@@ -177,7 +177,7 @@ select ok(not pg_temp.aceptada('f2'), 'la otra sigue pendiente');
 update public.tenant_users set invitada_at = now() where id = '00000000-0000-0000-0000-0000000120f2';
 select is((select count(*)::int from public.tenant_user_permissions where tenant_user_id = '00000000-0000-0000-0000-0000000120f2'), 1,
   'la invitación nueva conserva sus permisos');
-select ok(not has_function_privilege('dashboard_service', 'public.invitacion_vigente(uuid, uuid)', 'execute'),
+select ok(not has_function_privilege('dashboard_service', 'public.invitaciones_de_cuenta(uuid, text)', 'execute'),
   'el panel no puede preguntar cuál vale');
 
 -- Confirmar el email tampoco acepta la que no vale
