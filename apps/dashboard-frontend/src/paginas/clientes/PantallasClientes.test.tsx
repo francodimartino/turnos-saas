@@ -410,7 +410,10 @@ describe("unir fichas", () => {
     const titulo = await screen.findByRole("heading", { name: "Beto Gómez" });
     await waitFor(() => expect(titulo).toHaveFocus());
     expect(screen.getByText(/Las fichas se unieron/)).toBeInTheDocument();
-    expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-2/unir")?.cuerpo).toEqual({ absorber_id: "c-1" });
+    expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-2/unir")?.cuerpo).toEqual({
+      absorber_id: "c-1",
+      email_mostrado: "beto@ejemplo.test",
+    });
     expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(0);
     // El aviso es de esa ficha: no aparece en otra.
     await u.click(screen.getByRole("button", { name: "Ver Ana Pérez" }));
@@ -468,6 +471,39 @@ describe("unir fichas", () => {
     await u.click(within(hoja).getByRole("button", { name: "Reintentar" }));
     expect(await within(hoja).findByText("ana@ejemplo.test")).toBeInTheDocument();
     expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeEnabled();
+  });
+
+  const EMAIL_CAMBIADO = { status: 409, cuerpo: { detail: { codigo: "email_cambiado", mensaje: "x" } } };
+
+  it.each([
+    ["ana@ejemplo.test", "nuevo@ejemplo.test"],
+    [null, "recien@ejemplo.test"],
+  ])("si el email cambió (había %s) no une: avisa, muestra %s y pide confirmar de nuevo", async (antes, despues) => {
+    const nuevo = retenida(ANTICIPO(despues));
+    let pedidos = 0;
+    const { backend, u } = montar({
+      "GET /clientes/c-1/unir": () => (pedidos++ === 0 ? ANTICIPO(antes) : nuevo.manejador()),
+      "POST /clientes/c-1/unir": [EMAIL_CAMBIADO, UNIDAS(FICHA_ANA)],
+    });
+    const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent(
+      "El email cambió mientras lo mirabas. Revisalo antes de unir.",
+    );
+    // Hasta que llegue el email nuevo no se puede confirmar ni queda el viejo a la vista.
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    expect(hoja).not.toHaveTextContent("Con este email");
+    await act(async () => nuevo.soltar());
+    expect(await within(hoja).findByText(despues)).toBeInTheDocument();
+    expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(1);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await screen.findByText(/Las fichas se unieron/)).toBeInTheDocument();
+    const envios = backend.llamadas.filter((l) => l.clave === "POST /clientes/c-1/unir").map((l) => l.cuerpo);
+    expect(envios).toEqual([
+      { absorber_id: "c-2", email_mostrado: antes },
+      { absorber_id: "c-2", email_mostrado: despues },
+    ]);
   });
 
   it("con la unión en curso avisa y no deja salir; el error no queda para la próxima", async () => {
