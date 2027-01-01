@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 SQL = (
     Path(__file__).resolve().parent.parent / "supabase/migrations/20260103005720_limpieza_de_calendar_por_conexion.sql"
 ).read_text(encoding="utf-8")
@@ -45,3 +47,25 @@ def test_el_retiro_cierra_lo_que_toma_y_lo_que_se_anota_mientras_dura():
 def test_las_funciones_definer_fijan_search_path():
     for definicion in re.findall(r"create (?:or replace )?function .*?\n\$\$;", SQL, re.S):
         assert "set search_path = ''" in definicion
+
+
+def test_el_indice_nuevo_reemplaza_al_anterior():
+    assert "drop index if exists public.audit_log_calendar_scrub4_idx;" in SQL
+
+
+@pytest.mark.parametrize(
+    ("funcion", "capacidad"),
+    [
+        ("record_calendar_scrub_result", "purga"),
+        ("discard_calendar_scrub", "plataforma"),
+        ("calendar_scrub_debe_limpiarse", "purga"),
+    ],
+)
+def test_las_funciones_que_cruzan_negocios_conservan_su_capacidad(funcion, capacidad):
+    cabecera = re.search(rf"function public\.{funcion}\(.*?as \$\$", SQL, re.S).group(0)
+    assert f"set application_name = 'cruza_negocios:{capacidad}'" in cabecera
+
+
+def test_descartar_sigue_registrando_quien_lo_hizo():
+    assert "'platform_admin', v_actor_id, 'calendar_scrub_discarded'" in SQL
+    assert "current_setting('app.current_actor_id', true)" in SQL

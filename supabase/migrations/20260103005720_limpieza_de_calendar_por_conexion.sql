@@ -9,12 +9,15 @@
 --   * Lo que toma un retiro se da por cerrado aunque el evento ya estuviera en él, y lo anotado mientras dura se
 --     cierra cuando el retiro termina.
 --   * Índice de limpiezas con las cinco acciones que filtra la cola.
--- No es destructiva. Volver atrás: recrear las funciones como estaban, borrar el índice y el disparador nuevo.
+-- No borra datos. Volver atrás: recrear las funciones como estaban, borrar el disparador nuevo y cambiar el índice
+-- por el anterior (`audit_log_calendar_scrub4_idx`, en 20260103002700).
 
 create index if not exists audit_log_calendar_scrub5_idx
   on public.audit_log (tenant_id, (metadata ->> 'event_id'))
   where action in ('calendar_scrub_pending', 'calendar_scrub_failed', 'calendar_scrub_retry_failed',
                    'calendar_scrub_resolved', 'calendar_scrub_discarded');
+-- reemplaza al de cuatro acciones: queda un solo índice de limpiezas
+drop index if exists public.audit_log_calendar_scrub4_idx;
 
 create or replace function public.calendar_scrubs_pending_core(p_tenant_id uuid default null, p_event_id text default null)
 returns table (tenant_id uuid, integration_id uuid, event_id text, attempts integer,
@@ -76,6 +79,7 @@ language plpgsql
 volatile
 security definer
 set search_path = ''
+set application_name = 'cruza_negocios:purga'
 as $$
 declare
   v_fila record;
@@ -120,10 +124,12 @@ language plpgsql
 volatile
 security definer
 set search_path = ''
+set application_name = 'cruza_negocios:plataforma'
 as $$
 declare
   v_fila record;
   v_motivo text := left(nullif(btrim(coalesce(p_motivo, '')), ''), 200);
+  v_actor_id uuid := nullif(current_setting('app.current_actor_id', true), '')::uuid;
 begin
   if p_tenant_id is null or p_event_id is null or btrim(p_event_id) = '' or v_motivo is null then
     raise exception 'tenant_id, event_id y motivo son obligatorios' using errcode = 'invalid_parameter_value';
@@ -136,7 +142,7 @@ begin
     raise exception 'limpieza inexistente o ya resuelta' using errcode = 'no_data_found';
   end if;
 
-  perform public.audit_log_append(p_tenant_id, 'platform_admin', null, 'calendar_scrub_discarded', 'tenants',
+  perform public.audit_log_append(p_tenant_id, 'platform_admin', v_actor_id, 'calendar_scrub_discarded', 'tenants',
     p_tenant_id,
     jsonb_build_object('event_id', p_event_id, 'motivo', v_motivo));
 end

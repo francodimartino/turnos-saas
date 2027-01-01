@@ -1,4 +1,4 @@
--- El índice viejo audit_log_calendar_scrub_idx ya no existe, el vigente (4 acciones) sí, y las funciones de
+-- El índice viejo audit_log_calendar_scrub_idx ya no existe, el vigente (5 acciones) sí, y las funciones de
 -- limpieza de Calendar siguen funcionando sin él (el detalle fino está en turnos_62 y platform_58).
 begin;
 select plan(8);
@@ -29,7 +29,7 @@ end
 $$;
 
 select ok(to_regclass('public.audit_log_calendar_scrub_idx') is null, 'el índice viejo ya no existe');  -- 1
-select ok(to_regclass('public.audit_log_calendar_scrub4_idx') is not null, 'el índice vigente de 4 acciones existe');  -- 2
+select ok(to_regclass('public.audit_log_calendar_scrub5_idx') is not null, 'el índice vigente de 5 acciones existe');  -- 2
 select is((select count(*) from pg_indexes where schemaname = 'public' and tablename = 'audit_log'  -- 3
              and indexdef like '%calendar_scrub_failed%'), 1::bigint,
   'queda un solo índice parcial de limpiezas de Calendar en audit_log');
