@@ -427,8 +427,53 @@
 }
 
 .clientes-repetido {
-  padding: var(--ui-e3);
+  font-size: 0.875rem;
+  font-weight: 700;
+  padding: var(--ui-e3) var(--ui-e4);
   border-radius: var(--ui-radio-grande);
   background: var(--ui-alerta-fondo);
   overflow-wrap: anywhere;
+}
+
+/* Las dos fichas que comparten un número, una debajo de la otra. */
+.clientes-recuadro {
+  display: grid;
+  margin-top: var(--ui-e3);
+  padding: var(--ui-e3) var(--ui-e4);
+  border: 1px solid var(--ui-linea);
+  border-radius: var(--ui-radio-grande);
+  overflow-wrap: anywhere;
+}
+
+.clientes-recuadro span:first-child {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+/* Con qué email se va a entrar después de unir: es lo que hay que mirar antes de confirmar. */
+.clientes-acceso {
+  display: grid;
+  margin: 0;
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio-grande);
+  background: var(--amarillo);
+  color: var(--tinta);
+  font-size: 0.875rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.clientes-acceso strong {
+  font-family: var(--f-titulo);
+  font-size: 1.25rem;
+}
+
+.clientes-sin-vuelta {
+  margin: 0;
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.clientes-recuadro + .clientes-repetido {
+  margin-top: var(--ui-e3);
 }

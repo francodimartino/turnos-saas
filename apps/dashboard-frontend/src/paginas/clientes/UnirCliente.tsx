@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorApi } from "../../api/cliente";
 import {
+  anticiparUnion,
   detalleCliente,
   LIMITE_CLIENTES,
   listarClientes,
@@ -9,9 +10,11 @@ import {
   type Cliente,
   type ClienteListado,
   type ResultadoUnion,
+  type UnionAnticipada,
 } from "../../api/clientes";
 import { NoSabemosSiSeGuardo } from "../../compartido/NoSabemosSiSeGuardo";
 import { Hoja } from "../../compartido/ui/Hoja";
+import { usePasoDeHoja } from "../../compartido/ui/pasoDeHoja";
 import { fallaAlGuardar } from "../../compartido/errores";
 import { formatearTelefono, textoDeBusqueda } from "./telefono";
 
@@ -28,6 +31,9 @@ interface Props {
   alCerrar?: (unidas: boolean) => void;
 }
 
+const EN_CONFLICTO =
+  "Las dos fichas tienen una cuenta distinta del mismo canal (por ejemplo, dos cuentas de Telegram o dos emails verificados). No se pueden unir sin decidir antes cuál es de la persona.";
+
 /** Mensaje de un rechazo según el código del backend: nunca se muestra el texto que mande el servidor. */
 export function mensajeDeUnion(e: unknown): string {
   if (!(e instanceof ErrorApi)) return "No se pudo unir las fichas. Probá de nuevo.";
@@ -37,7 +43,7 @@ export function mensajeDeUnion(e: unknown): string {
     case "cliente_anonimizado":
       return "Una de las fichas ya fue anonimizada y no se puede unir.";
     case "canal_en_conflicto":
-      return "Las dos fichas tienen una cuenta distinta del mismo canal (por ejemplo, dos cuentas de Telegram o dos emails verificados). No se pueden unir sin decidir antes cuál es de la persona.";
+      return EN_CONFLICTO;
     case "notas_demasiado_largas":
       return "Las notas de las dos fichas no entran juntas (hasta 1000 caracteres). Acortá las de una y volvé a unirlas: todavía no se unió nada.";
     case "cliente_no_encontrado":
@@ -51,6 +57,14 @@ export function mensajeDeUnion(e: unknown): string {
 export function mensajeDeBusqueda(e: unknown): string {
   if (e instanceof ErrorApi && e.estado === 403) return "No tenés permiso para ver los clientes.";
   return "No se pudo buscar las fichas. Probá de nuevo.";
+}
+
+/** Fallo al preguntar con qué email quedaría (todavía no se intentó unir nada). */
+export function mensajeDeAnticipo(e: unknown): string {
+  if (e instanceof ErrorApi && ["cliente_anonimizado", "cliente_no_encontrado"].includes(e.codigo ?? "")) {
+    return mensajeDeUnion(e);
+  }
+  return "No pudimos ver con qué email se va a entrar. Probá de nuevo.";
 }
 
 function nombre(c: Pick<ClienteListado, "name">): string {
@@ -79,13 +93,18 @@ function textoDeResumen(r: Resumen | undefined): string {
   if (!r) return "";
   const partes: string[] = [];
   if (r.visitas !== null) partes.push(`${r.visitas} ${r.visitas === 1 ? "visita" : "visitas"}`);
-  if (r.packs !== null) partes.push(`${r.packs} ${r.packs === 1 ? "pack" : "packs"}`);
+  if (r.packs !== null && r.packs > 0) partes.push(`${r.packs} ${r.packs === 1 ? "pack" : "packs"}`);
   return partes.join(" · ");
 }
 
 type Ficha = Pick<ClienteListado, "id" | "name" | "phone" | "email">;
 
-/** El segundo paso: elegir qué ficha queda, leer qué pasa con la otra y confirmar. */
+/** Lo que el servidor anticipa para la ficha elegida. */
+type Acceso =
+  | { para: string; que: "listo"; union: UnionAnticipada }
+  | { para: string; que: "fallo"; error: unknown };
+
+/** El segundo paso: elegir qué ficha queda, ver con qué email se va a entrar y confirmar. */
 function ElegirCualQueda({
   actual,
   otra,
@@ -93,6 +112,7 @@ function ElegirCualQueda({
   error,
   alElegir,
   alUnir,
+  alVolver,
 }: {
   actual: Ficha;
   otra: Ficha;
@@ -100,9 +120,15 @@ function ElegirCualQueda({
   error: string | null;
   alElegir: () => void;
   alUnir: (queda: Ficha, seVa: Ficha) => void;
+  alVolver: () => void;
 }) {
-  const [quedaId, setQuedaId] = useState(actual.id);
+  // Nada marcado al abrir: cuál queda lo decide quien está mirando.
+  const [quedaId, setQuedaId] = useState<string | null>(null);
   const [resumenes, setResumenes] = useState<Record<string, Resumen> | null>(null);
+  const [acceso, setAcceso] = useState<Acceso | null>(null);
+  const [intento, setIntento] = useState(0);
+  usePasoDeHoja(true, alVolver);
+
   useEffect(() => {
     let vigente = true;
     void Promise.all([resumenDe(actual.id), resumenDe(otra.id)]).then(([a, o]) => {
@@ -113,8 +139,26 @@ function ElegirCualQueda({
     };
   }, [actual.id, otra.id]);
 
-  const queda = quedaId === actual.id ? actual : otra;
-  const seVa = quedaId === actual.id ? otra : actual;
+  useEffect(() => {
+    if (quedaId === null) return;
+    let vigente = true;
+    anticiparUnion(quedaId, quedaId === actual.id ? otra.id : actual.id).then(
+      (union) => {
+        if (vigente) setAcceso({ para: quedaId, que: "listo", union });
+      },
+      (e: unknown) => {
+        if (vigente) setAcceso({ para: quedaId, que: "fallo", error: e });
+      },
+    );
+    return () => {
+      vigente = false;
+    };
+  }, [quedaId, intento, actual.id, otra.id]);
+
+  // Lo anticipado para otra elección no se muestra ni habilita nada.
+  const sabido = acceso?.para === quedaId ? acceso : null;
+  const union = sabido?.que === "listo" ? sabido.union : null;
+  const sePuede = union !== null && !union.en_conflicto;
 
   return (
     <div className="clientes-formulario" role="group" aria-label="Confirmar unión de fichas">
@@ -127,13 +171,14 @@ function ElegirCualQueda({
               name="ficha-que-queda"
               checked={f.id === quedaId}
               onChange={() => {
+                setAcceso(null);
                 setQuedaId(f.id);
                 alElegir();
               }}
             />
             <span>
               <strong>{nombre(f)}</strong>
-              <span>{[datosDeContacto(f), textoDeResumen(resumenes?.[f.id])].filter(Boolean).join(" · ")}</span>
+              <span>{[f.email || "Sin email", textoDeResumen(resumenes?.[f.id])].filter(Boolean).join(" · ")}</span>
             </span>
           </label>
         ))}
@@ -142,19 +187,45 @@ function ElegirCualQueda({
       {resumenes !== null && Object.values(resumenes).some((r) => r.visitas === null || r.packs === null) && (
         <p role="status">No pudimos cargar todas las visitas y los packs.</p>
       )}
-      <div className="clientes-advertencia">
-        <p>
-          Los turnos, packs, canales y avisos de «{nombre(seVa)}» ({datosDeContacto(seVa)}) pasan a «{nombre(queda)}» (
-          {datosDeContacto(queda)}) y la otra ficha queda anonimizada.
-        </p>
-        <p>
-          «{nombre(queda)}» conserva su nombre, teléfono, email y datos adicionales; solo completa los que le falten. Si
-          tenían un dato distinto, el de la otra ficha no se conserva.
-        </p>
-        <p>No se puede deshacer.</p>
+      {quedaId !== null && sabido === null && <p role="status">Buscando con qué email se va a entrar…</p>}
+      {/* La región está desde antes de que llegue el email: así el lector de pantalla lo anuncia. */}
+      <div role="status">
+        {sePuede && union.email !== null && (
+          <p className="clientes-acceso">
+            Con este email se van a ver los turnos y los datos de las dos <strong>{union.email}</strong>
+          </p>
+        )}
       </div>
+      {union?.en_conflicto && <p role="alert">{EN_CONFLICTO}</p>}
+      {sabido?.que === "fallo" && (
+        <>
+          <p role="alert">{mensajeDeAnticipo(sabido.error)}</p>
+          <button
+            type="button"
+            className="clientes-contorno"
+            onClick={() => {
+              setAcceso(null);
+              setIntento((n) => n + 1);
+            }}
+          >
+            Reintentar
+          </button>
+        </>
+      )}
+      <p className="clientes-sin-vuelta">No se puede deshacer.</p>
       {error && <p role="alert">{error}</p>}
-      <button type="button" className="clientes-primario" disabled={trabajando} onClick={() => alUnir(queda, seVa)}>
+      <button type="button" className="clientes-primario" disabled={trabajando} onClick={alVolver}>
+        Volver
+      </button>
+      <button
+        type="button"
+        className="clientes-contorno"
+        disabled={trabajando || !sePuede}
+        onClick={() => {
+          if (quedaId === actual.id) alUnir(actual, otra);
+          else alUnir(otra, actual);
+        }}
+      >
         {trabajando ? "Uniendo…" : "Unir fichas"}
       </button>
     </div>
@@ -228,8 +299,6 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
       {abierto && (
         <Hoja
           titulo={elegido ? "¿Cuál ficha queda?" : "¿Con cuál la unís?"}
-          // La segunda es una confirmación: se sale con "Volver"; la búsqueda, con "Cerrar".
-          textoCerrar={elegido ? "Volver" : "Cerrar"}
           alCerrar={() => cerrar()}
           // Con la unión en curso no se puede salir; una búsqueda sí se puede abandonar.
           bloqueada={trabajando && elegido !== null}
@@ -243,6 +312,7 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
                 error={error}
                 alElegir={() => setError(null)}
                 alUnir={(queda, seVa) => void confirmar(queda, seVa)}
+                alVolver={() => cerrar()}
               />
             ) : (
               <>
