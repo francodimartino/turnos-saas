@@ -219,9 +219,11 @@ begin
   end if;
   -- Quien conectó y la cuenta del perfil: el permiso puede ser de cualquiera de las dos.
   v_cuentas := pg_catalog.array_remove(array[v_retiro.cuenta, v_retiro.cuenta_vinculada], null);
-  v_usa := exists (select 1 from public.tenant_integrations ti
-                    where ti.tenant_id = v_ctx and ti.professional_id = v_retiro.professional_id
-                      and ti.integration_type = 'google_calendar');
+  -- Deciden las cuentas. Solo sin ninguna conocida, una conexión del mismo perfil impide revocar.
+  v_usa := pg_catalog.cardinality(v_cuentas) = 0
+    and exists (select 1 from public.tenant_integrations ti
+                 where ti.tenant_id = v_ctx and ti.professional_id = v_retiro.professional_id
+                   and ti.integration_type = 'google_calendar');
   -- Otro retiro de la cuenta impide revocar solo mientras le queden eventos por borrar: así, con dos a la vez, el
   -- último en terminar de borrar revoca.
   if not v_usa then

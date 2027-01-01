@@ -5,7 +5,7 @@
 -- las conexiones hechas en perfiles ajenos sin salir de su negocio; un permiso que usa la cuenta que conectó o la del
 -- perfil no se revoca; y el retiro sin revocar queda marcado y auditado.
 begin;
-select plan(26);
+select plan(30);
 
 -- A: dos owners y tres personas del equipo. B: la misma cuenta `ana` también trabaja ahí.
 insert into auth.users (id, email)
@@ -147,6 +147,35 @@ select is((select count(*) from public.audit_log
             where action = 'google_calendar_revocation_failed'
               and tenant_id = '00000000-0000-0000-0000-0000012800a1'), 1::bigint, 'queda auditado');
 select is((select count(*) from vault.secrets where name like 'cambio-128-3-%'), 0::bigint, 'el secret se borra igual');
+
+-- Deciden las cuentas del retiro, no el perfil
+insert into public.calendar_retiros (id, tenant_id, professional_id, cuenta, cuenta_vinculada, intentos,
+                                     proximo_intento_at, vence_at)
+select ('00000000-0000-0000-0000-0000012800e' || v.n)::uuid, '00000000-0000-0000-0000-0000012800a1',
+       '00000000-0000-0000-0000-0000012800b6', v.cuenta::uuid, v.cuenta::uuid, 1, now(), now() + interval '1 day'
+  from (values (1, '00000000-0000-0000-0000-0000012800c2'), (2, null)) v(n, cuenta);
+select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000012800a1', true) \gset
+select is(public.retiro_calendar_permiso_en_uso('00000000-0000-0000-0000-0000012800e1', 1), false,
+  'la conexión de otra cuenta en el mismo perfil no impide revocar la de quien se fue');
+select is(public.retiro_calendar_permiso_en_uso('00000000-0000-0000-0000-0000012800e2', 1), true,
+  'sin cuentas conocidas, la conexión del perfil sí lo impide');
+
+-- La cuenta que conectó en un perfil de otro negocio sin estar vinculada a él
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, is_active, aceptada_at) values
+  ('00000000-0000-0000-0000-0000012800d6', '00000000-0000-0000-0000-0000012800a2',
+   '00000000-0000-0000-0000-0000012800c5', true, true, now());
+insert into public.professionals (id, tenant_id, name) values
+  ('00000000-0000-0000-0000-0000012800b8', '00000000-0000-0000-0000-0000012800a2', 'Perfil 8');
+do $$ begin perform pg_temp.conectar(8, 5, 2); end $$;
+select set_config('app.current_actor_id', '00000000-0000-0000-0000-0000012800c5', true) \gset
+select is(public.cuenta_tiene_calendar_conectado(), true, 'cuenta la conexión que hizo en un perfil ajeno');
+insert into public.calendar_retiros (id, tenant_id, professional_id, cuenta, intentos, proximo_intento_at, vence_at)
+values ('00000000-0000-0000-0000-0000012800e3', '00000000-0000-0000-0000-0000012800a1',
+        '00000000-0000-0000-0000-0000012800b6', '00000000-0000-0000-0000-0000012800c5', 1, now(),
+        now() + interval '1 day');
+select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000012800a1', true) \gset
+select is(public.retiro_calendar_permiso_en_uso('00000000-0000-0000-0000-0000012800e3', 1), true,
+  'y por esa conexión no se revoca');
 
 select * from finish();
 rollback;

@@ -122,6 +122,7 @@ PROTECCIONES_DEL_CAMBIO = [
     ("retiro_calendar_permiso_en_uso", "array[v_retiro.cuenta, v_retiro.cuenta_vinculada]"),
     ("retiro_calendar_permiso_en_uso", "r.cuenta = any (v_cuentas) or r.cuenta_vinculada = any (v_cuentas)"),
     ("retiro_calendar_permiso_en_uso", "tu.auth_user_id = any (v_cuentas)"),
+    ("retiro_calendar_permiso_en_uso", "v_usa := pg_catalog.cardinality(v_cuentas) = 0 and exists"),
     ("retiro_calendar_permiso_en_uso", "return true;"),
     ("cuenta_tiene_calendar_conectado", "i.conectada_por = v_actor or p.tenant_user_id = v_ficha.id"),
     (
