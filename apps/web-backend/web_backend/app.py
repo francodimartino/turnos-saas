@@ -50,8 +50,14 @@ from web_backend import eventos
 from web_backend.config import Config
 from web_backend.contrato import declarar_cuerpos
 from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
-from web_backend.dependencias import CLAVE_TENANT_EN_SCOPE, MAX_PEDIDOS_SIMULTANEOS_IP
-from web_backend.entrada import MiddlewareLargoUrl, MiddlewareSinCuerpoEnLecturas
+from web_backend.dependencias import (
+    CLAVE_TENANT_EN_SCOPE,
+    ESPERA_POR_LUGAR_SEG,
+    MAX_PEDIDOS_EN_FILA_IP,
+    MAX_PEDIDOS_SIMULTANEOS_IP,
+    MiddlewarePedidoEnCurso,
+)
+from web_backend.entrada import MiddlewareLargoUrl, MiddlewarePlazoDelCuerpo, MiddlewareSinCuerpoEnLecturas
 from web_backend.errores_db import ERRORES_BASE_NO_DISPONIBLE, ERRORES_SERVICIO_OCUPADO
 from web_backend.rutas_acceso import router as router_acceso
 from web_backend.rutas_cambios import router as router_cambios
@@ -278,7 +284,9 @@ def crear_app(
     app.state.reloj = reloj
     app.state.turnstile = turnstile
     app.state.cliente_email = cliente_email
-    app.state.pedidos_simultaneos = PedidosSimultaneos(MAX_PEDIDOS_SIMULTANEOS_IP)
+    app.state.pedidos_simultaneos = PedidosSimultaneos(
+        MAX_PEDIDOS_SIMULTANEOS_IP, espera_seg=ESPERA_POR_LUGAR_SEG, max_en_fila=MAX_PEDIDOS_EN_FILA_IP
+    )
     app.state.tope_cambios_de_datos = LimitadorIntentos(MAX_CAMBIOS_DE_DATOS_HORA, 3600)
 
     def _parametros_invalidos(campos: list[str]) -> JSONResponse:
@@ -364,7 +372,10 @@ def crear_app(
     app.include_router(router_reportes)
 
     # El último en agregarse es el más externo:
-    # logs > headers > cabecera de origen > CORS > límite de body > origen > cuerpo en lecturas > URL > rutas.
+    # logs > headers > cabecera de origen > CORS > límite de body > origen > cuerpo en lecturas > URL > plazo del cuerpo
+    # > pedido en curso > rutas.
+    app.add_middleware(MiddlewarePedidoEnCurso)
+    app.add_middleware(MiddlewarePlazoDelCuerpo)
     app.add_middleware(MiddlewareLargoUrl)
     app.add_middleware(MiddlewareSinCuerpoEnLecturas)
     app.add_middleware(MiddlewareOrigen, origen_permitido=config.web_origin, config_ip=config.ip)

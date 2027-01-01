@@ -5,11 +5,12 @@ con enlaces en secuencia, no a la vez.
 """
 
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
 from platform_tenancy.pool import TAMANOS_POOL
 
-from web_backend import rutas_enlace
+from web_backend import dependencias
 from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
 from web_backend.dependencias import MAX_PEDIDOS_SIMULTANEOS_IP
 from web_backend.tests import test_aviso_hueco_unitario as hueco
@@ -102,8 +103,15 @@ async def test_reintentar_con_la_misma_clave_una_reserva_hecha_la_devuelve_aunqu
 @pytest.mark.parametrize("ruta", RUTAS_CON_TOPE_SIMULTANEO)
 async def test_con_el_cupo_de_la_ip_lleno_se_rechaza_antes_de_tomar_una_conexion(ruta):
     app, pool = app_de_prueba()
-    cuerpo = {"token": "A" * 43, "email": "ana@ejemplo.test", "codigo": "123456"}
-    cuerpo |= {"desde": "2026-11-09", "hasta": "2026-11-09", "inicio": "2026-11-09T10:00:00-03:00"}
+    if ruta.endswith("/sesion"):
+        cuerpo = {"email": "ana@ejemplo.test", "codigo": "123456"}
+    else:
+        cuerpo = {"token": "A" * 43}
+        if ruta.endswith("/horarios"):
+            cuerpo |= {"desde": "2026-11-09", "hasta": "2026-11-09"}
+        if ruta.endswith("/mover"):
+            cuerpo |= {"inicio": "2026-11-09T10:00:00-03:00"}
+    app.state.pedidos_simultaneos.espera_seg = 0.05
     ocupados = [app.state.pedidos_simultaneos.lugar(IP) for _ in range(MAX_PEDIDOS_SIMULTANEOS_IP)]
     for lugar in ocupados:
         lugar.__enter__()
@@ -117,17 +125,20 @@ async def test_una_ip_no_tiene_mas_pedidos_en_curso_que_el_maximo_y_al_terminar_
     assert TAMANOS_POOL["web"][1] > MAX_PEDIDOS_SIMULTANEOS_IP
     app, pool, _, token = turno._con_enlace()
     soltar, llenos, adentro = asyncio.Event(), asyncio.Event(), []
-    original = rutas_enlace.resolver_negocio
+    original = dependencias.tenant_tx
+    app.state.pedidos_simultaneos.espera_seg = 0.05
 
-    async def lento(*args, **kwargs):
+    @asynccontextmanager
+    async def lento(pool_, tenant_id):
         if len(adentro) < MAX_PEDIDOS_SIMULTANEOS_IP:
             adentro.append(1)
             if len(adentro) == MAX_PEDIDOS_SIMULTANEOS_IP:
                 llenos.set()
             await soltar.wait()
-        return await original(*args, **kwargs)
+        async with original(pool_, tenant_id) as conn:
+            yield conn
 
-    monkeypatch.setattr(rutas_enlace, "resolver_negocio", lento)
+    monkeypatch.setattr(dependencias, "tenant_tx", lento)
     en_curso = [asyncio.create_task(turno._pedir(app, token)) for _ in range(MAX_PEDIDOS_SIMULTANEOS_IP)]
     await asyncio.wait_for(llenos.wait(), timeout=5)
     antes = pool.adquisiciones
@@ -164,14 +175,15 @@ async def _editar(app, token, nombre):
     return await http(app).patch(MIS_DATOS, json={"nombre": nombre}, headers=_con_cookie(token, Origin=ORIGEN))
 
 
-async def test_los_cambios_de_datos_tienen_un_tope_por_ficha_y_por_hora_y_lo_que_no_cambia_no_cuenta():
+async def test_los_cambios_de_datos_tienen_un_tope_por_ficha_y_por_hora_cambien_algo_o_no():
     assert MAX_CAMBIOS_DE_DATOS_HORA == 20
     app, pool = app_de_prueba()
     token = await _sesion_abierta(app)
-    for n in range(MAX_CAMBIOS_DE_DATOS_HORA):
+    for n in range(MAX_CAMBIOS_DE_DATOS_HORA - 1):
         assert (await _editar(app, token, f"Ana {n % 2}")).status_code == 200
-    ultimo = f"Ana {(MAX_CAMBIOS_DE_DATOS_HORA - 1) % 2}"
-    assert (await _editar(app, token, ultimo)).status_code == 200  # sin diferencias no gasta ni se rechaza
+    ultimo = f"Ana {(MAX_CAMBIOS_DE_DATOS_HORA - 2) % 2}"
+    assert (await _editar(app, token, ultimo)).status_code == 200  # sin diferencias también gasta
+    assert (await _editar(app, token, ultimo)).status_code == 429
     auditadas = len(pool.conn.acceso.auditoria)
     r = await _editar(app, token, "Otra")
     assert (r.status_code, r.json()["detail"]["codigo"]) == (429, "demasiados_intentos"), r.text

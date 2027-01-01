@@ -60,7 +60,7 @@ interface Props {
   alCambiar: () => void;
   /** Título de la hoja, si quien la abre lo nombra distinto. */
   titulo?: string;
-  /** Se registró el envío a esa persona; `quedan` es a cuántas más se les puede escribir. */
+  /** Se registró el envío a esa persona; `quedan` es a cuántas más se les puede escribir, con las de las tandas que siguen. */
   alEnviar?: (clave: string, quedan: number) => void;
 }
 
@@ -75,6 +75,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
   const [destinatarios] = useState(() => destinatariosDe(tarea));
   const [borradores, setBorradores] = useState<Readonly<Record<string, Borrador>>>({});
   const [sinTelefono, setSinTelefono] = useState<Persona[] | null>(null);
+  const [restantes, setRestantes] = useState(0);
   const [fallos, setFallos] = useState<Readonly<Record<string, Fallo | null>>>({});
   const [textos, setTextos] = useState<Readonly<Record<string, string>>>({});
   const [preguntando, setPreguntando] = useState<Readonly<Record<string, boolean>>>({});
@@ -123,6 +124,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
         tarea.tipo === "hueco"
           ? borradoresDeHueco(hueco!).then((r) => {
               setBorradores(Object.fromEntries(r.borradores.map((b) => [b.end_customer_id, b])));
+              setRestantes(r.restantes);
               setSinTelefono(r.sin_telefono.map((s) => ({ clave: s.end_customer_id, nombre: s.customer_name ?? "Sin nombre" })));
             })
           : (tarea.tipo === "confirmar" ? borradorDeRecordatorio(clave) : borradorDeRecuperacion(clave)).then((b) => {
@@ -198,7 +200,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
       setRecienEnviado(persona.nombre);
       irAAbrir.current = true;
       setElegida(null);
-      alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length);
+      alEnviar?.(clave, personas.filter((p) => p.clave !== clave && escribible(p.clave)).length + restantes);
       alCambiar();
     } catch (e) {
       // Pudo haberse anotado: se saca la pregunta, que ofrecería repetirlo.
@@ -260,6 +262,12 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
           </li>
         ))}
       </ul>
+      {restantes > 0 && (
+        <p>
+          {restantes === 1 ? "Queda 1 persona más en espera." : `Quedan ${restantes} personas más en espera.`} Cuando mandes estos avisos, volvé a
+          abrirlos para preparar los siguientes.
+        </p>
+      )}
       {faltaPedir && !fallo && (
         <TrasUnMomento>
           <EstadoCargando />
@@ -279,7 +287,7 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
           )}
         </div>
       )}
-      {!faltaPedir && !actual && (
+      {!faltaPedir && !actual && restantes === 0 && (
         <p ref={final} className="mensajes-final" tabIndex={-1}>
           {terminado ? "Listo, marcaste todos como enviados." : "No hay a quién escribirle por WhatsApp."}
         </p>
