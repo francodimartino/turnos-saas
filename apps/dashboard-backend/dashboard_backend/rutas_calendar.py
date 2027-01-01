@@ -39,7 +39,7 @@ Seguridad del flujo:
   - El profesional del `state` tiene que ser activo y estar autorizado para esa sesión (se revisa antes de canjear el
     código).
   - Se guarda solo el `refresh_token`, por la función SECURITY DEFINER `store_professional_integration` (sin
-    escritura directa a `tenant_integrations`). Esa función y `delete_professional_integration` ya dejan la
+    escritura directa a `tenant_integrations`). Esa función y `desconectar_calendar_en_cola` ya dejan la
     auditoría (`connect_google_calendar`/`disconnect_google_calendar`, con el usuario que actuó y solo el id del
     profesional): acá no se registra de nuevo.
   - Ni el `code`, ni el `state`, ni los tokens van a logs, redirecciones o respuestas.

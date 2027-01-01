@@ -429,9 +429,9 @@ desde el dashboard, no Franco (§2.11.5).
   `CALENDAR_OAUTH_ENTORNO` (`desarrollo` o `produccion`) y `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION` (client ids de
   producción separados por comas). En `produccion` el `GOOGLE_OAUTH_CLIENT_ID` tiene que estar en esa lista; en
   `desarrollo` no puede estar. Si no se cumple, la app no arranca y el error nombra la variable.
-- **Guardado y auditoría:** solo el `refresh_token`, vía `store_professional_integration` / `delete_professional_integration`
-  (sin escritura directa a `tenant_integrations`) para conectar, y `desconectar_calendar_en_cola` para desconectar; esas funciones ya dejan `connect_google_calendar` /
-  `disconnect_google_calendar` en `audit_log`, por eso la ruta no audita de nuevo.
+- **Guardado y auditoría:** solo el `refresh_token`, vía `store_professional_integration` para conectar y
+  `desconectar_calendar_en_cola` para desconectar (sin escritura directa a `tenant_integrations`); esas funciones ya
+  dejan `connect_google_calendar` / `disconnect_google_calendar` en `audit_log`, por eso la ruta no audita de nuevo.
 - **Sin configurar Google** (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`,
   `CALENDAR_OAUTH_STATE_SECRET`, `CALENDAR_OAUTH_ENTORNO`, `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION`): iniciar y el callback responden 503 `calendar_no_configurado`; el estado informa
   `google_configurado: false` y desconectar sigue funcionando. La configuración se valida **al arrancar**: sin ninguna
@@ -468,8 +468,9 @@ desde el dashboard, no Franco (§2.11.5).
 
 ### Operación: revocación que falló
 
-Si Google no responde (red caída, 400, 5xx), la desconexión local ya está hecha y el enviador **reintenta** con espera
-creciente hasta 10 intentos o 24 horas. Si se agotan, el retiro queda `sin_revocar`, se borra el secret, se reporta a
+Si Google no responde bien (red caída, 5xx u otro error distinto de 400), la desconexión local ya está hecha y el
+enviador **reintenta** con espera creciente hasta 10 intentos o 24 horas. Un 400 no se reintenta: el enviador lo toma
+como un permiso ya revocado y cierra el retiro. Si se agotan, el retiro queda `sin_revocar`, se borra el secret, se reporta a
 Sentry y queda en `audit_log`; el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
 
 - **Encontrar las fallas** (nunca incluyen el token):

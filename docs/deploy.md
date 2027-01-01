@@ -508,7 +508,8 @@ desconectan desde el panel las que no correspondan.
 **Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y, en la
 misma transacción, anota la revocación en `calendar_retiros`; el enviador (que necesita la configuración de Google) la
 ejecuta contra `https://oauth2.googleapis.com/revoke`. El permiso que se pide es `calendar.events` y `openid`. Si Google
-no responde bien (red, 400, 5xx), se reintenta hasta 10 intentos o 24 horas; agotados, el token se borra y queda una
+no responde bien (red, 5xx u otro error distinto de 400), se reintenta hasta 10 intentos o 24 horas (un 400 se toma
+como permiso ya revocado y cierra el retiro sin reintentar); agotados, el token se borra y queda una
 fila `google_calendar_revocation_failed` en `audit_log`, sin el token, y un aviso en Sentry. Para cerrar ese acceso a
 mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con acceso a tu cuenta, elige la aplicación y
 quita el acceso; también puede hacerlo quien administra la plataforma desde el cliente OAuth de Google.

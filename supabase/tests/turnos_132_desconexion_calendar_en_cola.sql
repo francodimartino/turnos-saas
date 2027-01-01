@@ -4,7 +4,7 @@
 -- futuros, los ids de traspaso ni las limpiezas pendientes, ni los que se guarden después; al atenderlo no se revoca un permiso que usa otra
 -- conexión (otro negocio, o el mismo perfil que volvió a conectar); y solo `dashboard_service` la ejecuta.
 begin;
-select plan(22);
+select plan(23);
 
 -- A: Ana (1), con cuenta del panel, y Beto (2), sin cuenta. B: Carla (9), con la misma cuenta de Google que Ana.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000013200c1', 'ana.132@ejemplo.invalid');
@@ -98,6 +98,8 @@ do $$ begin perform pg_temp.conectar(1, 'google-local'); end $$;
 select is(pg_temp.en_uso(), true, 'volvió a conectar la misma cuenta antes de atenderlo: no se revoca');
 do $$ begin perform pg_temp.desconectar(1); perform pg_temp.conectar(1); end $$;
 select is(pg_temp.en_uso(), true, 'y sin saber qué cuenta conectó, tampoco');
+do $$ begin perform pg_temp.desconectar(1); perform pg_temp.conectar(1, 'google-otro'); end $$;
+select is(pg_temp.en_uso(), false, 'volvió a conectar otra cuenta de Google: el permiso anterior se revoca');
 delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000013200b1';
 
 select is(
