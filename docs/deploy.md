@@ -501,6 +501,10 @@ chequeo de `Origin`, completa la conexión. El `GET /calendar/callback` del back
 solo redirige al dashboard. El `state` va firmado, atado al usuario que inicia la conexión y es de un solo uso (un
 `state` reusado o de otro usuario se rechaza como `state_invalido`).
 
+**Conexiones guardadas antes de pedir `view_bookings`.** Migrar no retira la conexión de quien hoy no tiene ese permiso:
+solo se retira cuando se le quita después. Si la base ya tiene conexiones reales, se revisan antes de desplegar y se
+desconectan desde el panel las que no correspondan.
+
 **Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y, en la
 misma transacción, anota la revocación en `calendar_retiros`; el enviador (que necesita la configuración de Google) la
 ejecuta contra `https://oauth2.googleapis.com/revoke`. El permiso que se pide es `calendar.events` y `openid`. Si Google

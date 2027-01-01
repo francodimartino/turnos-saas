@@ -16,12 +16,12 @@ hablan con Google (iniciar y el callback) usan transacciones cortas y una conexi
 retiene una conexión del pool mientras espera a Google. `desconectar` no habla con
 Google: borra la integración y anota la revocación en la misma transacción.
 
-Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
-calendario sin permisos extra, salvo conectarlo, que pide `view_bookings` (403 `sin_permiso`; el owner lo tiene
-siempre). Para el de otro profesional del tenant, ver el estado o desconectar pide `manage_staff`;
-conectarlo (iniciar y completar el callback) pide owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el
-callback). El estado informa `puede_conectar` para que el panel oculte el botón. Un profesional de otro tenant o
-inexistente es 404.
+Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) ve y desconecta SU
+calendario sin permisos extra; para conectarlo necesita `view_bookings` (el owner lo tiene siempre). Sin ese permiso,
+iniciar responde 403 `permiso_denegado` y el callback 403 `sin_permiso`. Para el de otro profesional del tenant, ver el
+estado o desconectar pide `manage_staff`; conectarlo pide owner vivo (403 `sin_permiso_calendar` al iniciar y
+`sin_permiso` en el callback). El estado informa `puede_conectar` para que el panel oculte el botón. Un profesional de
+otro tenant o inexistente es 404.
 
 Seguridad del flujo:
   - La conexión se completa SOLO por `POST /calendar/callback`, que pasa por el chequeo de `Origin` del dashboard

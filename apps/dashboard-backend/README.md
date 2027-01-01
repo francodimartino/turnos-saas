@@ -411,7 +411,8 @@ desde el dashboard, no Franco (§2.11.5).
 | `DELETE /profesionales/{id}/calendar` | Desconecta y borra el secret de Vault, y deja la revocación del token en la cola del enviador; idempotente (`habia_conexion`). |
 
 - **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) ve y desconecta SU
-  calendario sin permisos extra; para conectarlo necesita `view_bookings` (403 `sin_permiso`; el owner lo tiene siempre).
+  calendario sin permisos extra; para conectarlo necesita `view_bookings` (403 `permiso_denegado` al iniciar y `sin_permiso` en el callback; el owner
+  lo tiene siempre).
   Perder ese permiso, o dejar de ser owner, retira las conexiones que la cuenta ya no podría hacer; reemplazar una conexión
   por otra cuenta de Google retira la anterior. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
   owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el callback); **ver el estado y desconectarlo**
