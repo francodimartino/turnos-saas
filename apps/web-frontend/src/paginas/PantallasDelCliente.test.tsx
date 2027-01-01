@@ -15,6 +15,7 @@ import { asentar, errorDePrueba, huecosDePrueba, instalarBackend, negocioConEqui
 import { falloAlGuardar, mensajeAlBorrar, mensajeAlVer } from "./misDatos/mensajes";
 import { falloDeTurno, mensajeAlListar } from "./misTurnos/mensajes";
 import { MoverTurno } from "./misTurnos/MoverTurno";
+import { calculado, escribirHoja, fondo } from "../test/estilos";
 
 /** Turno desde el enlace, Mis turnos y Mis datos: esperas, cierres, logo, área táctil y textos. */
 
@@ -162,13 +163,13 @@ describe("medidas con las hojas de estilo de la app", () => {
   const css = [primero, ...hojas.filter((h) => h !== primero)].map((h) => readFileSync(join(SRC, h), "utf8")).join("\n");
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = css;
+    escribirHoja(hoja, css);
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());
 
   /** 2.75rem es 44 px o más: la raíz de la web mide 17 px. */
-  const mide44 = (elemento: Element) => expect(["var(--ui-alto)", "2.75rem"]).toContain(getComputedStyle(elemento).minHeight);
+  const mide44 = (elemento: Element) => expect(calculado(elemento, "min-height")).toBe("46.75px");
 
   it("el alto táctil es de 2.75rem", () => {
     expect(css).toMatch(/--ui-alto:\s*2\.75rem/);
@@ -198,8 +199,9 @@ describe("medidas con las hojas de estilo de la app", () => {
   it("el logo mide 40 x 40, con radio 12, placa blanca y la imagen entera", async () => {
     abrir("mis-turnos", {}, LOGO);
     const imagen = await screen.findByRole("img", { name: "Logo de Barbería del Centro" });
-    const placa = getComputedStyle(imagen.closest(".logo")!);
-    expect([placa.width, placa.height, placa.borderRadius, placa.background || placa.backgroundColor]).toEqual(["40px", "40px", "12px", "var(--blanco)"]);
+    const logo = imagen.closest(".logo")!;
+    const placa = getComputedStyle(logo);
+    expect([placa.width, placa.height, placa.borderRadius, fondo(logo)]).toEqual(["40px", "40px", "12px", "rgb(255, 255, 255)"]);
     expect(css).toMatch(/--blanco:\s*#fff(fff)?\b/i);
     expect(getComputedStyle(imagen).objectFit).toBe("contain");
   });
