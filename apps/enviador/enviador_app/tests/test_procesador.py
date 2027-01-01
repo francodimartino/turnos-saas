@@ -915,15 +915,25 @@ class CorreoMedido(CorreoSimulado):
         super().__init__()
         self.en_curso = 0
         self.maximo = 0
+        self.soltar = asyncio.Event()
 
     async def enviar(self, destino_, asunto, texto, html=None, *, clave_idempotencia=None):
         self.en_curso += 1
         self.maximo = max(self.maximo, self.en_curso)
         try:
-            await asyncio.sleep(0.01)
+            await self.soltar.wait()
             self.enviados.append((destino_, asunto, texto))
         finally:
             self.en_curso -= 1
+
+
+async def _al_llegar_al_tope(correo, tope, procesando):
+    """Retiene los envíos hasta que haya `tope` en curso, deja que se sume el que no debería y recién ahí suelta."""
+    tarea = asyncio.ensure_future(procesando)
+    await hasta(lambda: correo.en_curso >= tope)
+    await ceder(500)
+    correo.soltar.set()
+    return await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)
 
 
 def _destinatarios_del_negocio(n, prefijo="p"):
@@ -938,7 +948,7 @@ async def test_una_fila_con_muchos_destinatarios_no_supera_el_tope_de_envios_sim
     m = _mundo((f, _destinatarios_del_negocio(40)))
     correo = CorreoMedido()
     proc, _, _ = _procesador(m, correo=correo, concurrencia_envios=4)
-    salida = await _procesar(proc, f)
+    salida = await _al_llegar_al_tope(correo, 4, _procesar(proc, f))
     assert len(correo.enviados) == 40 and salida.tipo == "enviada"
     assert correo.maximo == 4  # llegó al tope y no lo pasó
 
@@ -949,7 +959,7 @@ async def test_varias_filas_comparten_el_tope_de_envios_simultaneos():
     correo = CorreoMedido()
     proc, _, _ = _procesador(m, correo=correo, concurrencia_envios=6)
     lote = CredencialesDelLote()
-    salidas = await asyncio.gather(*(proc.procesar(f, lote) for f in filas))
+    salidas = await _al_llegar_al_tope(correo, 6, asyncio.gather(*(proc.procesar(f, lote) for f in filas)))
     assert len(correo.enviados) == 50 and {s.tipo for s in salidas} == {"enviada"}
     assert correo.maximo == 6
 
@@ -966,8 +976,8 @@ def _registros_de(m, canal):
 
 
 async def test_si_cortan_mientras_se_escribe_sent_en_el_log_el_mensaje_queda_enviado_y_no_se_reenvia(monkeypatch):
-    plazo = PlazoDeFila(monkeypatch)
     """El proveedor ya aceptó el mensaje cuando cae el plazo, justo en `record_notification_attempt(sent)`."""
+    plazo = PlazoDeFila(monkeypatch)
     f = fila(TENANT, intentos=1)
     m = _mundo((f, [telegram()]))
     m.colgar_sent_una_vez = True
@@ -1187,12 +1197,19 @@ async def test_la_limpieza_de_los_canales_cortados_en_el_ultimo_reclamo_se_hace_
     f = fila(TENANT, intentos=MAX_INTENTOS)
     destinos = _muchos_emails(40)
     m = _mundo((f, destinos))
-    m.demora_entrega = 0.05
+    m.sostener_entrega = asyncio.Event()
     correo = CorreoColgado(mundo=m)
     proc, _, _ = _procesador(
         m, correo=correo, plazo_fila_seg=PLAZO_QUE_VENCE_LA_PRUEBA, plazo_registro_seg=30.0, concurrencia_envios=1
     )
-    salida = await plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados)
+    tarea = asyncio.ensure_future(plazo.vencer_tras(_procesar(proc, f), lambda: correo.enviados))
+    await hasta(lambda: m.entregas_en_vuelo == 1)  # primero, la del canal que estaba en vuelo
+    m.sostener_entrega.set()
+    m.sostener_entrega.clear()  # suelta esa sola: las de la limpieza quedan retenidas
+    await hasta(lambda: m.entregas_en_vuelo >= 10)
+    await ceder(500)  # si se escribieran más de diez a la vez, ya habrían empezado
+    m.sostener_entrega.set()
+    salida = await tarea
     # 39 canales esperaban cupo y uno estaba en vuelo: se escriben de a diez a la vez (en serie, el máximo sería 1).
     # Se cuentan las que se superponen y no los segundos, que dependen de la carga de la máquina.
     assert m.entregas_a_la_vez == 10, m.entregas_a_la_vez

@@ -473,8 +473,7 @@ async def test_un_corte_a_mitad_de_la_llamada_no_cierra_la_fila_ni_guarda_nada()
     f, m, t, g, proc = _escenario()
     g.demora = 3600
     tarea = asyncio.ensure_future(_procesar(proc, f))
-    await hasta(lambda: g.pedidos_de_token > 0)
-    await asyncio.sleep(0.01)
+    await hasta(lambda: g.entrados > 0)  # el pedido del evento está en Google, sin respuesta
     tarea.cancel()
     with pytest.raises(asyncio.CancelledError):
         await tarea
@@ -503,9 +502,12 @@ async def test_un_corte_mientras_se_guarda_el_id_deja_la_escritura_terminar():
 
 async def test_dos_instancias_con_la_misma_fila_dejan_un_solo_evento():
     f, m, t, g, _ = _escenario()
-    g.demora = 0.02
+    g.retener = asyncio.Event()
     a, b = _procesador(m, g), _procesador(m, g)
-    salidas = await asyncio.gather(_procesar(a, f), _procesar(b, f))
+    tarea = asyncio.gather(_procesar(a, f), _procesar(b, f))
+    await hasta(lambda: g.entrados == 2)  # las dos están creando el evento a la vez
+    g.retener.set()
+    salidas = await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)
     tipos = [s.tipo for s in salidas]  # la que llega tarde ya no encuentra la fila abierta
     assert "enviada" in tipos and set(tipos) <= {"enviada", "cerrada"}
     assert g.creados == 1 and list(g.eventos) == [id_evento_de_turno(t["booking_id"])]

@@ -172,14 +172,13 @@ async def test_la_concurrencia_esta_acotada():
     m = Mundo()
     m.cola = _filas(6)
 
-    class Medido(ProcesadorFalso):
-        async def procesar(self, fila_, credenciales):
-            await asyncio.sleep(0.02)
-            return await super().procesar(fila_, credenciales)
-
-    proc = Medido()
+    proc = ProcesadorFalso(bloqueo=asyncio.Event())
     env = _enviador(m, proc, lote=6, concurrencia=2)
-    await env.ciclo(asyncio.Event())
+    ciclo = asyncio.ensure_future(env.ciclo(asyncio.Event()))
+    await hasta(lambda: proc.en_curso >= 2)
+    await ceder(500)  # si empezaran más de dos a la vez, ya habrían empezado
+    proc.bloqueo.set()
+    await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG)
     assert env.contadores.enviadas == 6 and proc.maximo_en_curso <= 2
 
 

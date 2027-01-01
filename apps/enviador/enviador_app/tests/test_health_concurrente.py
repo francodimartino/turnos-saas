@@ -8,7 +8,15 @@ from turnos_http import salud
 
 from enviador_app.app import crear_app
 from enviador_app.config import Config
-from enviador_app.tests.soporte import CorreoSimulado, Mundo, Reportes, Telegram
+from enviador_app.tests.soporte import (
+    CORTE_SI_SE_CUELGA_SEG,
+    CorreoSimulado,
+    Mundo,
+    Reportes,
+    Telegram,
+    ceder,
+    hasta,
+)
 from enviador_app.tests.test_app import ENTORNO
 
 
@@ -18,13 +26,15 @@ class MundoLento(Mundo):
         self.sondeos = 0
         self.en_uso = 0
         self.maximo = 0
+        self.soltar = asyncio.Event()
+        self.soltar.set()
 
     async def fetchrow(self, sql, *args):
         self.sondeos += 1
         self.en_uso += 1
         self.maximo = max(self.maximo, self.en_uso)
         try:
-            await asyncio.sleep(0.05)
+            await self.soltar.wait()
             return await super().fetchrow(sql, *args)
         finally:
             self.en_uso -= 1
@@ -49,7 +59,12 @@ async def test_cien_sondeos_concurrentes_hacen_una_sola_consulta_a_la_base():
     async with app.router.lifespan_context(app):
         usados_al_arrancar = mundo.sondeos  # la verificación del rol del arranque no cuenta
         cliente = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://enviador")
-        respuestas = await asyncio.gather(*(cliente.get("/health") for _ in range(100)))
+        mundo.soltar.clear()
+        pedidos = asyncio.gather(*(cliente.get("/health") for _ in range(100)))
+        await hasta(lambda: mundo.en_uso > 0)
+        await ceder(1000)  # los cien quedan esperando esa consulta: avanzan por vueltas del bucle, no por reloj
+        mundo.soltar.set()
+        respuestas = await asyncio.wait_for(pedidos, CORTE_SI_SE_CUELGA_SEG)
         assert {r.status_code for r in respuestas} == {200}
         assert mundo.sondeos - usados_al_arrancar == 1
         assert mundo.maximo == 1

@@ -522,6 +522,8 @@ class GoogleSimulado:
         self.error_de_red = None
         self.tras_crear = None  # corrutina que corre después de que Google creó el evento y antes de contestar
         self.demora = 0.0  # lo que tarda en contestar un pedido de eventos (3600 = no contesta)
+        self.entrados = 0  # pedidos de eventos que llegaron, aunque todavía no se hayan contestado
+        self.retener = None  # asyncio.Event: los pedidos de eventos no se contestan hasta que se abra
         self.creados = 0
         self.cliente = httpx.AsyncClient(transport=httpx.MockTransport(self._responder_async))
 
@@ -536,8 +538,11 @@ class GoogleSimulado:
             return httpx.Response(200, json={"access_token": "acceso-de-prueba", "expires_in": 3600})
         if self.error_de_red is not None:
             raise self.error_de_red
+        self.entrados += 1
         if self.demora:
             await asyncio.sleep(self.demora)
+        if self.retener is not None:
+            await self.retener.wait()
         evento = req.url.path.rsplit("/", 1)[-1]
         evento = None if evento == "events" else evento
         cuerpo = json.loads(req.content) if req.content else {}
