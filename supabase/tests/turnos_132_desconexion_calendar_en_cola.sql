@@ -4,7 +4,7 @@
 -- futuros, los ids de traspaso ni las limpiezas pendientes, ni los que se guarden después; al atenderlo no se revoca un permiso que usa otra
 -- conexión (otro negocio, o el mismo perfil que volvió a conectar); y solo `dashboard_service` la ejecuta.
 begin;
-select plan(23);
+select plan(26);
 
 -- A: Ana (1), con cuenta del panel, y Beto (2), sin cuenta. B: Carla (9), con la misma cuenta de Google que Ana.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000013200c1', 'ana.132@ejemplo.invalid');
@@ -94,6 +94,16 @@ select is(pg_temp.en_uso(), true, 'otro negocio tiene un retiro pendiente de esa
 delete from public.calendar_retiro_eventos where retiro_id = '00000000-0000-0000-0000-000001320091';
 select is(pg_temp.en_uso(), false, 'sin eventos por borrar, ese retiro ya no lo impide');
 delete from public.calendar_retiros where id = '00000000-0000-0000-0000-000001320091';
+-- Un retiro de la misma cuenta del panel pero de otra cuenta de Google no la usa, aunque le queden eventos.
+insert into public.calendar_retiros (id, tenant_id, professional_id, cuenta, cuenta_google, proximo_intento_at,
+                                     vence_at)
+values ('00000000-0000-0000-0000-000001320092', '00000000-0000-0000-0000-0000013200a2',
+        '00000000-0000-0000-0000-0000013200b9', '00000000-0000-0000-0000-0000013200c1', 'google-ajeno',
+        now() + interval '1 hour', now() + interval '1 day');
+insert into public.calendar_retiro_eventos (retiro_id, tenant_id, booking_id, event_id)
+values ('00000000-0000-0000-0000-000001320092', '00000000-0000-0000-0000-0000013200a2', gen_random_uuid(), 'ajeno-132');
+select is(pg_temp.en_uso(), false, 'un retiro de otra cuenta de Google con eventos no impide revocar');
+delete from public.calendar_retiros where id = '00000000-0000-0000-0000-000001320092';
 do $$ begin perform pg_temp.conectar(1, 'google-local'); end $$;
 select is(pg_temp.en_uso(), true, 'volvió a conectar la misma cuenta antes de atenderlo: no se revoca');
 do $$ begin perform pg_temp.desconectar(1); perform pg_temp.conectar(1); end $$;
@@ -117,6 +127,37 @@ select is((select public.retiro_calendar_permiso_en_uso(c.id, c.intentos)
              join public.calendar_retiros r on r.id = c.id
             where r.professional_id = '00000000-0000-0000-0000-0000013200b2'), true,
   'reconectado sin datos: no se revoca');
+
+-- Dos owners sobre un perfil sin cuenta: el segundo vuelve a conectar, sin dato de Google, antes de que se atienda.
+delete from public.calendar_retiros where estado = 'pendiente';
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000013200c2', 'uno.132@ejemplo.invalid'),
+  ('00000000-0000-0000-0000-0000013200c3', 'dos.132@ejemplo.invalid');
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, is_active, aceptada_at) values
+  ('00000000-0000-0000-0000-0000013200d2', '00000000-0000-0000-0000-0000013200a1',
+   '00000000-0000-0000-0000-0000013200c2', true, true, now()),
+  ('00000000-0000-0000-0000-0000013200d3', '00000000-0000-0000-0000-0000013200a1',
+   '00000000-0000-0000-0000-0000013200c3', true, true, now());
+insert into public.professionals (id, tenant_id, name)
+values ('00000000-0000-0000-0000-0000013200b3', '00000000-0000-0000-0000-0000013200a1', 'Dani');
+do $$ begin
+  perform set_config('app.current_actor_id', '00000000-0000-0000-0000-0000013200c2', true);
+  perform pg_temp.conectar(3, 'google-dani');
+  perform pg_temp.desconectar(3);
+  perform set_config('app.current_actor_id', '00000000-0000-0000-0000-0000013200c3', true);
+  perform pg_temp.conectar(3);
+  perform set_config('app.current_actor_id', '', true);
+end $$;
+select results_eq(
+  $$select cuenta, cuenta_vinculada from public.calendar_retiros
+     where professional_id = '00000000-0000-0000-0000-0000013200b3'$$,
+  $$values ('00000000-0000-0000-0000-0000013200c2'::uuid, null::uuid)$$,
+  'el retiro es de quien había conectado');
+select is((select public.retiro_calendar_permiso_en_uso(c.id, c.intentos)
+             from public.reclamar_retiro_calendar(600) c
+             join public.calendar_retiros r on r.id = c.id
+            where r.professional_id = '00000000-0000-0000-0000-0000013200b3'), true,
+  'otro owner volvió a conectar el perfil sin decir con qué cuenta de Google: no se revoca');
 
 do $$ begin perform set_config('app.current_tenant_id', '', true); end $$;
 select throws_ok($$select public.desconectar_calendar_en_cola('00000000-0000-0000-0000-0000013200b2')$$, '42501', null,
