@@ -171,17 +171,17 @@ export function cambiandoseDeSesion(): boolean {
   return cambiosEnCurso > 0;
 }
 
-/** La marca de los pedidos que la pantalla hace sola: el que dispara uno de esos tampoco cuenta como uso. */
-const marcasDe = (automatico: boolean): Readonly<Record<string, string>> =>
-  automatico ? { "X-Pedido-Automatico": "1" } : {};
-
 /** `POST /auth/refrescar`. Lanza si no hubo respuesta. */
 function pedirRefresco(automatico: boolean): Promise<Response> {
   const negocio = negocioActivo();
   return fetch(`${URL_API}/auth/refrescar`, {
     method: "POST",
     credentials: "include",
-    headers: { ...(negocio === null ? {} : { "X-Negocio-Id": negocio }), ...marcasDe(automatico) },
+    headers: {
+      ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+      // La renovación que dispara un pedido automático tampoco cuenta como uso.
+      ...(automatico ? { "X-Pedido-Automatico": "1" } : {}),
+    },
   });
 }
 
@@ -202,7 +202,9 @@ function darPorPerdida(): void {
  */
 async function comprobarPersona(sesion: number, automatico: boolean, puedeRenovar = true): Promise<boolean> {
   if (!sinComprobar) return true;
-  const r = await enviar(rutaDeIdentidad, "GET", undefined, null, undefined, marcasDe(automatico));
+  // La comprobación que dispara un pedido automático tampoco cuenta como uso.
+  const marca = automatico ? { "X-Pedido-Automatico": "1" } : undefined;
+  const r = await enviar(rutaDeIdentidad, "GET", undefined, null, undefined, marca);
   if (sesion !== sesiones) return false;
   if (r.ok) {
     const actual: unknown = await r.json().catch(() => null);
