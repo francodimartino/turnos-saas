@@ -407,6 +407,36 @@ async def _exigir_que_las_notas_entren(
         raise ErrorUnionNotasLargas
 
 
+async def anticipar_union(
+    conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbida_id: uuid.UUID
+) -> dict[str, Any]:
+    """Con qué email quedaría la ficha al unirlas, sin cambiar nada (el permiso ya está verificado).
+
+    `en_conflicto` avisa que la unión se va a rechazar (el mismo canal verificado con identificadores distintos, o el
+    email verificado ya es de una tercera ficha); en ese caso `email` es null.
+    """
+    if principal_id == absorbida_id:
+        raise ErrorUnionMismaFicha
+    ids = [principal_id, absorbida_id]
+    fichas = {f["id"]: f for f in await conn.fetch(c.SQL_FICHAS_PARA_UNIR, tenant_id, ids)}
+    if len(fichas) != 2:
+        raise ErrorClienteInexistente
+    if any(f["deleted_at"] is not None for f in fichas.values()):
+        raise ErrorUnionClienteAnonimizado
+    canales = await conn.fetch(c.SQL_CANALES_VERIFICADOS, tenant_id, ids)
+    de_queda = {(x["canal"], x["identificador"]) for x in canales if x["end_customer_id"] == principal_id}
+    de_otra = {(x["canal"], x["identificador"]) for x in canales if x["end_customer_id"] == absorbida_id}
+    conflicto = any(a == b and i != j for a, i in de_queda for b, j in de_otra)
+    email = c.email_tras_unir(
+        fichas[principal_id]["email"],
+        fichas[absorbida_id]["email"],
+        [x["identificador"] for x in canales if x["canal"] == "email"],
+    )
+    if not conflicto and email is not None:
+        conflicto = await conn.fetchval(c.SQL_EMAIL_DE_UNA_TERCERA, tenant_id, email, ids) is not None
+    return {"email": None if conflicto else email, "en_conflicto": conflicto}
+
+
 async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbida_id: uuid.UUID) -> dict[str, Any]:
     """Une dos fichas de la misma persona dentro de la transacción del endpoint (el permiso ya está verificado).
 
