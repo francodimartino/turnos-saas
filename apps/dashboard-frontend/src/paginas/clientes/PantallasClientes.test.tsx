@@ -506,6 +506,27 @@ describe("unir fichas", () => {
     ]);
   });
 
+  it.each([
+    ["nuevo@ejemplo.test", /Ana Pérez.*nuevo@ejemplo\.test/],
+    [null, /Ana Pérez.*Sin email/],
+  ])("tras el aviso, los renglones se vuelven a pedir y no queda el email viejo (ahora %s)", async (despues, renglon) => {
+    let cambiado = false;
+    const { u } = montar({
+      "GET /clientes/c-1": () => ({ cuerpo: { ...FICHA_ANA, email: cambiado ? despues : FICHA_ANA.email } }),
+      "POST /clientes/c-1/unir": () => {
+        cambiado = true;
+        return EMAIL_CAMBIADO;
+      },
+    });
+    const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
+    expect(within(hoja).getByRole("radio", { name: /Ana/ })).toHaveAccessibleName(/ana@ejemplo\.com/);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    await waitFor(() => expect(within(hoja).getByRole("radio", { name: /Ana/ })).toHaveAccessibleName(renglon));
+    expect(within(hoja).getByRole("radio", { name: /Ana/ })).not.toHaveAccessibleName(/ana@ejemplo\.com/);
+    expect(within(hoja).getByRole("radio", { name: /Beto/ })).toHaveAccessibleName(/Sin email/);
+  });
+
   it("con la unión en curso avisa y no deja salir; el error no queda para la próxima", async () => {
     const envio = retenida({ status: 409, cuerpo: { detail: { codigo: "canal_en_conflicto", mensaje: "x" } } });
     const { u } = montar({ "POST /clientes/c-1/unir": envio.manejador });
