@@ -48,6 +48,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   bookings_cancelled_in_bulk: "Cancelación de varios turnos",
   calendar_scrub_discarded: "Limpieza de Calendar descartada",
   calendar_scrub_failed: "Limpieza de Calendar fallida",
+  calendar_scrub_pending: "Limpieza de Calendar anotada",
   calendar_scrub_resolved: "Limpieza de Calendar resuelta",
   calendar_scrub_retry_failed: "Reintento de limpieza de Calendar fallido",
   calendar_sync_failed: "Sincronización con Calendar fallida",

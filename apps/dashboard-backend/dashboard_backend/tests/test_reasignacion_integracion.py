@@ -278,3 +278,34 @@ async def test_cancelar_mientras_se_pasa_el_turno_cancela_en_vez_de_decir_que_no
 
     assert r.status_code == 200, r.text
     assert await db_superuser.fetchval("select status from public.bookings where id = $1", turno) == "cancelled"
+
+
+async def test_dos_pedidos_a_la_vez_no_superan_el_tope_de_traspasos_del_dia(
+    conectar_como,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    turno = await _turno(db_superuser, negocio, INICIO)
+    traspasado = "select public.audit_log_append($1, 'system', null, 'booking_reassigned', 'bookings', $2, '{}')"
+    for _ in range(4):
+        await db_superuser.fetchval(traspasado, negocio["tenant"], turno)
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(await conectar_como("dashboard_service")))
+    otro = db_superuser.transaction()
+    await otro.start()
+    await db_superuser.execute("select 1 from public.bookings where id = $1 for update", turno)
+    await db_superuser.fetchval(traspasado, negocio["tenant"], turno)  # el quinto, todavía sin confirmar
+    pedido = asyncio.ensure_future(
+        http(app).post(
+            _ruta(negocio["profesional"]),
+            headers=_h(escenario, "owner"),
+            json=_pedido((turno, negocio["pedro"])),
+        )
+    )
+    await asyncio.sleep(1)  # el pedido queda esperando el candado del turno
+    await otro.commit()
+
+    r = await pedido
+
+    assert r.status_code == 200, r.text
+    assert [p["motivo"] for p in r.json()["no_pasados"]] == ["tope_diario_de_traspasos"], r.text

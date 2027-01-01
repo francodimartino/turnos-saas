@@ -141,6 +141,7 @@ class Mundo:
         self.falla_guardar_evento = None
         self.falla_reclamo_vigente = None
         self.cambios_al_estado = []  # cambian el turno tras la próxima lectura del reclamo
+        self.calendarios_de_sobrantes = []  # de quién era el calendario de cada sobrante (None: la persona del turno)
         self.sobrante_rechazado = False  # `registrar_sobrante_calendar` devuelve false
         self.sobrantes = []  # (tenant, fila, evento, motivo) de cada `registrar_sobrante_calendar`
         self.antes_de_guardar = []  # corutinas (una por guardado) que corren justo antes de que la base responda
@@ -320,7 +321,8 @@ class Conexion(TransaccionPorExecute):
         if "registrar_sobrante_calendar" in sql:
             if self.m.sobrante_rechazado or args[0] not in self.m.turno_de_fila:
                 return False  # la base solo registra sobre filas de Calendar del negocio del contexto
-            self.m.sobrantes.append((self.contexto, *args))
+            self.m.sobrantes.append((self.contexto, *args[:3]))
+            self.m.calendarios_de_sobrantes.append(args[3])
             return True
         if "guardar_evento_calendar" in sql:
             if self.m.antes_de_guardar:
@@ -329,7 +331,7 @@ class Conexion(TransaccionPorExecute):
                 await asyncio.sleep(self.m.demora_guardar_evento)
             if self.m.falla_guardar_evento is not None:
                 raise self.m.falla_guardar_evento
-            id_, reclamo, evento, previo = args
+            id_, reclamo, evento, previo, profesional = args
             self.m.reclamos_calendario.append(reclamo)
             if id_ in self.m.filas_cerradas:
                 return False  # la base real solo escribe filas `pending`
@@ -337,7 +339,9 @@ class Conexion(TransaccionPorExecute):
                 return False  # otra instancia reclamó la fila: la base no escribe
             self.m.guardados.append((self.contexto, id_, evento, previo))
             turno = self.m.turnos.get(self.m.turno_de_fila.get(id_))
-            if turno is None or turno["evento_id"] != previo or turno["evento_id"] == evento:
+            if turno is None or turno["profesional_id"] != profesional:
+                return False  # ya no es de la persona en cuyo calendario se creó
+            if turno["evento_id"] != previo or turno["evento_id"] == evento:
                 return False
             turno["evento_id"] = evento
             return True

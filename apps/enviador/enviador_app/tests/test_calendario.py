@@ -644,6 +644,52 @@ async def test_si_no_se_puede_retirar_el_sobrante_queda_visible_con_su_id():
     assert m.fallos_calendario == [(str(TENANT), f["id"], "http_503", propio)]
 
 
+OTRA_PERSONA = uuid.UUID(int=4242)
+
+
+async def test_si_el_turno_cambia_de_persona_mientras_se_crea_no_queda_el_evento_en_el_calendario_anterior():
+    f, m, t, g, proc = _escenario()
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def lo_pasan_a_otra_persona():
+        t["profesional_id"] = OTRA_PERSONA  # sin id guardado: el traspaso lo dejó vacío
+
+    g.tras_crear = lo_pasan_a_otra_persona
+    await _procesar(proc, f)
+    assert propio not in g.eventos and g.eventos == {}
+    assert t["evento_id"] is None and "DELETE" in g.metodos()
+    assert m.sobrantes == []
+
+
+async def test_si_no_se_puede_borrar_del_calendario_anterior_queda_anotado_a_nombre_de_esa_persona():
+    f, m, t, g, proc = _escenario()
+    anterior = t["profesional_id"]
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def lo_pasan_y_google_falla():
+        t["profesional_id"] = OTRA_PERSONA
+        g.errores = [503]
+
+    g.tras_crear = lo_pasan_y_google_falla
+    await _procesar(proc, f)
+    assert [s[2] for s in m.sobrantes] == [propio]
+    assert m.calendarios_de_sobrantes == [anterior]
+    assert t["evento_id"] is None
+
+
+async def test_con_el_reclamo_perdido_y_otra_persona_el_evento_se_borra_del_calendario_donde_se_creo():
+    f, m, t, g, proc = _escenario(intentos=1)
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def lo_pasan_y_otra_instancia_reclama():
+        t["profesional_id"] = OTRA_PERSONA
+        m.reclamo_de_fila[f["id"]] = 2
+
+    m.antes_de_guardar.append(lo_pasan_y_otra_instancia_reclama)
+    await _procesar(proc, f)
+    assert propio not in g.eventos and m.sobrantes == []
+
+
 async def test_si_otra_instancia_guarda_el_mismo_id_determinístico_no_se_retira_nada():
     f, m, t, g, proc = _escenario()
     propio = id_evento_de_turno(t["booking_id"])

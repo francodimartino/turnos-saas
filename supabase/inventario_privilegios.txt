@@ -71,6 +71,7 @@ dashboard_service | funcion | public.listar_negocios_de_cuenta() | EXECUTE
 dashboard_service | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
 dashboard_service | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE
 dashboard_service | funcion | public.store_professional_integration(p_integration_type text, p_professional_id uuid, p_config jsonb, p_secret text) | EXECUTE
+dashboard_service | funcion | public.traspasos_de_hoy(p_booking_id uuid) | EXECUTE
 dashboard_service | funcion | public.unir_end_customers(p_principal uuid, p_absorbida uuid) | EXECUTE
 dashboard_service | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
 dashboard_service | tabla | public.availability_blocks | DELETE,INSERT,SELECT,UPDATE
@@ -103,7 +104,7 @@ enviador | funcion | public.consultar_entregas_outbox(p_id uuid) | EXECUTE
 enviador | funcion | public.eventos_retiro_calendar(p_id uuid, p_intentos integer) | EXECUTE
 enviador | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
 enviador | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
-enviador | funcion | public.guardar_evento_calendar(p_outbox_id uuid, p_reclamo integer, p_evento_id text, p_evento_previo text) | EXECUTE
+enviador | funcion | public.guardar_evento_calendar(p_outbox_id uuid, p_reclamo integer, p_evento_id text, p_evento_previo text, p_profesional_id uuid) | EXECUTE
 enviador | funcion | public.leer_turno_calendar(p_outbox_id uuid) | EXECUTE
 enviador | funcion | public.marcar_evento_retirado(p_id uuid, p_intentos integer, p_evento_id text) | EXECUTE
 enviador | funcion | public.motivo_rechazo_outbox(p_outbox_id uuid) | EXECUTE
@@ -113,7 +114,7 @@ enviador | funcion | public.record_notification_attempt(p_end_customer_id uuid, 
 enviador | funcion | public.registrar_entrega_outbox(p_id uuid, p_clave text, p_estado text, p_error text) | EXECUTE
 enviador | funcion | public.registrar_entrega_reclamada(p_id uuid, p_reclamo integer, p_clave text, p_estado text, p_error text) | EXECUTE
 enviador | funcion | public.registrar_fallo_calendar(p_outbox_id uuid, p_reclamo integer, p_motivo text, p_evento_id text, p_inferir_evento boolean) | EXECUTE
-enviador | funcion | public.registrar_sobrante_calendar(p_outbox_id uuid, p_evento_id text, p_motivo text) | EXECUTE
+enviador | funcion | public.registrar_sobrante_calendar(p_outbox_id uuid, p_evento_id text, p_motivo text, p_profesional_id uuid) | EXECUTE
 enviador | funcion | public.reprogramar_retiro_calendar(p_id uuid, p_intentos integer) | EXECUTE
 enviador | funcion | public.resolve_outbox_delivery(p_outbox_id uuid) | EXECUTE
 enviador | funcion | public.retiro_calendar_permiso_en_uso(p_id uuid, p_intentos integer) | EXECUTE
