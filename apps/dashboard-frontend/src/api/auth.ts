@@ -1,4 +1,4 @@
-import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, avisandoAlResto, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, avisandoAlResto, leyendoIdentidad, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
 import { avisarCambioDeSesion } from "./avisoDeSesion";
 import { olvidarNegocio } from "./negocioActivo";
 
@@ -54,7 +54,7 @@ export function login(
 
 /** De quién es la sesión cuando `/auth/sesion` la rechaza, como a una cuenta invitada que todavía no tiene negocio. */
 export async function identificarCuenta(): Promise<void> {
-  const cuenta = await solicitar<Esquemas["CuentaOut"]>("/auth/cuenta");
+  const cuenta = await leyendoIdentidad(() => solicitar<Esquemas["CuentaOut"]>("/auth/cuenta"));
   recordarPersona(cuenta.user_id, "/auth/cuenta");
 }
 
@@ -152,7 +152,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
-  const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  const sesion = desdeRespuesta(await leyendoIdentidad(() => solicitar<Esquemas["SesionOut"]>("/auth/sesion")));
   recordarPersona(sesion.userId);
   return sesion;
 }

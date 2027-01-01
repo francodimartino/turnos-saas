@@ -4,7 +4,9 @@
  */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { login, verificarMfa } from "../api/auth";
 import { ErrorApi, solicitar } from "../api/cliente";
 import { fijarNegocio, negocioActivo } from "../api/negocioActivo";
 import { entregar, enviados, instalarCanal, vaciarCanal } from "../test/canalFalso";
@@ -26,6 +28,7 @@ let faltaMfa: boolean;
 beforeEach(() => {
   quien = "ana";
   faltaMfa = false;
+  mostrados = [];
   vaciarCanal();
   window.localStorage.clear();
 });
@@ -65,8 +68,16 @@ function servidor(rutas: Record<string, ManejadorFalso | RespuestaFalsa[]> = {})
   });
 }
 
+/** Todo lo que llegó a mostrar la primera pestaña. */
+let mostrados: string[];
+let recargar: () => Promise<unknown>;
+
 function Pantalla() {
-  const { estado } = useSesion();
+  const { estado, recargar: volverALeer } = useSesion();
+  useEffect(() => {
+    recargar = volverALeer;
+  });
+  mostrados.push(estado.estado === "activa" ? estado.sesion.userId : estado.estado);
   if (estado.estado !== "activa") return <p data-testid="estado">{estado.estado}</p>;
   return (
     <div key={estado.sesion.userId}>
@@ -100,6 +111,7 @@ async function segundaPestana() {
   return {
     ingresar: (nombre: string) => act(() => conSuPropioNegocio(() => auth.login(`${nombre}@n.com`, "clave"))),
     salir: () => act(() => conSuPropioNegocio(() => auth.cerrarSesion())),
+    fijarContrasena: () => act(() => conSuPropioNegocio(() => auth.fijarContrasena("enlace", "clave"))),
     verificar: () => act(() => conSuPropioNegocio(() => auth.verificarMfa("f", "123456"))),
   };
 }
@@ -391,6 +403,154 @@ describe("el aviso no llegó", () => {
     await llegaElAviso();
 
     await enPantalla("berta");
+  });
+});
+
+type Otra = Awaited<ReturnType<typeof segundaPestana>>;
+const AVISOS: [string, () => Promise<unknown>][] = [
+  ["el canal", llegaElAviso],
+  ["el almacenamiento", () => act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: "marca-de-sesion" })))],
+];
+const CAMBIOS: [string, (otra: Otra) => Promise<unknown>, string][] = [
+  ["ingresa otra persona", (otra) => otra.ingresar("berta"), "berta"],
+  ["sale", (otra) => otra.salir(), "anonima"],
+];
+
+describe("el aviso llega mientras se lee de quién es la sesión", () => {
+  /** Retiene la lectura número `cual` de la sesión y deja pasar las demás. */
+  function reteniendo(cual: number) {
+    const lenta = retenida();
+    let cargas = 0;
+    const api = servidor({ "GET /auth/sesion": () => (++cargas === cual ? lenta.manejador() : sesion()) });
+    return { api, lenta };
+  }
+
+  describe.each(AVISOS)("por %s", (_canal, avisar) => {
+    it.each(CAMBIOS)("en la carga inicial, si %s, la respuesta anterior no se usa", async (_n, cambiar, queda) => {
+      const { api, lenta } = reteniendo(1);
+      render(
+        <ProveedorSesion>
+          <Pantalla />
+        </ProveedorSesion>,
+      );
+      await waitFor(() => expect(api.cuantas("GET /auth/sesion")).toBe(1));
+      const vieja = sesion();
+      await cambiar(await segundaPestana());
+      await avisar();
+      await lenta.responder(vieja);
+
+      await enPantalla(queda);
+      expect(mostrados).not.toContain("ana");
+      expect(api.cuantas("POST /turnos")).toBe(0);
+    });
+
+    it.each(CAMBIOS)("tras el ingreso propio, si %s, la respuesta anterior no se usa", async (_n, cambiar, queda) => {
+      quien = null;
+      const { api, lenta } = reteniendo(2);
+      render(
+        <ProveedorSesion>
+          <Pantalla />
+        </ProveedorSesion>,
+      );
+      await enPantalla("anonima");
+      await act(async () => void (await login("ana@n.com", "clave")));
+      let lectura: Promise<unknown> = Promise.resolve();
+      act(() => void (lectura = recargar()));
+      await waitFor(() => expect(api.cuantas("GET /auth/sesion")).toBe(2));
+      const vieja = sesion();
+      await cambiar(await segundaPestana());
+      await avisar();
+      await lenta.responder(vieja);
+      await act(async () => void (await lectura));
+
+      await enPantalla(queda);
+      expect(mostrados).not.toContain("ana");
+      expect(api.cuantas("POST /turnos")).toBe(0);
+    });
+  });
+
+  it("aunque el aviso no llegue, la marca alcanza para descartar la respuesta", async () => {
+    const { api, lenta } = reteniendo(1);
+    render(
+      <ProveedorSesion>
+        <Pantalla />
+      </ProveedorSesion>,
+    );
+    await waitFor(() => expect(api.cuantas("GET /auth/sesion")).toBe(1));
+    const vieja = sesion();
+    await (await segundaPestana()).ingresar("berta");
+    await lenta.responder(vieja);
+
+    await enPantalla("berta");
+    expect(mostrados).not.toContain("ana");
+  });
+
+  it("una comprobación rechazada que quedó vieja se repite sola", async () => {
+    const { lenta } = reteniendo(2);
+    await primeraPestana();
+    const otra = await segundaPestana();
+    await otra.ingresar("berta");
+    faltaMfa = true;
+    await llegaElAviso();
+    await otra.verificar();
+    await llegaElAviso();
+    await lenta.responder(MFA);
+
+    await enPantalla("berta");
+  });
+});
+
+describe("a mitad del segundo factor propio", () => {
+  it("si otra pestaña ingresó, el código no sale", async () => {
+    quien = null;
+    const api = servidor();
+    render(
+      <ProveedorSesion>
+        <Pantalla />
+      </ProveedorSesion>,
+    );
+    await enPantalla("anonima");
+    await act(async () => void (await login("ana@n.com", "clave")));
+    await (await segundaPestana()).ingresar("berta");
+    await llegaElAviso();
+    await act(async () => {
+      await expect(verificarMfa("f", "123456")).rejects.toMatchObject({ codigo: "sesion_cambiada" });
+    });
+
+    expect(api.cuantas("POST /auth/mfa/verificar")).toBe(0);
+  });
+
+  it("sin otros avisos, el código sale, también si antes hubo uno", async () => {
+    quien = null;
+    const api = servidor();
+    render(
+      <ProveedorSesion>
+        <Pantalla />
+      </ProveedorSesion>,
+    );
+    await enPantalla("anonima");
+    await (await segundaPestana()).salir();
+    await llegaElAviso();
+    await act(async () => void (await login("ana@n.com", "clave")));
+    await act(async () => void (await verificarMfa("f", "123456")));
+
+    expect(api.cuantas("POST /auth/mfa/verificar")).toBe(1);
+  });
+});
+
+describe("cambiar la contraseña por el enlace en otra pestaña", () => {
+  it("cierra la sesión también en esta", async () => {
+    servidor({
+      "POST /auth/recuperar/confirmar": () => {
+        quien = null;
+        return { cuerpo: { contrasena_cambiada: true, otras_sesiones_cerradas: true } };
+      },
+    });
+    await primeraPestana();
+    await (await segundaPestana()).fijarContrasena();
+    await llegaElAviso();
+
+    await enPantalla("anonima");
   });
 });
 

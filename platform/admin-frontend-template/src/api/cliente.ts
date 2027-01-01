@@ -105,8 +105,13 @@ export function registrarAlIngresarOtra(callback: () => void): () => void {
 let sinComprobar = false;
 /** La comprobación pendiente la pidió el aviso de otra pestaña. */
 let porAviso = false;
-/** Cuántos avisos llegaron: una respuesta pedida antes del último no alcanza para darlo por comprobado. */
+/**
+ * Cuántos avisos llegaron, se sepa o no de quién es la pestaña: una respuesta pedida antes del último puede ser de la
+ * persona anterior.
+ */
 let avisos = 0;
+/** Cuántos había al empezar el último ingreso o salida de esta pestaña. */
+let avisosAlIngresar = 0;
 
 export function recordarPersona(userId: string): void {
   // Otra persona sin que mediara un 401 (la sesión se volvió a pedir por otro motivo): es otra sesión.
@@ -132,6 +137,8 @@ export function registrarAlCambiarDePersona(callback: (porAviso: boolean) => voi
  * podrían volver a poner las de quien salió o pisar las de quien entra).
  */
 export async function cambiandoDeSesion<T>(pedido: () => Promise<T>): Promise<T> {
+  mirarMarca();
+  avisosAlIngresar = avisos;
   cambiosEnCurso += 1;
   try {
     await terminarRefresco();
@@ -168,6 +175,8 @@ async function comprobarPersona(sesion: number, puedeRenovar = true): Promise<bo
   const alPreguntar = avisos;
   const r = await enviar("/auth/sesion", "GET", undefined);
   if (sesion !== sesiones) return false;
+  // Rechazada y con otro aviso en el medio: el rechazo puede ser de antes (por ejemplo, el segundo factor ya completado).
+  if (!r.ok && alPreguntar !== avisos) return comprobarPersona(sesion, puedeRenovar);
   if (r.ok) {
     const actual: unknown = await r.json().catch(() => null);
     if (sesion !== sesiones) return false;
@@ -232,10 +241,39 @@ export function cambiarDeSesion(): void {
 
 /** Otra pestaña ingresó o salió: hasta saber de quién es ahora la sesión, no sale ni se entrega nada de esta. */
 function anotarAviso(): void {
-  if (persona === null) return;
   avisos += 1;
+  // Sin persona conocida no hay contra qué comparar: queda contado para quien la esté leyendo (`leyendoIdentidad`).
+  if (persona === null) return;
   sinComprobar = true;
   porAviso = true;
+}
+
+/** Procesa el aviso que haya dejado la marca y todavía no haya llegado. */
+function mirarMarca(): void {
+  if (hayAvisoSinVer()) anotarAviso();
+}
+
+/**
+ * Lee de quién es la sesión para fijarlo en la pestaña. Si llegó un aviso mientras se leía, la respuesta se descarta y
+ * se vuelve a preguntar.
+ */
+export async function leyendoIdentidad<T>(pedido: () => Promise<T>): Promise<T> {
+  for (;;) {
+    mirarMarca();
+    const antes = avisos;
+    const sesion = sesiones;
+    // Con la sesión de esta pestaña cambiada, quien llamó ya descarta lo que vuelva.
+    const vieja = () => {
+      mirarMarca();
+      return avisos !== antes && sesion === sesiones;
+    };
+    try {
+      const respuesta = await pedido();
+      if (!vieja()) return respuesta;
+    } catch (e) {
+      if (!vieja()) throw e;
+    }
+  }
 }
 
 /** Pregunta enseguida, sin esperar a que la pantalla pida algo. Si no se puede saber, se repite antes del próximo pedido. */
@@ -251,7 +289,7 @@ export function escucharOtrasPestanas(): () => void {
       comprobarPorAviso();
     },
     () => {
-      if (hayAvisoSinVer()) anotarAviso();
+      mirarMarca();
       comprobarPorAviso();
     },
   );
@@ -328,7 +366,13 @@ async function enviar(ruta: string, metodo: string, cuerpo: unknown): Promise<Re
 /** Hace la petición (con el refresh ante un 401) y devuelve la respuesta ya validada como `ok`. */
 async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<Response> {
   const sesion = sesiones;
-  if (persona !== null && hayAvisoSinVer()) anotarAviso();
+  mirarMarca();
+  // El segundo factor de un ingreso propio, sin persona leída todavía: si desde entonces otra pestaña ingresó o salió,
+  // las cookies pueden ser de otra cuenta. No sale nada y se vuelve al ingreso.
+  if (persona === null && ruta.startsWith("/auth/mfa/") && avisos !== avisosAlIngresar) {
+    darPorPerdida();
+    throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
+  }
   if (persona !== null && (refreshEnCurso || sinComprobar) && usaLaSesion(ruta)) await antesDeEnviar(sesion);
   let respuesta = await enviar(ruta, metodo, cuerpo);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
@@ -342,7 +386,7 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<
   // Llegó con un aviso sin comprobar: no se entrega hasta saber de quién es la sesión. Si no se puede saber, lo leído se
   // descarta; lo que se guardó ya está hecho y se informa.
   if (respuesta.status !== 401 && sesion === sesiones && usaLaSesion(ruta)) {
-    if (persona !== null && hayAvisoSinVer()) anotarAviso();
+    mirarMarca();
     if (porAviso && sinComprobar) {
       try {
         await antesDeEnviar(sesion);
@@ -386,6 +430,8 @@ export function reiniciarEstadoDeRefresh(): void {
   persona = null;
   sinComprobar = false;
   porAviso = false;
+  avisos = 0;
+  avisosAlIngresar = 0;
   alCambiarDePersona = null;
   ultima = null;
   alIngresarOtra = null;
