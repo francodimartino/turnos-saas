@@ -538,18 +538,20 @@ async def test_cien_subidas_simultaneas_de_dos_negocios_nunca_repiten_nombre_ni_
 
 @pytest.mark.parametrize(
     "contenido",
-    [png_que_declara(100_000, 100_000), png_que_declara(4097, 8), png_que_declara(8, 4097), imagen_png(4097, 1)],
+    [png_que_declara(100_000, 100_000), png_que_declara(2049, 8), png_que_declara(8, 2049), imagen_png(2049, 1)],
+    ids=["enorme", "ancho", "alto", "real"],
 )
-async def test_rechaza_un_logo_que_declara_mas_de_4096_px_sin_decodificarlo(contenido):
+async def test_rechaza_un_logo_que_declara_mas_de_2048_px_sin_decodificarlo(contenido, monkeypatch):
+    monkeypatch.setattr(Image, "open", lambda *_a, **_k: pytest.fail("no se tiene que abrir la imagen"))
     reqs: list[httpx.Request] = []
-    with pytest.raises(LogoDemasiadoGrandeEnPixeles):
+    with pytest.raises(LogoDemasiadoGrandeEnPixeles, match="2048 x 2048"):
         await _cliente(_ok(reqs)).subir(TENANT, contenido)
     assert reqs == []
 
 
-async def test_el_borde_de_4096_px_se_acepta():
+async def test_el_borde_de_2048_px_se_acepta():
     reqs: list[httpx.Request] = []
-    await _cliente(_ok(reqs)).subir(TENANT, imagen_png(4096, 1))
+    await _cliente(_ok(reqs)).subir(TENANT, imagen_png(2048, 1))
     assert len(reqs) == 1
 
 

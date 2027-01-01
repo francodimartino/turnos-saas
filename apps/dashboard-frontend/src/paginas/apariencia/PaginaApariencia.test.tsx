@@ -112,6 +112,39 @@ describe("logo: validación en el cliente", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("una imagen de más de 2048 px se envía achicada", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4096, height: 4096, close: vi.fn() })));
+    const lienzo = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as never);
+    const salida = vi
+      .spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation((listo) => listo(new Blob(["achicada"], { type: "image/png" })));
+    const backend = base({ "POST /local/logo": () => okLogo(CON_LOGO) });
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png"));
+    await u.click(screen.getByRole("button", { name: "Subir logo" }));
+    expect(await screen.findByText("Logo guardado.")).toBeInTheDocument();
+    const llamada = backend.llamadas.find((l) => l.clave === "POST /local/logo");
+    expect((llamada?.cuerpo as Blob).size).toBe("achicada".length);
+    lienzo.mockRestore();
+    salida.mockRestore();
+  });
+
+  it("si el navegador no puede achicarla, avisa y no envía nada", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4096, height: 4096, close: vi.fn() })));
+    const lienzo = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const backend = base();
+    const u = usuario();
+    montarPantalla(<PaginaApariencia />);
+    await u.upload(await screen.findByLabelText("Archivo del logo"), imagen("logo.png", "image/png"));
+    await u.click(screen.getByRole("button", { name: "Subir logo" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("No se pudo subir el logo. Probá de nuevo.");
+    expect(backend.cuantas("POST /local/logo")).toBe(0);
+    expect(screen.getByRole("button", { name: "Subir logo" })).toBeEnabled();
+    lienzo.mockRestore();
+  });
+
   it("acepta un archivo de exactamente 1 MB y lo envía con su tipo", async () => {
     const backend = base({ "POST /local/logo": () => okLogo(CON_LOGO) });
     const u = usuario();
