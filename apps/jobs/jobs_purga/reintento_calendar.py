@@ -13,7 +13,9 @@ paso del job de purga vuelve a intentarlo cada día con las funciones de base `l
 Antes de tocar un evento, la base vuelve a evaluar la regla de privacidad sobre el turno que guardó el registro
 (`calendar_scrub_debe_limpiarse`) y dice qué hacer con él:
 
-- `borrar`: el turno está cancelado. El evento se borra del calendario del profesional para liberar su horario;
+- `borrar`: el turno no está confirmado ni atendido, o el evento ya no es el suyo de hoy (otro id que el que guarda o
+  con el que se crearía, o en el calendario de otra persona; `calendar_ids_vigentes`). No importa el motivo ni el orden
+  de lo anotado. El evento se borra del calendario donde está, para liberar ese horario;
 - `anonimizar`: el turno sigue en pie (confirmado o terminado) pero su ficha está anonimizada, o el turno ya no existe.
   Al evento se le quita el nombre y se deja ocupando el horario;
 - `vigente`: el turno y su ficha siguen vigentes. El evento no se toca y la limpieza se da por resuelta: un evento de

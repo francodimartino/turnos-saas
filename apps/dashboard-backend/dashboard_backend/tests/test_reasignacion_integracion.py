@@ -417,3 +417,41 @@ async def test_el_listado_trae_solo_los_turnos_vivos_y_solo_a_quien_puede_tomarl
     r = await http(app).get(f"/profesionales/{ajeno['profesional']}/turnos-futuros", headers=_h(escenario, "owner"))
     assert r.status_code == 404, r.text
     assert str(ajeno["profesional"]) not in json.dumps(todo)
+
+
+async def test_no_se_pasa_un_turno_de_otro_negocio_ni_a_una_persona_de_otro_negocio(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    otro = escenario["b"]
+    propio = await _turno(db_superuser, negocio, INICIO)
+    ajeno = await _turno(db_superuser, otro, INICIO + timedelta(hours=2))
+    app, calendario, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    antes = await _avisos(db_superuser, negocio)
+
+    r = await http(app).post(
+        _ruta(negocio["profesional"]),
+        headers=_h(escenario, "owner"),
+        json=_pedido((propio, otro["profesional"]), (ajeno, negocio["pedro"])),
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["pasados"] == [], r.text
+    motivos = {n["turno_id"]: n["motivo"] for n in r.json()["no_pasados"]}
+    assert set(motivos) == {str(propio), str(ajeno)}
+    assert motivos[str(ajeno)] == "turno_no_encontrado"
+    filas = await db_superuser.fetch(
+        "select id, professional_id from public.bookings where id = any($1)", [propio, ajeno]
+    )
+    assert {f["id"]: f["professional_id"] for f in filas} == {
+        propio: negocio["profesional"],
+        ajeno: otro["profesional"],
+    }
+    assert calendario.llamadas == [] and await _avisos(db_superuser, negocio) == antes
+
+    ajena = await http(app).post(
+        _ruta(otro["profesional"]), headers=_h(escenario, "owner"), json=_pedido((ajeno, negocio["pedro"]))
+    )
+    assert ajena.status_code == 404, ajena.text

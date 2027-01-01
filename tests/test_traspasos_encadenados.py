@@ -6,7 +6,8 @@ creación (bien, respuesta perdida, proceso cortado antes de guardar, Google ca�
 fila encolada se procesa antes o después del traspaso siguiente, y cómo le va; y una cancelación en el medio. La
 limpieza diaria se modela acá con la regla de `calendar_scrub_debe_limpiarse` (la real es SQL).
 
-También recorre el retiro del momento del traspaso con Google andando o caído.
+También recorre el retiro del momento del traspaso con Google andando o caído, y que el enviador vuelva a anotar
+después, con otro motivo, lo de la persona anterior.
 
 Como Google: un id borrado no se vuelve a crear, y borrar uno que no existe no hace nada.
 """
@@ -24,6 +25,7 @@ import pytest
 from dashboard_backend import cierre_turnos, reasignacion
 from dashboard_backend import turnos as turnos_panel
 from enviador_app import calendario as enviador
+from jobs_purga.tests.modelo_limpieza import accion
 from platform_calendar import AccionSync, ErrorApiCalendar, ErrorRedCalendar, ResultadoSync
 from turnos_dominio import reasignar
 
@@ -90,6 +92,10 @@ class Mundo:
 
     def vivos(self):
         return [(p, e) for p, agenda in self.agendas.items() for e, estado in agenda.items() if estado == "vivo"]
+
+
+def _conexion_de(profesional):
+    return uuid.uuid5(TENANT, str(profesional))
 
 
 class Servicio:
@@ -167,14 +173,15 @@ class Conexion:
                 ]
             return uuid.uuid4()
         if "find_integration" in sql:
-            return uuid.uuid5(TENANT, str(args[0]))
+            return _conexion_de(args[0])
         if sql == enviador._SQL_GUARDAR:
             _, _, nuevo, previo, persona = args
             return self._guardar(nuevo, previo, persona) == "UPDATE 1"
         if sql == enviador._SQL_SOBRANTE:
             _, evento, motivo, persona = args
             persona = persona or t["professional_id"]
-            self.m.anotadas.append({"event_id": evento, "professional_id": str(persona), "motivo": motivo})
+            anotada = {"event_id": evento, "professional_id": str(persona), "motivo": motivo}
+            self.m.anotadas.append({**anotada, "integration_id": str(_conexion_de(persona))})
             return True
         if "professional_id" in sql and sql.startswith("select professional_id"):
             return t["professional_id"]
@@ -205,7 +212,7 @@ def armar(monkeypatch):
 
     class Almacen:
         async def buscar(self, tipo, profesional):
-            return uuid.uuid5(TENANT, str(profesional))
+            return _conexion_de(profesional)
 
     monkeypatch.setattr(reasignacion.t, "leer_bloqueado", leer_bloqueado)
     monkeypatch.setattr(reasignacion, "pasar_turno", pasar_turno)
@@ -259,27 +266,48 @@ async def _procesar(m, sincronizador, fila, suerte="bien"):
 
 
 def _limpiar(m):
-    """La limpieza diaria, con la regla de `calendar_scrub_debe_limpiarse`."""
+    """La limpieza diaria: una decisión por evento y conexión, con el turno como está."""
     t = m.turno
-    for a in m.anotadas:
-        persona, evento = uuid.UUID(a["professional_id"]), a["event_id"]
-        otro_id = a["motivo"] == "traspaso" and t["google_calendar_event_id"] != evento
-        sobra = t["status"] == "cancelled" or persona != t["professional_id"] or otro_id
-        if sobra and m.agendas[persona].get(evento) == "vivo":
+    de_quien = {str(_conexion_de(p)): p for p in m.agendas}
+    for evento, conexion in {(a["event_id"], a["integration_id"]) for a in m.anotadas}:
+        persona = de_quien[conexion]
+        que = accion(
+            turno_id=TURNO,
+            estado=t["status"],
+            guardado=t["google_calendar_event_id"],
+            traspaso=t["calendar_id_traspaso"],
+            evento=evento,
+            conexion=conexion,
+            conexion_actual=str(_conexion_de(t["professional_id"])),
+        )
+        if que == "borrar" and m.agendas[persona].get(evento) == "vivo":
             m.agendas[persona][evento] = "borrado"
     m.anotadas = []
 
 
-async def _correr(m, destinos, creaciones, filas, retiros, cancela_tras):
+async def _anotar_tarde(m, sincronizador, antes):
+    """El enviador, que seguía con el turno de antes, no logra retirar de la agenda anterior y lo anota de nuevo, con
+    motivo `reclamo_perdido`: la anotación más nueva de esos eventos deja de ser la del traspaso."""
+    turno = enviador.TurnoDeCalendario.desde_fila(antes)
+    for evento in reasignacion._eventos_posibles({**m.fila_del_turno(), **m.previo}):
+        m.servicio = Servicio(m, "caido")
+        await sincronizador._retirar_del_anterior(Conexion(m), uuid.uuid4(), turno, evento)
+        m.servicio = Servicio(m, "bien")
+
+
+async def _correr(m, destinos, creaciones, filas, retiros, tarde, cancela_tras):
     _fabrica_de.mundo = m
     sincronizador = enviador.SincronizadorCalendario(None, google=object(), cliente_http=None)
     await _panel_sincroniza(m, creaciones[0])
     for i, destino in enumerate(destinos):
         anterior = m.turno["professional_id"]
+        antes, m.previo = m.leido_por_el_enviador(), dict(m.turno)
         pasados, no_pasados, _ = await reasignacion.pasar(Conexion(m), SESION, anterior, [(TURNO, destino)])
         assert no_pasados == []
         m.servicio = Servicio(m, retiros[i])
         await reasignacion._retirar_evento_anterior(None, SESION, _fabrica_de, pasados[0])
+        if tarde:
+            await _anotar_tarde(m, sincronizador, antes)
         m.aterrizar()  # lo que seguía en vuelo llega después de que se retiró
         await _panel_sincroniza(m, creaciones[i + 1])
         if filas[i] != "despues":
@@ -304,6 +332,7 @@ def _combinaciones(destinos):
         itertools.product(CREACIONES, repeat=pasos + 1),
         itertools.product(FILAS, repeat=pasos),
         itertools.product(RETIROS, repeat=pasos),
+        (False, True),  # si después de cada traspaso el enviador vuelve a anotar lo de la persona anterior
         (None, *range(pasos)),
     )
 
@@ -314,13 +343,13 @@ def test_al_final_queda_un_solo_evento_en_la_agenda_de_quien_tiene_el_turno(arma
 
     async def recorrer():
         malos, total = [], 0
-        for creaciones, filas, retiros, cancela_tras in _combinaciones(destinos):
+        for creaciones, filas, retiros, tarde, cancela_tras in _combinaciones(destinos):
             m = armar()
-            await _correr(m, destinos, creaciones, filas, retiros, cancela_tras)
+            await _correr(m, destinos, creaciones, filas, retiros, tarde, cancela_tras)
             total += 1
             esperado = [] if m.turno["status"] == "cancelled" else [m.turno["professional_id"]]
             if [p for p, _ in m.vivos()] != esperado:
-                malos.append((creaciones, filas, retiros, cancela_tras, m.vivos()))
+                malos.append((creaciones, filas, retiros, tarde, cancela_tras, m.vivos()))
         return malos, total
 
     malos, total = asyncio.run(recorrer())
