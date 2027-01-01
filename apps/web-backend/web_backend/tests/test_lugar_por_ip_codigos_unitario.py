@@ -9,14 +9,13 @@ from platform_tenancy import TAMANOS_POOL
 
 from web_backend import acceso, consultas_acceso
 from web_backend.dependencias import MAX_PEDIDOS_SIMULTANEOS_IP
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG, en_fila, hasta_que
 from web_backend.tests.soporte import CLAVE_HMAC, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _pedir
 
 CONEXIONES = TAMANOS_POOL["web"][1]
 IP = "203.0.113.10"
 OTRA_IP = "203.0.113.99"
-# No mide nada: solo evita que la prueba quede colgada.
-CORTE_SI_SE_CUELGA_SEG = 60
 
 
 async def test_muchos_pedidos_de_codigo_de_una_ip_no_dejan_sin_conexion_a_otra(monkeypatch):
@@ -54,16 +53,10 @@ async def test_muchos_pedidos_de_codigo_de_una_ip_no_dejan_sin_conexion_a_otra(m
 
     def quietos():
         """Los que esperan en el candado, los que hacen fila por un lugar de su IP y los que ya respondieron."""
-        en_fila = sum(len(fila) for fila in app.state.pedidos_simultaneos._filas.values())
-        return en_el_candado + en_fila + sum(pedido.done() for pedido in muchos)
-
-    async def hasta_que_no_avancen():
-        # La entrada en la fila no tiene un evento que esperar: se mira el estado entre una vuelta y otra del bucle.
-        while not sin_conexion and quietos() < len(muchos):  # noqa: ASYNC110
-            await asyncio.sleep(0)
+        return en_el_candado + en_fila(app) + sum(pedido.done() for pedido in muchos)
 
     try:
-        await asyncio.wait_for(hasta_que_no_avancen(), timeout=CORTE_SI_SE_CUELGA_SEG)
+        await hasta_que(lambda: sin_conexion or quietos() == len(muchos))
         assert not sin_conexion, "los pedidos de una IP agotaron el pool"
         assert 0 < tomadas <= MAX_PEDIDOS_SIMULTANEOS_IP < CONEXIONES
         otra = await asyncio.wait_for(_pedir(http(app), ip=OTRA_IP), timeout=CORTE_SI_SE_CUELGA_SEG)

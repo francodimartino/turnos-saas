@@ -17,11 +17,29 @@ from platform_tenancy.testing import TransaccionPorExecute
 from turnos_email import ErrorEmail
 
 UTC = timezone.utc  # noqa: UP017
+# Solo para que una prueba rota no se cuelgue: ninguna aserción depende de cuánto tarda la máquina.
+CORTE_SI_SE_CUELGA_SEG = 60
 INICIO = datetime(2026, 10, 21, 15, 30, tzinfo=UTC)
 CHAT = "5491155550077"
 EMAIL_CLIENTE = "ana.perez@ejemplo.test"
 EMAIL_NEGOCIO = "duenia@negocio.test"
 TOKEN = f"123456:{uuid.uuid4().hex}"
+
+
+async def hasta(condicion):
+    """Cede el control hasta que lo que la prueba espera se puede observar."""
+
+    async def mirar():
+        while not condicion():  # noqa: ASYNC110 - los simuladores no tienen un evento al que esperar
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(mirar(), CORTE_SI_SE_CUELGA_SEG)
+
+
+async def ceder(vueltas=50):
+    """Deja que el bucle de eventos atienda lo pendiente (un corte, un aviso), sin depender del reloj."""
+    for _ in range(vueltas):
+        await asyncio.sleep(0)
 
 
 def fila(tenant, template="turno_confirmado", intentos=1, *, negocio=False):
@@ -114,6 +132,8 @@ class Mundo:
         self.colgar_sent_una_vez = False  # la primera escritura de `sent` en el log no vuelve (la cancelan ahí)
         self.demora_entrega = 0.0  # lo que tarda `registrar_entrega_outbox` (3600 = no vuelve)
         self.entregas_en_vuelo = 0
+        self.entregas_empezadas = 0
+        self.sostener_entrega = None  # asyncio.Event: la escritura de la entrega no termina hasta que se abra
         self.entregas_a_la_vez = 0  # el máximo de escrituras de entrega que coincidieron
         self.colgar_lectura_token = False
         self.falla_lectura_token = None  # la base falla al leer el token del bot (no que el negocio no tenga bot)
@@ -276,10 +296,13 @@ class Conexion(TransaccionPorExecute):
             return self.m.motivos.get(args[0])
         if "registrar_entrega_reclamada" in sql:
             self.m.entregas_en_vuelo += 1
+            self.m.entregas_empezadas += 1
             self.m.entregas_a_la_vez = max(self.m.entregas_a_la_vez, self.m.entregas_en_vuelo)
             try:
                 if self.m.demora_entrega:
                     await asyncio.sleep(self.m.demora_entrega)
+                if self.m.sostener_entrega is not None:
+                    await self.m.sostener_entrega.wait()
             finally:
                 self.m.entregas_en_vuelo -= 1
             self.m.entregas_llamadas.append((self.contexto, args[0], *args[2:]))

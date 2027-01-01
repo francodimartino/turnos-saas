@@ -20,7 +20,8 @@ from dashboard_backend.tests.soporte_turnos import ConnTurnos, app_con_pool, fil
 
 TENANT = uuid.uuid4()
 STAFF = uuid.uuid4()
-ESPERA_MAX_SEG = 0.5
+# Con la conexión retenida, la segunda adquisición no llega nunca: el plazo largo solo decide cuánto tarda en fallar.
+ESPERA_MAX_SEG = 10
 
 
 class PoolUno:

@@ -16,7 +16,8 @@ from dashboard_backend.tests.soporte_calendar import ConnCalendar, GoogleSimulad
 
 TENANT = uuid.uuid4()
 YO = uuid.uuid4()
-ESPERA_MAX_SEG = 0.5
+# Con la conexión retenida, la segunda adquisición no llega nunca: el plazo largo solo decide cuánto tarda en fallar.
+ESPERA_MAX_SEG = 10
 
 
 class PoolUno:

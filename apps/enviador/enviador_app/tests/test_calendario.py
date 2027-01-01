@@ -19,10 +19,12 @@ from turnos_negocio.calendario import id_evento_de_turno
 
 from enviador_app.procesador import CredencialesDelLote, ProcesadorOutbox
 from enviador_app.tests.soporte import (
+    CORTE_SI_SE_CUELGA_SEG,
     CorreoSimulado,
     GoogleSimulado,
     Mundo,
     Reportes,
+    ceder,
     fila,
     sin_espera,
 )
@@ -207,7 +209,7 @@ async def test_cerrar_agotada_si_no_se_pudo_registrar_el_fallo_la_fila_no_se_cie
         m.falla_registrar_fallo = RuntimeError("base caída")
     else:
         m.demora_registrar_fallo = 3600
-    proc = _procesador(m, g, plazo_registro_seg=0.05)
+    proc = _procesador(m, g, plazo_registro_seg=0.5)
     assert await proc.cerrar_agotada(f) is False
     assert m.cierres == [] and m.fallos_calendario == []  # sigue pending: la baja del reclamo deja el registro
 
@@ -222,7 +224,7 @@ async def test_el_ultimo_intento_no_cierra_la_fila_si_no_se_pudo_registrar_el_fa
         m.demora_registrar_fallo = 3600
     else:
         m.cierres_perdidos.add(f["id"])
-    proc = _procesador(m, g, plazo_registro_seg=0.05)
+    proc = _procesador(m, g, plazo_registro_seg=0.5)
     salida = await _procesar(proc, f)
     assert salida.tipo == "cerrada"  # no se contó como fallo registrado: no hay constancia
     if falla != "fila_ya_cerrada":
@@ -397,7 +399,7 @@ async def test_un_timeout_de_google_reintenta():
 async def test_si_google_no_contesta_dentro_del_plazo_de_la_llamada_se_corta_y_reintenta():
     f, m, t, g, _ = _escenario()
     g.demora = 3600
-    proc = _procesador(m, g, plazo_calendario_seg=0.05)
+    proc = _procesador(m, g, plazo_calendario_seg=0.5)
     salida = await _procesar(proc, f)
     assert (salida.tipo, salida.motivo) == ("reprogramada", "plazo_calendario")
     assert m.guardados == [] and t["evento_id"] is None
@@ -486,11 +488,18 @@ async def test_un_corte_a_mitad_de_la_llamada_no_cierra_la_fila_ni_guarda_nada()
 
 async def test_un_corte_mientras_se_guarda_el_id_deja_la_escritura_terminar():
     f, m, t, g, proc = _escenario()
-    m.demora_guardar_evento = 0.05
+    escribiendo, soltar = asyncio.Event(), asyncio.Event()
+
+    async def escritura_lenta():
+        escribiendo.set()
+        await soltar.wait()
+
+    m.antes_de_guardar.append(escritura_lenta)
     tarea = asyncio.ensure_future(_procesar(proc, f))
-    await _hasta(lambda: g.creados > 0)
-    await asyncio.sleep(0.01)  # ya está escribiendo el id
+    await asyncio.wait_for(escribiendo.wait(), CORTE_SI_SE_CUELGA_SEG)  # ya está escribiendo el id
     tarea.cancel()
+    await ceder()
+    soltar.set()
     with pytest.raises(asyncio.CancelledError):
         await tarea
     assert t["evento_id"] == id_evento_de_turno(t["booking_id"])  # la escritura terminó antes de que siguiera el corte
