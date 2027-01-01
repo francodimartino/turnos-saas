@@ -7,12 +7,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from turnos_dominio import reasignar
 from turnos_negocio.calendario import id_evento_de_turno
 
 from dashboard_backend import gestion_turnos as g
 from dashboard_backend import reasignacion as r
-from dashboard_backend import rutas_reasignacion as rutas
 from dashboard_backend import turnos as t
+from dashboard_backend.esquemas_reasignacion import PasarTurnos
 
 TENANT, ANTERIOR, DESTINO, OTRO = (uuid.UUID(int=n) for n in range(1, 5))
 INTEGRACION = uuid.UUID(int=55)
@@ -211,10 +212,10 @@ def test_el_retiro_inmediato_cierra_lo_anotado_solo_si_borro(monkeypatch, respue
 
 def test_el_pedido_tiene_tope():
     una = {"turno_id": str(uuid.uuid4()), "profesional_id": str(uuid.uuid4())}
-    rutas.PasarTurnos(asignaciones=[una] * r.TOPE_POR_PEDIDO)
+    PasarTurnos(asignaciones=[una] * r.TOPE_POR_PEDIDO)
     for cantidad in (0, r.TOPE_POR_PEDIDO + 1):
         with pytest.raises(ValueError):
-            rutas.PasarTurnos(asignaciones=[una] * cantidad)
+            PasarTurnos(asignaciones=[una] * cantidad)
 
 
 @pytest.mark.parametrize(("evento", "retiros"), [(None, []), ("evento-viejo", ["evento-viejo"])])
@@ -310,3 +311,13 @@ def test_cancelar_o_mover_a_la_vez_que_un_traspaso_lee_el_turno_vigente(monkeypa
     )
 
     assert leido == movido
+
+
+def test_pasar_un_turno_no_toca_lo_que_cuida_sus_recordatorios():
+    """La confirmación del cliente y los enlaces enviados solo se tocan si cambia el horario, el estado o el cliente
+    (disparador `bookings_cuidar_enlaces`): el traspaso escribe la persona y el id del evento, nada más."""
+    asignado = reasignar.SQL_PASAR.split(" set ")[1].split("where")[0]
+    assert [parte.split("=")[0].strip() for parte in asignado.split(",")] == [
+        "professional_id",
+        "google_calendar_event_id",
+    ]

@@ -309,3 +309,47 @@ async def test_dos_pedidos_a_la_vez_no_superan_el_tope_de_traspasos_del_dia(
 
     assert r.status_code == 200, r.text
     assert [p["motivo"] for p in r.json()["no_pasados"]] == ["tope_diario_de_traspasos"], r.text
+
+
+async def test_al_pasar_un_turno_siguen_el_recordatorio_enviado_la_confirmacion_y_el_enlace(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    turno = await _turno(db_superuser, negocio, INICIO)
+    tenant = negocio["tenant"]
+    cuenta = await db_superuser.fetchval("select id from public.tenant_users where tenant_id = $1 limit 1", tenant)
+    async with db_superuser.transaction():
+        await db_superuser.execute("set local session_replication_role = replica")
+        await db_superuser.execute(
+            "insert into public.envios_manuales (tenant_id, end_customer_id, tipo, booking_id, confirmado_por) "
+            "select tenant_id, end_customer_id, 'recordatorio', id, $2 from public.bookings where id = $1",
+            turno,
+            cuenta,
+        )
+        await db_superuser.execute(
+            "insert into public.confirmaciones_turno (booking_id, tenant_id) values ($1, $2)", turno, tenant
+        )
+        await db_superuser.execute(
+            "insert into public.enlaces_turno (tenant_id, booking_id, token_hash, vence_at) values ($1, $2, $3, $4)",
+            tenant,
+            turno,
+            "a" * 64,
+            INICIO,
+        )
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+
+    r = await http(app).post(
+        _ruta(negocio["profesional"]), headers=_h(escenario, "owner"), json=_pedido((turno, negocio["pedro"]))
+    )
+
+    assert [p["turno_id"] for p in r.json()["pasados"]] == [str(turno)], r.text
+    despues = (await http(app).get(f"/turnos/{turno}", headers=_h(escenario, "owner"))).json()
+    assert (despues["recordatorio_enviado"], despues["cliente_confirmo"]) == (True, True), despues
+    enlace = await db_superuser.fetchrow(
+        "select vence_at, revocado_at from public.enlaces_turno where booking_id = $1 and token_hash = $2",
+        turno,
+        "a" * 64,
+    )
+    assert (enlace["vence_at"], enlace["revocado_at"]) == (INICIO, None)

@@ -10,78 +10,19 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
 from turnos_http import error_http
-from turnos_http.fechas import Instante
 
 from dashboard_backend import idempotencia
 from dashboard_backend import reasignacion as r
 from dashboard_backend.avisos_turnos import abrir_tx
 from dashboard_backend.dependencias import Transaccion, dependencias_de
+from dashboard_backend.esquemas_reasignacion import PasarTurnos
 from dashboard_backend.gestion_turnos import PERMISO_GESTIONAR, PERMISO_VER
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
+from dashboard_backend.respuestas_reasignacion import PasarOut, TurnosFuturosOut
 from dashboard_backend.rutas_turnos import Fabrica, Identidad, Opciones, Pool, _transaccional
 
 router = APIRouter()
-
-
-class Asignacion(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    turno_id: uuid.UUID
-    profesional_id: uuid.UUID
-
-
-class PasarTurnos(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    asignaciones: list[Asignacion] = Field(min_length=1, max_length=r.TOPE_POR_PEDIDO)
-
-
-class PersonaOut(BaseModel):
-    id: uuid.UUID
-    name: str
-
-
-class TurnoFuturoOut(BaseModel):
-    id: uuid.UUID
-    start_at: Instante
-    end_at: Instante
-    status: str
-    service_id: uuid.UUID
-    service_name: str
-    customer_name: str | None
-    cambio_pendiente: bool
-    pueden_tomarlo: list[PersonaOut]
-
-
-class TurnosFuturosOut(BaseModel):
-    total: int
-    tope: int
-    turnos: list[TurnoFuturoOut]
-
-
-class EstadoCalendarioOut(BaseModel):
-    estado: str
-
-
-class PasadoOut(BaseModel):
-    turno_id: uuid.UUID
-    profesional_id: uuid.UUID
-    profesional_name: str
-    calendario: EstadoCalendarioOut
-    calendario_anterior: str | None
-    aviso: str
-
-
-class NoPasadoOut(BaseModel):
-    turno_id: uuid.UUID
-    motivo: str
-
-
-class PasarOut(BaseModel):
-    pasados: list[PasadoOut]
-    no_pasados: list[NoPasadoOut]
-    restantes: int
-    tope: int
 
 
 def _no_encontrado() -> Exception:
