@@ -83,7 +83,7 @@ async def test_el_retiro_del_traspaso_encola_si_el_turno_guarda_ese_mismo_id(gua
     cambio = cierre_turnos.CambioConfirmado(
         fila, "confirmed", fila["start_at"], fila["end_at"], sincronizar=True, plantilla=None
     )
-    pasado = reasignacion.Pasado(cambio, OTRA, "evt-1", uuid.uuid4(), fila["professional_id"], "encolado")
+    pasado = reasignacion.Pasado(cambio, OTRA, ("evt-1",), uuid.uuid4(), fila["professional_id"], "encolado")
     sesion = SimpleNamespace(tenant_id=TENANT, user_id=uuid.uuid4())
     servicio = PasaAOtra(fila)
     await reasignacion._retirar_evento_anterior(PoolTurnos(conn), sesion, fabrica_de(servicio), pasado)

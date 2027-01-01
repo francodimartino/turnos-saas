@@ -18,7 +18,7 @@ from turnos_negocio import (
     ZONA_HORARIA,
     con_motivo_de_rechazo,
 )
-from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
+from turnos_negocio.calendario import evento_de_turno, id_para_crear
 from turnos_queries.bloqueo import SQL_BLOQUEAR_PROFESIONAL
 
 ESTADOS = ("pending", "confirmed", "cancelled", "completed")
@@ -35,7 +35,7 @@ select b.id, b.tenant_id, b.end_customer_id, b.service_id, b.professional_id,
        lower(b.time_range) as start_at, upper(b.time_range) as end_at,
        b.status, b.deposit_status, b.booking_pack_id, b.pending_expires_at,
        coalesce(b.pending_expires_at <= now(), false) as vencido,
-       b.google_calendar_event_id,
+       b.google_calendar_event_id, b.calendar_id_traspaso,
        b.starts_at_propuesto, b.ends_at_propuesto, b.cambio_pendiente_expira_at,
        ec.name as customer_name, ec.phone as customer_phone, ec.deleted_at as customer_deleted_at,
        s.name as service_name, p.name as professional_name,
@@ -197,8 +197,8 @@ def evento_para_calendario(fila: Any, inicio: datetime, fin: datetime) -> Evento
         inicio=inicio,
         fin=fin,
         id_externo=fila["google_calendar_event_id"],
-        id_a_crear=id_evento_de_turno(
-            fila["id"], fila.get("evento_reemplazado")
+        id_a_crear=id_para_crear(
+            fila["id"], fila.get("calendar_id_traspaso")
         ),  # el mismo id que usan el bot y el enviador: crear dos veces no duplica
     )
 

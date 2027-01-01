@@ -266,6 +266,13 @@ begin
        and a.metadata ->> 'professional_id' = new.professional_id::text
        and a.metadata ->> 'booking_id' is not null
     on conflict do nothing;
+    -- un turno traspasado crea su evento con el id guardado en el turno: puede estar creándose ahora
+    insert into public.calendar_retiro_eventos (retiro_id, tenant_id, booking_id, event_id)
+    select new.id, b.tenant_id, b.id, b.calendar_id_traspaso
+      from public.bookings b
+     where b.tenant_id = new.tenant_id and b.professional_id = new.professional_id
+       and b.calendar_id_traspaso is not null and b.status = 'confirmed' and pg_catalog.lower(b.time_range) > now()
+    on conflict do nothing;
   end if;
   for v_limpieza in
     select c.event_id, c.integration_id
@@ -333,3 +340,171 @@ $$;
 revoke all on function public.marcar_evento_retirado(uuid, integer, text)
   from public, anon, authenticated, service_role;
 grant execute on function public.marcar_evento_retirado(uuid, integer, text) to enviador;
+
+-- El id con el que se crea el evento de un turno que cambió de persona. Lo escribe el traspaso, en su transacción y
+-- antes de que nadie llame a Google: así todo id que pudo usarse se sabe sin adivinarlo. Nulo: el del propio turno.
+-- Es uno nuevo en cada traspaso porque Google no deja volver a crear un id borrado.
+alter table public.bookings add column calendar_id_traspaso text;
+
+-- Las tres funciones que siguen quedan como estaban (20260103004580, 005300 y 004920) sumando esa columna.
+drop function public.leer_turno_calendar(uuid);
+
+create function public.leer_turno_calendar(p_outbox_id uuid)
+returns table (booking_id uuid, estado text, profesional_id uuid, evento_id text, inicio timestamptz, fin timestamptz,
+               servicio text, cliente text, cliente_anonimizado boolean, tenant_activo boolean, a_limpiar boolean, id_traspaso text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+
+  return query
+  select b.id,
+         b.status::text,
+         b.professional_id,
+         b.google_calendar_event_id,
+         lower(b.time_range),
+         upper(b.time_range),
+         s.name::text,
+         case when ec.deleted_at is null then ec.name::text end,
+         (ec.deleted_at is not null),
+         (t.status = 'active'),
+         public.calendar_turno_a_limpiar(b.tenant_id, b.id),
+         b.calendar_id_traspaso
+    from public.notification_outbox o
+    join public.tenants t on t.id = o.tenant_id
+    join public.bookings b
+      on b.tenant_id = o.tenant_id
+     and b.id = case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                     then (o.params ->> 'booking_id')::uuid end
+    join public.services s on s.tenant_id = b.tenant_id and s.id = b.service_id
+    join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
+   where o.id = p_outbox_id
+     and o.tenant_id = v_ctx
+     and o.status = 'pending'
+     and o.destino = 'negocio'
+     and o.template = 'sincronizacion_calendar';
+end
+$$;
+
+revoke all on function public.leer_turno_calendar(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.leer_turno_calendar(uuid) to enviador;
+
+drop function public.calendar_reclamo_vigente(uuid, integer);
+
+create function public.calendar_reclamo_vigente(p_outbox_id uuid, p_reclamo integer)
+returns table (vigente boolean, booking_id uuid, estado text, profesional_id uuid, evento_id text, inicio timestamptz,
+               fin timestamptz, servicio text, cliente text, cliente_anonimizado boolean, a_limpiar boolean,
+               id_traspaso text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+begin
+  if v_ctx is null then
+    raise exception 'contexto de tenant requerido' using errcode = 'insufficient_privilege';
+  end if;
+  if p_reclamo is null or p_reclamo < 0 then
+    raise exception 'reclamo invalido' using errcode = 'invalid_parameter_value';
+  end if;
+  -- `vigente`: la fila sigue `pending` con ese `attempts`. El resto es el turno de la fila como lo leería
+  -- `leer_turno_calendar`, pero aunque la fila ya esté cerrada: quien perdió el reclamo lo necesita para dejar el evento
+  -- como dice el turno ahora. Sin turno, `booking_id` es nulo y `a_limpiar` verdadero (el criterio de privacidad).
+  return query
+  select (o.status = 'pending' and o.attempts = p_reclamo),
+         b.id,
+         b.status::text,
+         b.professional_id,
+         b.google_calendar_event_id,
+         lower(b.time_range),
+         upper(b.time_range),
+         s.name::text,
+         case when ec.deleted_at is null then ec.name::text end,
+         coalesce(ec.deleted_at is not null, false),
+         public.calendar_turno_a_limpiar(o.tenant_id, v.booking_id),
+         b.calendar_id_traspaso
+    from public.notification_outbox o
+   cross join lateral (
+     select case when o.params ->> 'booking_id' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                 then (o.params ->> 'booking_id')::uuid end as booking_id
+   ) v
+    left join public.bookings b on b.tenant_id = o.tenant_id and b.id = v.booking_id
+    left join public.services s on s.tenant_id = b.tenant_id and s.id = b.service_id
+    left join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
+   where o.id = p_outbox_id
+     and o.tenant_id = v_ctx
+     and o.destino = 'negocio'
+     and o.template = 'sincronizacion_calendar';
+end
+$$;
+
+revoke all on function public.calendar_reclamo_vigente(uuid, integer) from public, anon, authenticated, service_role;
+grant execute on function public.calendar_reclamo_vigente(uuid, integer) to enviador;
+
+create or replace function public.calendar_scrub_targets_core(p_tenant_id uuid, p_end_customer_id uuid, p_actor_type text)
+returns table (integration_id uuid, google_calendar_event_id text)
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_caller_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+begin
+  if p_actor_type is null or p_actor_type not in ('bot', 'staff', 'platform_admin', 'system') then
+    raise exception 'actor_type no autorizado para calendar_scrub_targets'
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  if p_tenant_id is null then
+    raise exception 'tenant_id requerido' using errcode = 'invalid_parameter_value';
+  end if;
+
+  if p_actor_type in ('bot', 'staff') then
+    if v_caller_tenant is null or v_caller_tenant <> p_tenant_id then
+      raise exception 'tenant mismatch: el tenant pedido no es el del contexto'
+        using errcode = 'insufficient_privilege';
+    end if;
+  elsif p_actor_type = 'system' then
+    if not exists (select 1 from public.list_tenants_due_for_purge() l where l.tenant_id = p_tenant_id) then
+      raise exception 'purga rechazada: el tenant no está inactive con el período de gracia vencido'
+        using errcode = 'check_violation';
+    end if;
+  end if;
+
+  -- Eventos de los turnos del negocio (o solo los de la ficha): el id guardado, o el determinístico si no se guardó.
+  -- Sin conexión actual del profesional (integration_id nulo) el evento solo sale si hubo conexión: la registra
+  -- calendar_conexiones, o la prueba un id de evento guardado en el turno.
+  return query
+    select distinct x.integ, x.evento
+      from (
+        select (select ti.id
+                  from public.tenant_integrations ti
+                 where ti.tenant_id = b.tenant_id
+                   and ti.integration_type = 'google_calendar'
+                   and ti.professional_id = b.professional_id) as integ,
+               coalesce(b.google_calendar_event_id, b.calendar_id_traspaso, replace(b.id::text, '-', '')) as evento,
+               b.professional_id as profesional,
+               b.google_calendar_event_id as guardado
+          from public.bookings b
+         where b.tenant_id = p_tenant_id
+           and (b.google_calendar_event_id is not null or b.status <> 'pending')
+           and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
+      ) x
+     where x.integ is not null
+        or x.guardado is not null
+        or exists (select 1
+                     from public.calendar_conexiones c
+                    where c.tenant_id = p_tenant_id and c.professional_id = x.profesional)
+     order by 2, 1;
+end
+$$;

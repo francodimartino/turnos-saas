@@ -165,6 +165,7 @@ def turno_de_calendario(**cambios):
         "cliente": "Ana Perez",
         "cliente_anonimizado": False,
         "tenant_activo": True,
+        "id_traspaso": None,  # el id que el traspaso guardó en el turno
     }
     return {**base, **cambios}
 

@@ -13,7 +13,7 @@ import uuid
 
 from platform_calendar import AccionSync, ErrorCalendar, ErrorConfiguracionCalendar
 from platform_tenancy import tenant_tx
-from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
+from turnos_negocio.calendario import evento_de_turno, id_para_crear
 from turnos_negocio.calendario_traspaso import retirar_del_anterior, ya_es_de_otra_persona
 
 from turnos_bot.compartido import accion_de_calendario
@@ -23,7 +23,7 @@ from turnos_bot.identidad.calendario import fabrica_calendario_deshabilitada
 logger = logging.getLogger("bot.cambios.calendario")
 
 SQL_LEER_TURNO = """
-select b.id, b.status, b.professional_id, b.google_calendar_event_id,
+select b.id, b.status, b.professional_id, b.google_calendar_event_id, b.calendar_id_traspaso,
        lower(b.time_range) as inicio, upper(b.time_range) as fin,
        s.name as servicio, ec.name as cliente, (ec.deleted_at is not null) as anonimizado
 from public.bookings b
@@ -63,6 +63,7 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
             logger.warning("calendario_no_configurado")
             return
         persona = fila["professional_id"]
+        propio = id_para_crear(booking_id, fila["calendar_id_traspaso"])
         try:
             if estado == "cancelled":
                 resultado = await servicio.retirar_evento(persona, evento_actual)
@@ -74,13 +75,13 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
                     inicio=fila["inicio"],
                     fin=fila["fin"],
                     id_externo=evento_actual,
-                    id_a_crear=id_evento_de_turno(booking_id),  # el mismo id que usan el dashboard y el enviador
+                    id_a_crear=propio,  # el mismo id que usan el dashboard y el enviador
                 )
                 resultado = await servicio.sincronizar_evento(persona, evento)
         except ErrorCalendar as error:
             # Google pudo escribir aunque la respuesta no haya llegado.
             if estado == "confirmed" and await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona):
-                posible = evento_actual or id_evento_de_turno(booking_id)
+                posible = evento_actual or propio
                 await retirar_del_anterior(conn, servicio, tenant_id, booking_id, persona, posible)
             fallo = error
         else:

@@ -68,6 +68,7 @@ def fila(status="confirmed", evento=None):
         "status": status,
         "professional_id": PROFESIONAL,
         "google_calendar_event_id": evento,
+        "calendar_id_traspaso": None,
         "inicio": INICIO,
         "fin": INICIO + timedelta(minutes=30),
         "servicio": "Corte",
@@ -189,6 +190,15 @@ async def test_el_evento_nuevo_se_crea_con_el_id_determinístico_del_turno(monta
     ((_, evento),) = servicio.pedidos
     assert evento.id_a_crear == id_evento_de_turno(BOOKING)
     assert evento.id_a_crear == BOOKING.hex
+
+
+async def test_un_turno_que_se_paso_de_persona_se_crea_con_el_id_que_guardo_el_traspaso(montar):
+    conn = ConnFalsa({**fila(), "calendar_id_traspaso": "a" * 32})
+    montar(conn)
+    servicio = CalendarioFalso(ResultadoSync(AccionSync.CREADO, "a" * 32))
+    await calendario.sincronizar_reserva(TENANT, BOOKING)(recursos(lambda c, h: servicio))
+    ((_, evento),) = servicio.pedidos
+    assert evento.id_a_crear == "a" * 32
 
 
 class PasaAOtraPersona(CalendarioFalso):
