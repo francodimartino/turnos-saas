@@ -4,8 +4,8 @@ Cada profesional conecta su propio calendario por OAuth2 y el sync es unidirecci
 
 La conexión es por negocio: quien trabaja en dos conecta su calendario en cada uno. Pero Google anula al revocar el
 permiso entero de esa cuenta de Google, también el token que se use en el otro negocio: por eso no se revoca mientras la
-cuenta que hizo la conexión (o, sin ese dato, la vinculada al profesional) tenga algún calendario conectado, en
-cualquiera de sus negocios y aunque hoy no pueda
+cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus
+negocios y aunque hoy no pueda
 entrar a él (ahí se borra solo el secret).
 
 Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
@@ -89,10 +89,10 @@ order by creado_at desc
 limit 1
 """
 
-# La cuenta cuyo permiso usa la conexión: quien la hizo; sin ese dato, la vinculada al profesional (la RLS acota al
-# negocio de la transacción).
-SQL_CUENTA_DE_LA_CONEXION = """
-select coalesce(i.conectada_por, u.auth_user_id)
+# Las cuentas cuyo permiso puede usar la conexión: quien la hizo y la vinculada al profesional (la RLS acota al negocio
+# de la transacción).
+SQL_CUENTAS_DE_LA_CONEXION = """
+select i.conectada_por as autora, u.auth_user_id as vinculada
 from public.tenant_integrations i
 join public.professionals p on p.id = i.professional_id and p.tenant_id = i.tenant_id
 left join public.tenant_users u on u.id = p.tenant_user_id and u.tenant_id = p.tenant_id
@@ -269,12 +269,12 @@ SQL_BLOQUEO_PROFESIONAL = "select pg_advisory_xact_lock(hashtextextended($1, 0))
 
 @dataclass(frozen=True)
 class Retiro:
-    """Lo que quedó de una integración retirada: su id (para la caché), su refresh token, leído antes de borrarla, y la
-    cuenta que hizo la conexión o, sin ese dato, la vinculada al profesional, si la hay."""
+    """Lo que quedó de una integración retirada: su id (para la caché), su refresh token, leído antes de borrarla, y las
+    cuentas que hicieron la conexión y está vinculada al profesional (las que haya)."""
 
     integracion: uuid.UUID
     refresh_token: Secreto | None = field(default=None, repr=False)
-    cuenta: uuid.UUID | None = None
+    cuentas: tuple[uuid.UUID, ...] = ()
 
 
 def _motivo_de_fallo(error: Exception) -> str:
@@ -315,9 +315,10 @@ async def retirar(conn: Any, fabrica: Callable[..., Any], professional_id: uuid.
     if integracion is None:
         return False, None
     refresh = await _leer_refresh_token(conn, fabrica, integracion)
-    cuenta = await conn.fetchval(SQL_CUENTA_DE_LA_CONEXION, professional_id)
+    fila = await conn.fetchrow(SQL_CUENTAS_DE_LA_CONEXION, professional_id)
+    cuentas = () if fila is None else tuple(c for c in dict.fromkeys((fila["autora"], fila["vinculada"])) if c)
     habia = await almacen.eliminar_profesional(professional_id)
-    return habia, Retiro(integracion, refresh, cuenta)
+    return habia, Retiro(integracion, refresh, cuentas)
 
 
 async def _auditar_fallo(
@@ -334,10 +335,13 @@ async def _auditar_fallo(
         _log.error("calendar_revocacion", extra={"resultado": "auditoria_fallida", "motivo": motivo})
 
 
-async def _el_permiso_sigue_en_uso(obtener_pool: Callable[[], Any], cuenta: uuid.UUID) -> bool:
-    """¿Queda algún calendario conectado de la cuenta? Solo un "no" claro habilita a revocar. No sale de acá."""
-    async with actor_tx(obtener_pool(), cuenta) as conn:
-        return await conn.fetchval(SQL_CUENTA_USA_CALENDAR) is not False
+async def _el_permiso_sigue_en_uso(obtener_pool: Callable[[], Any], cuentas: tuple[uuid.UUID, ...]) -> bool:
+    """¿Queda algún calendario conectado de alguna de las cuentas? Solo un "no" claro de todas habilita a revocar."""
+    for cuenta in cuentas:
+        async with actor_tx(obtener_pool(), cuenta) as conn:
+            if await conn.fetchval(SQL_CUENTA_USA_CALENDAR) is not False:
+                return True
+    return False
 
 
 async def revocar_retiro(
@@ -351,8 +355,8 @@ async def revocar_retiro(
 ) -> None:
     """Revoca en Google el token de una integración ya retirada y confirmada. Nunca levanta.
 
-    No revoca si a la cuenta de la conexión le queda otro calendario conectado (ver el encabezado). Si no se puede
-    comprobar,
+    No revoca si a alguna de las cuentas de la conexión le queda otro calendario conectado (ver el
+    encabezado). Si no se puede comprobar,
     tampoco, y queda como una revocación fallida. Si Google no responde bien (red, 400, 5xx) no se reintenta: queda en
     el log (solo resultado, motivo e id del profesional) y en la auditoría para revocarlo a mano. Sin Calendar
     configurado no hay con qué hablar con Google.
@@ -363,10 +367,9 @@ async def revocar_retiro(
         async with fabrica(abrir_conexion()) as servicio:
             # El token de acceso cacheado sigue vigente en memoria hasta una hora: se descarta siempre.
             servicio.descartar_token(retiro.integracion)
-            if retiro.refresh_token is not None and not (
-                retiro.cuenta is not None and await _el_permiso_sigue_en_uso(obtener_pool, retiro.cuenta)
-            ):
-                await servicio.revocar_credencial(retiro.refresh_token)
+            token = retiro.refresh_token
+            if token is not None and not await _el_permiso_sigue_en_uso(obtener_pool, retiro.cuentas):
+                await servicio.revocar_credencial(token)
     except ErrorConfiguracionCalendar:
         _log.warning(
             "calendar_revocacion", extra={"resultado": "sin_configurar", "profesional_id": str(professional_id)}

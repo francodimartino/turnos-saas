@@ -1,11 +1,11 @@
 -- Retiro del Google Calendar al cambiar o quitar la cuenta de un perfil y al irse quien hizo la conexión.
 --
 -- Qué prueba: quién hizo cada conexión queda guardado y no lo pone quien no puede conectar; cambiar o quitar la cuenta
--- de un perfil retira la conexión de la anterior, no la de otra persona vigente; vincular por primera vez no corta; la
--- baja retira las conexiones hechas en perfiles ajenos sin salir de su negocio; y el retiro sin revocar queda marcado y
--- auditado.
+-- de un perfil retira su conexión, la haya hecho quien la haya hecho; vincular por primera vez no corta; la baja retira
+-- las conexiones hechas en perfiles ajenos sin salir de su negocio; un permiso que usa la cuenta que conectó o la del
+-- perfil no se revoca; y el retiro sin revocar queda marcado y auditado.
 begin;
-select plan(22);
+select plan(26);
 
 -- A: dos owners y tres personas del equipo. B: la misma cuenta `ana` también trabaja ahí.
 insert into auth.users (id, email)
@@ -79,19 +79,42 @@ do $$ begin perform pg_temp.conectar(1, null); end $$;
 update public.professionals set tenant_user_id = null where id = '00000000-0000-0000-0000-0000012800b1';
 select is(pg_temp.conectado(1), false, 'al quitar la cuenta se retira la conexión sin autor');
 
--- La de otra persona vigente se conserva
+-- La que hizo un owner también se corta
 do $$ begin perform pg_temp.vincular(4, 2); end $$;
 do $$ begin perform pg_temp.conectar(4, 3); end $$;
 update public.professionals set tenant_user_id = null where id = '00000000-0000-0000-0000-0000012800b4';
-select is(pg_temp.conectado(4), true, 'quitar la cuenta no corta la conexión que hizo un owner vigente');
+select is(pg_temp.conectado(4), false, 'quitar la cuenta corta también la conexión que hizo un owner');
+select results_eq(
+  $$select cuenta, cuenta_vinculada from public.calendar_retiros
+     where professional_id = '00000000-0000-0000-0000-0000012800b4'$$,
+  $$values ('00000000-0000-0000-0000-0000012800c3'::uuid, '00000000-0000-0000-0000-0000012800c2'::uuid)$$,
+  'el retiro guarda quién conectó y la cuenta que tenía el perfil');
 
 -- Vincular por primera vez
 do $$ begin perform pg_temp.conectar(2, 3); end $$;
 do $$ begin perform pg_temp.vincular(2, 1); end $$;
-select is(pg_temp.conectado(2), true, 'vincular la primera cuenta no corta la conexión de otra persona');
+select is(pg_temp.conectado(2), true, 'vincular la primera cuenta no corta nada');
+
+-- Conexión de un owner, desvincular y después dar de baja
+update public.professionals set tenant_user_id = null where id = '00000000-0000-0000-0000-0000012800b2';
+select is(pg_temp.conectado(2), false, 'al desvincular se corta, antes de que haya una baja');
+
+-- Retirar en A no revoca lo que la cuenta del perfil usa en B (`ana` tiene conectado el de su perfil allá)
+update public.calendar_retiros set intentos = 1 where professional_id = '00000000-0000-0000-0000-0000012800b2';
+create temp table dos as
+  select id from public.calendar_retiros where professional_id = '00000000-0000-0000-0000-0000012800b2';
+select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000012800a1', true) \gset
+select is(public.retiro_calendar_permiso_en_uso((select id from dos), 1), true,
+  'lo conectó un owner, pero la cuenta del perfil lo usa en otro negocio: no se revoca');
+delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000012800b9';
+update public.calendar_retiros set estado = 'completo'
+ where id <> (select id from dos) and professional_id <> '00000000-0000-0000-0000-0000012800b9';
+select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000012800a1', true) \gset
+select is(public.retiro_calendar_permiso_en_uso((select id from dos), 1), false,
+  'sin otro uso de ninguna de las dos cuentas, sí');
+do $$ begin perform pg_temp.conectar(9, 1, 2); end $$;
 
 -- Desvincular y después dar de baja; y las conexiones que hizo en perfiles ajenos
-update public.professionals set tenant_user_id = null where id = '00000000-0000-0000-0000-0000012800b2';
 do $$ begin perform pg_temp.vincular(1, 1); end $$;
 do $$ begin perform pg_temp.conectar(1, 1); end $$;
 update public.professionals set tenant_user_id = null where id = '00000000-0000-0000-0000-0000012800b1';
@@ -100,10 +123,11 @@ select is(pg_temp.conectado(1), false, 'desvincular y después dar de baja no de
 select is(pg_temp.conectado(9), true, 'la baja en un negocio no toca el otro');
 
 do $$ begin perform pg_temp.conectar(3, 3); end $$;
+do $$ begin perform pg_temp.conectar(4, 3); end $$;
 do $$ begin perform pg_temp.conectar(6, 4); end $$;
 update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000012800d3';
 select is(pg_temp.conectado(3), false, 'la baja retira la conexión que hizo en un perfil ajeno');
-select is(pg_temp.conectado(4), false, 'también en el perfil que había quedado sin cuenta');
+select is(pg_temp.conectado(4), false, 'también en el otro perfil sin cuenta');
 select is(pg_temp.conectado(6), true, 'la que hizo otra persona sigue');
 select is(pg_temp.conectado(9), true, 'y la del otro negocio');
 select is(pg_temp.conectar(3, 3), 'rechazada', 'dada de baja no guarda una conexión que estaba en curso');

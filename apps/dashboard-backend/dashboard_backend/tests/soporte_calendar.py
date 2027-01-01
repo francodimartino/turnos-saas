@@ -85,6 +85,7 @@ class ConnCalendar(ConnFalsa):
         # professional_id -> {"tenant_id", "is_active", "vinculado_a": auth_user_id | None}
         self.profesionales: dict[uuid.UUID, dict] = {}
         self.integraciones: dict[uuid.UUID, dict] = {}  # professional_id -> {"id", "config", "secret"}
+        self.autoras: dict = {}  # professional_id -> cuenta que hizo la conexión
         self.retiros: dict = {}  # (tenant_id, professional_id) -> fila de `calendar_retiros`
         self.auditoria: list[tuple[str, uuid.UUID]] = []
         self.nonces_consumidos: set[str] = set()  # lo que hace `consume_oauth_state_nonce` en la base
@@ -132,21 +133,23 @@ class ConnCalendar(ConnFalsa):
             if integracion is None:
                 return None
             return {"created_at": datetime(2030, 1, 1, tzinfo=timezone.utc)}  # noqa: UP017
+        if sql == rc.SQL_CUENTAS_DE_LA_CONEXION:
+            self.ejecutado.append((sql, args))
+            p = self.profesionales.get(args[0])
+            if p is None:
+                return None
+            return {"autora": self.autoras.get(args[0]), "vinculada": p["vinculado_a"]}
         if sql == rc.SQL_RETIRO:
             self.ejecutado.append((sql, args))
             return self.retiros.get((args[0], args[1]))
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
-        if sql == rc.SQL_CUENTA_DE_LA_CONEXION:
-            self.ejecutado.append((sql, args))
-            p = self.profesionales.get(args[0])
-            return None if p is None else p["vinculado_a"]
         if sql == rc.SQL_CUENTA_USA_CALENDAR:
             # La función de la base mira todas las fichas de la cuenta del actor, en cualquier estado.
             self.ejecutado.append((sql, args))
             return any(
-                str(p["vinculado_a"]) == self._actor() and i in self.integraciones
+                self._actor() in (str(p["vinculado_a"]), str(self.autoras.get(i))) and i in self.integraciones
                 for i, p in self.profesionales.items()
             )
         if sql == rc.SQL_CONSUMIR_NONCE:

@@ -330,3 +330,17 @@ async def test_el_retiro_toma_un_lock_por_profesional_antes_de_leer_el_token():
     lock = next(i for i, sql in enumerate(sentencias) if "pg_advisory_xact_lock" in sql)
     lectura = next(i for i, sql in enumerate(sentencias) if "get_integration_secret" in sql)
     assert lock < lectura
+
+
+@pytest.mark.parametrize("quien_usa_la_otra", ["la_vinculada", "la_autora"])
+async def test_no_revoca_si_alguna_de_las_dos_cuentas_usa_calendar_en_otro_negocio(quien_usa_la_otra):
+    app, conn, google = _entorno()
+    ana, duenio = uuid.uuid4(), uuid.uuid4()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=ana)
+    conn.conectar(prof, "rt-" + secrets.token_urlsafe(8))
+    conn.autoras[prof] = duenio  # un owner conectó en el perfil de Ana, quizá con el Google de ella
+    otra = ana if quien_usa_la_otra == "la_vinculada" else duenio
+    ajeno = conn.agregar_profesional(OTRO_TENANT, vinculado_a=otra)
+    conn.conectar(ajeno, "rt-" + secrets.token_urlsafe(8))
+    assert (await _desconectar(app, prof)).status_code == 200
+    assert google.revocaciones == [] and ajeno in conn.integraciones

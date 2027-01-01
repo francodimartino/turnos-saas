@@ -5,7 +5,9 @@
 --   * `tenant_integrations.conectada_por`: la cuenta de Auth que hizo la conexión de Calendar. La pone un disparador
 --     desde `app.current_actor_id`; las conexiones anteriores quedan sin dato y se toman como de la cuenta vinculada al
 --     perfil.
---   * Cambiar o quitar `professionals.tenant_user_id` retira la conexión de la cuenta anterior.
+--   * Cambiar o quitar `professionals.tenant_user_id` retira la conexión del perfil, la haya hecho quien la haya hecho.
+--   * `calendar_retiros.cuenta_vinculada`: la cuenta del perfil. Junto con `cuenta` (quien conectó; sin ese dato, la
+--     vinculada), ninguna de las dos puede quedarse sin permiso por una revocación.
 --   * La baja de una cuenta retira además las conexiones que hizo en otros perfiles de ese negocio.
 --   * No guarda una conexión quien ya no puede hacerla (dado de baja, o ni owner ni la cuenta del perfil).
 --   * `calendar_retiros.estado` suma 'sin_revocar' y `cerrar_retiro_calendar` lo recibe y lo audita.
@@ -16,6 +18,10 @@
 alter table public.tenant_integrations add column conectada_por uuid;
 -- La desconexión del panel decide con esta cuenta si puede revocar.
 grant select (conectada_por) on public.tenant_integrations to dashboard_service;
+
+alter table public.calendar_retiros add column cuenta_vinculada uuid;
+create index calendar_retiros_cuenta_vinculada_idx on public.calendar_retiros (cuenta_vinculada)
+  where estado = 'pendiente';
 
 alter table public.calendar_retiros drop constraint calendar_retiros_estado_check;
 alter table public.calendar_retiros
@@ -66,8 +72,8 @@ create trigger tenant_integrations_exige_cuenta_activa
   for each row when (new.integration_type = 'google_calendar' and new.professional_id is not null)
   execute function public.tenant_integrations_exige_cuenta_activa();
 
--- Interna: retira la conexión de un perfil. `p_cuenta` es la cuenta vinculada que hay que tomar cuando la conexión no
--- dice quién la hizo; sin ella, la vinculada ahora.
+-- Interna: retira la conexión de un perfil. `p_cuenta` es la cuenta vinculada a tomar si el perfil acaba de cambiarla;
+-- sin ella, la vinculada ahora.
 drop function public.iniciar_retiro_calendar(uuid, uuid);
 create function public.iniciar_retiro_calendar(p_tenant_id uuid, p_professional_id uuid, p_cuenta uuid default null)
 returns void
@@ -81,7 +87,7 @@ declare
   v_integracion uuid;
   v_secret uuid;
   v_autor uuid;
-  v_cuenta uuid;
+  v_vinculada uuid;
   v_retiro uuid;
 begin
   perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
@@ -96,15 +102,17 @@ begin
   returning ti.id, ti.secret_id, ti.conectada_por into v_integracion, v_secret, v_autor;
 
   if v_integracion is not null and v_secret is not null then
-    v_cuenta := coalesce(v_autor, p_cuenta, (
+    v_vinculada := coalesce(p_cuenta, (
       select u.auth_user_id
         from public.professionals p
         join public.tenant_users u on u.id = p.tenant_user_id and u.tenant_id = p.tenant_id
        where p.tenant_id = p_tenant_id and p.id = p_professional_id));
 
     -- La espera cubre las escrituras a Google que ya estaban en vuelo (ninguna dura más de 40 s).
-    insert into public.calendar_retiros (tenant_id, professional_id, cuenta, secret_id, proximo_intento_at, vence_at)
-    values (p_tenant_id, p_professional_id, v_cuenta, v_secret, now() + interval '2 minutes', now() + interval '24 hours')
+    insert into public.calendar_retiros
+      (tenant_id, professional_id, cuenta, cuenta_vinculada, secret_id, proximo_intento_at, vence_at)
+    values (p_tenant_id, p_professional_id, coalesce(v_autor, v_vinculada), v_vinculada, v_secret,
+            now() + interval '2 minutes', now() + interval '24 hours')
     returning id into v_retiro;
 
     -- Los turnos futuros que tienen o pueden tener evento: sin id guardado, el determinístico (el id del turno sin
@@ -134,8 +142,8 @@ begin
 end
 $$;
 
--- El perfil pasa a otra cuenta o se queda sin ella. Se conserva la conexión que hizo otra persona: la cuenta nueva, o
--- alguien que sigue en el equipo. La de la cuenta anterior, la que no dice quién la hizo y la de quien ya no está, no.
+-- El perfil pasa a otra cuenta o se queda sin ella: su conexión se retira, la haya hecho quien la haya hecho (como en la
+-- baja). La cuenta anterior se pasa porque la función ya no la ve en el perfil.
 create function public.professionals_cambio_de_cuenta_retira_calendar()
 returns trigger
 language plpgsql
@@ -145,26 +153,11 @@ as $$
 declare
   v_previo text := current_setting('app.current_tenant_id', true);
   v_anterior uuid;
-  v_nueva uuid;
-  v_autor uuid;
 begin
   perform pg_catalog.set_config('app.current_tenant_id', new.tenant_id::text, true);
   select u.auth_user_id into v_anterior
     from public.tenant_users u where u.tenant_id = new.tenant_id and u.id = old.tenant_user_id;
-  select u.auth_user_id into v_nueva
-    from public.tenant_users u where u.tenant_id = new.tenant_id and u.id = new.tenant_user_id;
-  select i.conectada_por into v_autor
-    from public.tenant_integrations i
-   where i.tenant_id = new.tenant_id and i.professional_id = new.id and i.integration_type = 'google_calendar';
-
-  if v_autor is null
-     or v_autor is not distinct from v_anterior
-     or (v_autor is distinct from v_nueva
-         and not exists (select 1 from public.tenant_users u
-                          where u.tenant_id = new.tenant_id and u.auth_user_id = v_autor
-                            and u.is_active and u.aceptada_at is not null)) then
-    perform public.iniciar_retiro_calendar(new.tenant_id, new.id, v_anterior);
-  end if;
+  perform public.iniciar_retiro_calendar(new.tenant_id, new.id, v_anterior);
   perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
   return null;
 end
@@ -215,6 +208,7 @@ as $$
 declare
   v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
   v_retiro public.calendar_retiros;
+  v_cuentas uuid[];
   v_ficha record;
   v_usa boolean;
 begin
@@ -223,6 +217,8 @@ begin
   if not found then
     return true;  -- sin reclamo no se revoca
   end if;
+  -- Quien conectó y la cuenta del perfil: el permiso puede ser de cualquiera de las dos.
+  v_cuentas := pg_catalog.array_remove(array[v_retiro.cuenta, v_retiro.cuenta_vinculada], null);
   v_usa := exists (select 1 from public.tenant_integrations ti
                     where ti.tenant_id = v_ctx and ti.professional_id = v_retiro.professional_id
                       and ti.integration_type = 'google_calendar');
@@ -231,7 +227,8 @@ begin
   if not v_usa then
     for v_ficha in
       select r.id, r.tenant_id from public.calendar_retiros r
-       where r.cuenta = v_retiro.cuenta and r.id <> p_id and r.estado = 'pendiente'
+       where (r.cuenta = any (v_cuentas) or r.cuenta_vinculada = any (v_cuentas))
+         and r.id <> p_id and r.estado = 'pendiente'
     loop
       perform pg_catalog.set_config('app.current_tenant_id', v_ficha.tenant_id::text, true);
       v_usa := exists (select 1 from public.calendar_retiro_eventos e
@@ -240,15 +237,16 @@ begin
     end loop;
     perform pg_catalog.set_config('app.current_tenant_id', v_ctx::text, true);
   end if;
-  if not v_usa and v_retiro.cuenta is not null then
+  if not v_usa then
     for v_ficha in
-      select tu.id, tu.tenant_id from public.tenant_users tu where tu.auth_user_id = v_retiro.cuenta order by tu.tenant_id
+      select tu.id, tu.tenant_id, tu.auth_user_id from public.tenant_users tu
+       where tu.auth_user_id = any (v_cuentas) order by tu.tenant_id
     loop
       perform pg_catalog.set_config('app.current_tenant_id', v_ficha.tenant_id::text, true);
       v_usa := exists (select 1 from public.tenant_integrations i
                          left join public.professionals p on p.tenant_id = i.tenant_id and p.id = i.professional_id
                         where i.tenant_id = v_ficha.tenant_id and i.integration_type = 'google_calendar'
-                          and (i.conectada_por = v_retiro.cuenta or p.tenant_user_id = v_ficha.id));
+                          and (i.conectada_por = v_ficha.auth_user_id or p.tenant_user_id = v_ficha.id));
       exit when v_usa;
     end loop;
     perform pg_catalog.set_config('app.current_tenant_id', v_ctx::text, true);
@@ -293,7 +291,8 @@ begin
   perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
   -- Un retiro pendiente todavía necesita el permiso para borrar sus eventos.
   return v_conectado
-      or exists (select 1 from public.calendar_retiros r where r.cuenta = v_actor and r.estado = 'pendiente');
+      or exists (select 1 from public.calendar_retiros r
+                  where (r.cuenta = v_actor or r.cuenta_vinculada = v_actor) and r.estado = 'pendiente');
 end
 $$;
 

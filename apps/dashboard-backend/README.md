@@ -451,7 +451,7 @@ desde el dashboard, no Franco (§2.11.5).
   `calendar.events`.
 - **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
   el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
-  cuenta que hizo la conexión (o, si no consta, la vinculada al profesional) tenga algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
+  cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
   desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
   secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
   revocación fallida (`error_inesperado`). Compara cuentas del panel, no de Google: dos cuentas del panel conectadas con la
