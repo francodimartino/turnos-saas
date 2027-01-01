@@ -1,4 +1,4 @@
-"""Entorno local completo: Supabase local + los 3 backends, los 2 frontends, los 2 jobs y un simulador de Telegram.
+"""Entorno local completo: Supabase local + los 4 backends, los 2 frontends, los 2 jobs y un simulador de Telegram.
 
 Todo corre en Docker (Supabase con su CLI vía `npx`; los servicios Python en `python:3.12`, los frontends en `node`),
 así que no depende del Python instalado en la máquina. Los valores son de PRUEBA y solo sirven en esta máquina.
@@ -13,7 +13,7 @@ Uso (desde la raíz del repo; solo necesita Python 3.10+, Docker Desktop y `npx`
     python scripts/local.py vencer     # adelanta el vencimiento de los turnos pendientes (ver docs/local.md)
     python scripts/local.py logs [servicio]
 
-Puertos propios (no pisan a otros proyectos Supabase): 55420-55424 (Supabase), 8110-8112 (backends), 8120 (simulador
+Puertos propios (no pisan a otros proyectos Supabase): 55420-55424 (Supabase), 8110-8113 (backends), 8120 (simulador
 de Telegram), 5173 y 5174 (frontends). Guía para no técnicos: docs/local.md.
 """
 
@@ -49,9 +49,13 @@ P_SUPABASE_SHADOW = 55420
 P_BOT = 8110
 P_DASHBOARD_BACKEND = 8111
 P_ADMIN_BACKEND = 8112
+P_WEB_BACKEND = 8113
 P_SIMULADOR = 8120
 P_DASHBOARD_FRONTEND = 5173
 P_ADMIN_FRONTEND = 5174
+
+# Origen de la web pública: el web-frontend no se levanta acá (se corre a mano en este puerto).
+ORIGEN_WEB = "http://localhost:5175"
 
 HOST_DOCKER = "host.docker.internal"  # cómo ve un contenedor a los puertos publicados en la máquina
 ROLES = {
@@ -65,7 +69,15 @@ ROLES = {
     "ENVIADOR_DATABASE_URL": "enviador",
 }
 # Puertos que publica el compose: tienen que quedar solo en loopback. Los de Supabase (55420-55424) los publica la CLI.
-PUERTOS_COMPOSE = (P_BOT, P_DASHBOARD_BACKEND, P_ADMIN_BACKEND, P_SIMULADOR, P_DASHBOARD_FRONTEND, P_ADMIN_FRONTEND)
+PUERTOS_COMPOSE = (
+    P_BOT,
+    P_DASHBOARD_BACKEND,
+    P_ADMIN_BACKEND,
+    P_WEB_BACKEND,
+    P_SIMULADOR,
+    P_DASHBOARD_FRONTEND,
+    P_ADMIN_FRONTEND,
+)
 PUERTOS_SUPABASE = tuple(range(55420, 55425))
 
 # Contenedores de Supabase que no hacen falta para esta app (se omiten: arranca más rápido y gasta menos memoria).
@@ -233,6 +245,8 @@ def generar_env(supabase: Mapping[str, str], previo: Mapping[str, str] | None = 
         # desactiva Secure porque es http.
         "DASHBOARD_ORIGIN": f"http://localhost:{P_DASHBOARD_FRONTEND}",
         "ADMIN_ORIGIN": f"http://localhost:{P_ADMIN_FRONTEND}",
+        "WEB_ORIGIN": ORIGEN_WEB,
+        "WEB_CLAVE_HMAC": estable("WEB_CLAVE_HMAC", lambda: secrets.token_urlsafe(48)),
         "VITE_API_URL_DASHBOARD": f"http://localhost:{P_DASHBOARD_BACKEND}",
         "VITE_API_URL_ADMIN": f"http://localhost:{P_ADMIN_BACKEND}",
         "COOKIE_SECURE": "false",
@@ -255,6 +269,7 @@ def generar_env(supabase: Mapping[str, str], previo: Mapping[str, str] | None = 
         "PUERTO_BOT": str(P_BOT),
         "PUERTO_DASHBOARD_BACKEND": str(P_DASHBOARD_BACKEND),
         "PUERTO_ADMIN_BACKEND": str(P_ADMIN_BACKEND),
+        "PUERTO_WEB_BACKEND": str(P_WEB_BACKEND),
         "PUERTO_SIMULADOR": str(P_SIMULADOR),
         "PUERTO_DASHBOARD_FRONTEND": str(P_DASHBOARD_FRONTEND),
         "PUERTO_ADMIN_FRONTEND": str(P_ADMIN_FRONTEND),
@@ -400,6 +415,7 @@ def cmd_up(_args) -> int:
         ("bot", P_BOT),
         ("dashboard-backend", P_DASHBOARD_BACKEND),
         ("admin-backend", P_ADMIN_BACKEND),
+        ("web-backend", P_WEB_BACKEND),
         ("simulador de Telegram", P_SIMULADOR),
     ):
         esperar_http(f"http://127.0.0.1:{puerto}/health", segundos=120, nombre=nombre)

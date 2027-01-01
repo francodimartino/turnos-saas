@@ -18,5 +18,5 @@ El panel de cada negocio permite recuperar la contraseña olvidada por email; la
 
 - Probar la app completa en tu máquina (Docker Desktop): `python scripts/local.py up`; guía en [`docs/local.md`](docs/local.md).
 - Verificar antes de abrir una PR: `python scripts/verificar.py tests` (ruff, mypy, pytest y tests de los frontends).
-- La web de reservas, su backend y el enviador no los levanta `scripts/local.py`: se corren a mano con los `.env.example` de `apps/web-backend`, `apps/web-frontend` y `apps/enviador` (comandos en [`AGENTS.md`](AGENTS.md), sección Comandos; el detalle del frontend, en [`apps/web-frontend/README.md`](apps/web-frontend/README.md)).
+- `scripts/local.py` levanta el backend de la web de reservas (sin correo), pero no su pantalla ni el enviador: se corren a mano con los `.env.example` de `apps/web-backend`, `apps/web-frontend` y `apps/enviador` (comandos en [`AGENTS.md`](AGENTS.md), sección Comandos; el detalle del frontend, en [`apps/web-frontend/README.md`](apps/web-frontend/README.md)).
 - Desplegar a producción: [`docs/deploy.md`](docs/deploy.md).

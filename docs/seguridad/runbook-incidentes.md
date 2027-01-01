@@ -88,6 +88,10 @@ Una caída de más de una hora de la base o de la web de reservas se avisa a los
 | GitHub | No se puede integrar ni correr el CI ni los workflows | Posponer cambios; si es urgente, revertir desde Render o Vercel |
 | NIC Argentina (dominio) | Si el dominio deja de resolver, no se llega a nada | Revisar vencimiento y delegación; reclamar a NIC |
 
+Para comprobar cómo responde el sistema con carga (y que no haya dobles reservas) existe `python scripts/prueba_carga.py`,
+que corre **solo contra el entorno local** levantado con `python scripts/local.py up` (ver [`docs/local.md`](../local.md),
+"Prueba de carga"). No sirve para probar producción: la rechaza.
+
 ### Certificaciones de los proveedores
 
 La seguridad física la delegamos en los proveedores. Qué certificaciones tiene cada uno **no está comprobado**: el día del

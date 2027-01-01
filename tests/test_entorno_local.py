@@ -10,6 +10,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 from platform_notifications import TelegramAdapter
+from web_backend.config import Config as WebConfig
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -151,10 +152,18 @@ def test_el_compose_solo_usa_variables_que_el_env_genera(local):
     usadas = set(re.findall(r"\$\{(\w+)\}", texto))
     assert usadas and usadas <= set(env), usadas - set(env)
     servicios = yaml.safe_load(texto)["services"]
-    esperados = {"bot", "dashboard-backend", "admin-backend", "job-vencimiento", "job-purga", "telegram-sim"}
+    esperados = {
+        "bot",
+        "dashboard-backend",
+        "admin-backend",
+        "web-backend",
+        "job-vencimiento",
+        "job-purga",
+        "telegram-sim",
+    }
     assert esperados | {"dashboard-frontend", "admin-frontend", "tools", "python-base"} <= set(servicios)
     # mínimo privilegio también en local: la service_role no llega al bot ni al job de vencimiento
-    for servicio in ("bot", "job-vencimiento"):
+    for servicio in ("bot", "web-backend", "job-vencimiento"):
         assert "SUPABASE_SERVICE_ROLE_KEY" not in servicios[servicio]["environment"]
 
 
@@ -313,3 +322,18 @@ def test_el_estado_sobrevive_a_un_reinicio_y_los_update_id_siguen_creciendo(sim,
     assert otro.usuarios[-1]["telefono"] == "5491155550199"
     assert otro.nuevo_update_id() > ultimo
     assert c.get("/").status_code == 200 and "Simulador de Telegram" in c.get("/").text
+
+
+def test_el_web_backend_local_arranca_con_lo_que_le_pasa_el_compose(local):
+    env = local.generar_env(_status())
+    servicios = yaml.safe_load((RAIZ / "local" / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    entorno = {
+        clave: re.sub(r"\$\{(\w+)\}", lambda m: env[m.group(1)], str(valor))
+        for clave, valor in servicios["web-backend"]["environment"].items()
+    }
+    config = WebConfig.desde_entorno(entorno)
+    assert config.web_origin == local.ORIGEN_WEB
+    assert config.turnstile_secret == ""  # sin captcha: origen de esta máquina
+    # no hay correo local: el proveedor apunta al propio contenedor y no sale ningún pedido
+    assert "api.resend.com:127.0.0.1" in servicios["web-backend"]["extra_hosts"]
+    assert local.generar_env(_status(), env)["WEB_CLAVE_HMAC"] == env["WEB_CLAVE_HMAC"]
