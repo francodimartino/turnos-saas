@@ -96,7 +96,7 @@ select ok(not has_column_privilege('dashboard_service', 'public.tenants', 'deact
   'dashboard_service no puede actualizar tenants.deactivated_at');
 
 -- tenant_users (multi-negocio): dashboard_service lee, inserta y actualiza display_name y aceptada_at, pero el UPDATE
--- no vuelve a abrirse sobre la identidad de la fila; platform_admin_readonly no gana columnas nuevas
+-- no vuelve a abrirse sobre la identidad de la fila (invitada_at solo pide que la base anote la hora); platform_admin_readonly no gana columnas nuevas
 select ok(has_column_privilege('dashboard_service', 'public.tenant_users', 'display_name', 'SELECT,INSERT,UPDATE')
           and has_column_privilege('dashboard_service', 'public.tenant_users', 'aceptada_at', 'SELECT,INSERT,UPDATE'),
   'dashboard_service lee, inserta y actualiza tenant_users.display_name y aceptada_at');
@@ -104,7 +104,7 @@ select is(  -- el UPDATE de dashboard_service sobre tenant_users es mínimo (mig
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.tenant_users'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('dashboard_service', attrelid, attnum, 'UPDATE')),
-  'aceptada_at,display_name,is_active,is_owner',
+  'aceptada_at,display_name,invitada_at,is_active,is_owner',
   'dashboard_service no actualiza auth_user_id, tenant_id, id ni created_at de tenant_users');
 select ok(not has_any_column_privilege('platform_admin_readonly', 'public.tenant_users', 'INSERT,UPDATE')
           and not has_column_privilege('platform_admin_readonly', 'public.tenant_users', 'display_name', 'SELECT')

@@ -125,6 +125,11 @@ select u.id, u.auth_user_id, u.is_owner, u.is_active, u.aceptada_at is not null 
  where pg_catalog.lower(i.email) = $2
  order by (u.auth_user_id is not distinct from $3::uuid) desc, u.is_active desc, u.created_at, u.id
 """
+# reinvitar vuelve vigente esa invitación (la hora la pone la base)
+_SQL_ANOTAR_ENVIO = """
+update public.tenant_users set invitada_at = pg_catalog.now()
+ where tenant_id = $1 and id = $2 and aceptada_at is null
+"""
 _SQL_ALTA_SIN_CUENTA = """
 insert into public.tenant_users (tenant_id, is_owner, is_active, display_name, pending_invite_email, aceptada_at)
 values ($1, false, true, $2, $3, null)
@@ -242,7 +247,9 @@ async def invitar_staff(
         conocida = await _lo_conocido(conn, sesion.tenant_id, email, auth_user_id)
         es_de_la_cuenta = conocida is not None and conocida["auth_user_id"] == auth_user_id
         if conocida is not None and not es_de_la_cuenta:
-            return _por_la_fila_conocida(conocida, auth_user_id, cuenta_confirmada is not None)
+            respuesta = _por_la_fila_conocida(conocida, auth_user_id, cuenta_confirmada is not None)
+            await conn.execute(_SQL_ANOTAR_ENVIO, sesion.tenant_id, respuesta.tenant_user_id)
+            return respuesta
         fila = await conn.fetchrow(_SQL_ALTA, sesion.tenant_id, auth_user_id, nombre)
         if fila is None and not es_de_la_cuenta:
             fila = await conn.fetchrow(_SQL_ALTA_SIN_CUENTA, sesion.tenant_id, nombre, email)
@@ -254,6 +261,7 @@ async def invitar_staff(
             if not existente["is_active"] or (cuenta_confirmada is not None and existente["aceptada"]):
                 raise StaffYaEnEsteNegocio()
             avisar = cuenta_confirmada is not None
+            await conn.execute(_SQL_ANOTAR_ENVIO, sesion.tenant_id, existente["id"])
             return ResultadoInvitacion(existente["id"], auth_user_id, creado=False, avisar_por_email=avisar)
         tenant_user_id = fila["id"]
         if claves:

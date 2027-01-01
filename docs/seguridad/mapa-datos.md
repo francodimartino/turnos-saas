@@ -108,7 +108,7 @@ fila acá hace fallar el CI.
 | `claves_reserva_web` | Referencia a ficha y turno, sin datos propios; se poda a las 24 horas |
 | `claves_idempotencia_panel` | Sí: respuesta de las altas del panel. Fila propia arriba |
 | `solicitudes_cambio_email` | Sí: email nuevo del staff. Fila propia en "Datos de negocios y staff" |
-| `tenant_users` | Sí: staff, con su nombre en el negocio (`display_name`), si aceptó la pertenencia (`aceptada_at`); si falló la invitación de un owner, `pending_invite_email` y `pending_invite_name`; y en la invitación de staff sin cuenta, `pending_invite_email` hasta la purga del negocio |
+| `tenant_users` | Sí: staff, con su nombre en el negocio (`display_name`), si aceptó la pertenencia (`aceptada_at`), cuándo se mandó o reactivó su invitación (`invitada_at`); si falló la invitación de un owner, `pending_invite_email` y `pending_invite_name`; y en la invitación de staff sin cuenta, `pending_invite_email` hasta la purga del negocio |
 | `tenant_user_permissions`, `permissions` | Solo ids y claves de permiso, sin datos personales |
 | `avisos_negocio_config` | Preferencias de avisos del staff (booleanos), sin datos personales |
 | `audit_log` | Ids y tipo de acción, sin datos personales en claro |

@@ -135,7 +135,16 @@ async def test_los_dos_figuran_como_invitacion_pendiente(caso):
 # --- el recorrido entero: nada de lo que hace el owner dice de quién es un email -------------------------------------
 
 # Cómo está en el equipo, con otro email, la persona dueña de `EMAIL`: (activa, aceptada). "sin relación" no está.
-PREVIAS = {"pendiente": (True, False), "desactivado": (False, True)}
+PREVIAS = {"pendiente": (True, False), "activo": (True, True), "desactivado": (False, True)}
+# de quien aceptó y sigue activo el listado muestra el email actual: es el caso de abajo, aparte
+SIN_ACEPTAR = ["pendiente", "desactivado"]
+
+
+def _email_que_muestra(previa):
+    """Como `get_tenant_staff_identity`: el actual de quien aceptó y sigue activo; si no, el que ya se conocía."""
+    return EMAIL if PREVIAS[previa] == (True, True) else "vieja@ejemplo.invalid"
+
+
 SIN_RELACION_CON_PERMISO_INEXISTENTE = ["no_existe"]
 
 
@@ -145,7 +154,7 @@ async def _recorrido_completo(caso, previa=None):
     if previa is not None:
         activa, aceptada = PREVIAS[previa]
         fila_previa = conn.agregar(pendiente=not aceptada, is_active=activa)
-        conn.identidades[fila_previa] = {"email": "vieja@ejemplo.invalid", "nombre": "Ana"}
+        conn.identidades[fila_previa] = {"email": _email_que_muestra(previa), "nombre": "Ana"}
         conn.pertenencias[cuenta] = {"id": fila_previa, "is_active": activa, "aceptada": aceptada}
     ya = set(conn.staff)
     alta = await _invitar(app)
@@ -177,7 +186,7 @@ async def _recorrido_completo(caso, previa=None):
 
 
 @pytest.mark.parametrize("sin_relacion", CASOS)
-@pytest.mark.parametrize("previa", PREVIAS)
+@pytest.mark.parametrize("previa", SIN_ACEPTAR)
 async def test_estar_en_el_equipo_con_otro_email_no_cambia_nada_de_lo_que_ve_el_owner(previa, sin_relacion):
     ajena = await _recorrido_completo(sin_relacion)
     relacionada = await _recorrido_completo("existente", previa)
@@ -227,7 +236,7 @@ async def _correos(previa=None):
     if previa is not None:
         activa, aceptada = PREVIAS[previa]
         fila_previa = conn.agregar(pendiente=not aceptada, is_active=activa)
-        conn.identidades[fila_previa] = {"email": "vieja@ejemplo.invalid", "nombre": "Ana"}
+        conn.identidades[fila_previa] = {"email": _email_que_muestra(previa), "nombre": "Ana"}
         conn.pertenencias[cuenta] = {"id": fila_previa, "is_active": activa, "aceptada": aceptada}
     consumidos = []
     consumir = app.state.limites_invitacion.consumir
@@ -261,7 +270,7 @@ async def _correos(previa=None):
     return pasos
 
 
-@pytest.mark.parametrize("previa", PREVIAS)
+@pytest.mark.parametrize("previa", SIN_ACEPTAR)
 async def test_una_invitacion_sin_cuenta_avisa_igual_que_una_comun(previa):
     comun, sin_cuenta = await _correos(), await _correos(previa)
     for esperado, visto in zip(comun, sin_cuenta, strict=True):
@@ -270,3 +279,18 @@ async def test_una_invitacion_sin_cuenta_avisa_igual_que_una_comun(previa):
     por_paso = {p[0]: p for p in comun}
     assert len(por_paso["reactivar"][5]) == len(por_paso["desactivar"][5]) + 1
     assert "/invitaciones/<fila>" in por_paso["reactivar"][5][-1][2]
+
+
+async def test_invitar_a_quien_ya_acepto_con_otro_email_no_dice_mas_que_el_listado():
+    app, conn, cuenta = _app("existente")
+    activa, aceptada = PREVIAS["activo"]
+    fila = conn.agregar(pendiente=not aceptada, is_active=activa)
+    conn.identidades[fila] = {"email": _email_que_muestra("activo"), "nombre": "Ana"}
+    conn.pertenencias[cuenta] = {"id": fila, "is_active": activa, "aceptada": aceptada}
+
+    [persona] = (await http(app).get("/staff", headers=_h())).json()["staff"]
+    r = await _invitar(app)
+
+    assert persona["email"] == EMAIL and persona["invitacion_pendiente"] is False
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "staff_ya_en_este_negocio")
+    assert app.state.cliente_email.enviados == [] and len(conn.staff) == 1

@@ -767,3 +767,45 @@ async def test_aceptar_la_invitacion_del_email_nuevo_se_ve_igual_que_la_de_algui
     assert vistas["invitado"] == vistas["b_staff"] and vistas["invitado"]["invitacion_pendiente"] is False
     previa = por_id[str(anterior)]
     assert (previa["email"], previa["invitacion_pendiente"]) == (viejo, True)
+
+
+async def test_la_invitacion_anterior_no_se_acepta_por_su_enlace_salvo_que_sea_la_ultima_mandada(
+    dashboard, escenario, db_superuser
+):
+    invitado = escenario["auth"]["invitado"]
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+    anterior = await db_superuser.fetchval(
+        "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2) returning id",
+        escenario["a"],
+        invitado,
+    )
+    cambiado = f"cambiado-{invitado.hex[:12]}@prueba.invalid"
+    await db_superuser.execute("update auth.users set email = $2 where id = $1", invitado, cambiado)
+    confirmada = ErrorInvitacion("ya existe", reintentable=False, cuenta_existente=True)
+    app = _app(dashboard, cliente_admin=AuthAdminSimulado(error=confirmada))
+    h = _h(escenario, "owner")
+    cuerpo = {"email": cambiado, "nombre": "Ana Pérez", "permission_keys": ["view_bookings"]}
+    nueva = (await http(app).post("/staff/invitaciones", json=cuerpo, headers=h)).json()["tenant_user_id"]
+
+    async def _aceptar(fila):
+        como = _como_en(escenario, "invitado", "a")
+        return await http(app).post(f"/auth/invitaciones/{fila}/aceptar", headers=como)
+
+    async def _ofrecidas():
+        r = await http(app).get("/auth/invitaciones", headers=_como_en(escenario, "invitado", "a"))
+        return [i["id"] for i in r.json()["invitaciones"]]
+
+    r = await _aceptar(anterior)
+    assert r.status_code == 404 and r.json()["detail"]["codigo"] == "invitacion_no_encontrada"
+    assert await _ofrecidas() == [nueva]
+
+    for accion in ("desactivar", "reactivar"):
+        assert (await http(app).post(f"/staff/{anterior}/{accion}", headers=h)).status_code == 200
+    assert (await _aceptar(nueva)).status_code == 404
+    assert await _ofrecidas() == [str(anterior)]
+
+    # reinvitar el email nuevo la vuelve a hacer la vigente, con sus permisos
+    assert (await http(app).post("/staff/invitaciones", json=cuerpo, headers=h)).json()["creado"] is False
+    assert (await _aceptar(anterior)).status_code == 404
+    assert (await _aceptar(nueva)).status_code == 200
+    assert await _permisos(db_superuser, uuid.UUID(nueva)) == ["view_bookings"]

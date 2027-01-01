@@ -3,7 +3,7 @@
 -- demás las encuentra y acepta la propia cuenta. Un negocio con la invitación pendiente sigue viendo solo el email con
 -- el que invitó.
 begin;
-select plan(34);
+select plan(44);
 
 -- d1: invitada por A y B sin confirmar. d2: invitada solo por A. d3: con A ya aceptada y B pendiente.
 insert into auth.users (id, email) values
@@ -145,10 +145,8 @@ insert into auth.users (id, email, email_confirmed_at) values
 insert into public.tenant_users (id, tenant_id, auth_user_id) values ('00000000-0000-0000-0000-0000000120f1', '00000000-0000-0000-0000-0000000120a1', '00000000-0000-0000-0000-0000000120c9');
 update auth.users set email = 'nueva9-120@ejemplo.invalid' where id = '00000000-0000-0000-0000-0000000120c9';
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000120ca', 'sin-confirmar-120@ejemplo.invalid');
-insert into public.tenant_users (id, tenant_id, pending_invite_email, created_at) values
-  ('00000000-0000-0000-0000-0000000120f2', '00000000-0000-0000-0000-0000000120a1', 'NUEVA9-120@ejemplo.invalid',
-   now() + interval '1 minute');
 insert into public.tenant_users (id, tenant_id, pending_invite_email) values
+  ('00000000-0000-0000-0000-0000000120f2', '00000000-0000-0000-0000-0000000120a1', 'NUEVA9-120@ejemplo.invalid'),
   ('00000000-0000-0000-0000-0000000120f3', '00000000-0000-0000-0000-0000000120a1', 'de-nadie-120@ejemplo.invalid'),
   ('00000000-0000-0000-0000-0000000120f4', '00000000-0000-0000-0000-0000000120a1', 'duena-120@ejemplo.invalid'),
   ('00000000-0000-0000-0000-0000000120f5', '00000000-0000-0000-0000-0000000120a1', 'sin-confirmar-120@ejemplo.invalid');
@@ -167,6 +165,31 @@ select is(pg_temp.pendientes('c9'), 'A', 'con una más nueva para el email actua
 select is(pg_temp.aceptar('c3', 'f3') + pg_temp.aceptar('c3', 'f2'), 0, 'con otro email no se acepta');  -- 26
 select is(pg_temp.aceptar('c3', 'f4'), 0, 'quien ya es parte activa del negocio no acepta otra');  -- 27
 select is(pg_temp.aceptar('ca', 'f5'), 0, 'sin el email confirmado no se acepta');  -- 28
+-- Vale la última que el negocio mandó o reactivó: el id viejo no se acepta, y reactivar la vieja da vuelta la regla
+insert into public.tenant_user_permissions (tenant_user_id, permission_key) values ('00000000-0000-0000-0000-0000000120f2', 'view_bookings');
+select is(pg_temp.aceptar('c9', 'f1'), 0, 'con una más nueva, la anterior no se acepta por su id');
+select ok(not pg_temp.aceptada('f1') and pg_temp.aceptar('c9', 'f1') = 0, 'y sigue pendiente');
+update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000120f1';
+update public.tenant_users set is_active = true where id = '00000000-0000-0000-0000-0000000120f1';
+select is(pg_temp.pendientes('c9'), 'A', 'reactivada la anterior, sigue habiendo una sola');
+select is(pg_temp.aceptar('c9', 'f2'), 0, 'reactivada la anterior, la que no vale es la otra');
+select ok(not pg_temp.aceptada('f2'), 'la otra sigue pendiente');
+update public.tenant_users set invitada_at = now() where id = '00000000-0000-0000-0000-0000000120f2';
+select is((select count(*)::int from public.tenant_user_permissions where tenant_user_id = '00000000-0000-0000-0000-0000000120f2'), 1,
+  'la invitación nueva conserva sus permisos');
+select ok(not has_function_privilege('dashboard_service', 'public.invitacion_vigente(uuid, uuid)', 'execute'),
+  'el panel no puede preguntar cuál vale');
+
+-- Confirmar el email tampoco acepta la que no vale
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000120cb', 'tarde-120@ejemplo.invalid');
+insert into public.tenant_users (id, tenant_id, auth_user_id) values ('00000000-0000-0000-0000-0000000120f6', '00000000-0000-0000-0000-0000000120a1', '00000000-0000-0000-0000-0000000120cb');
+insert into public.tenant_users (id, tenant_id, pending_invite_email) values
+  ('00000000-0000-0000-0000-0000000120f7', '00000000-0000-0000-0000-0000000120a1', 'tarde-120@ejemplo.invalid');
+update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000120cb';
+select ok(not pg_temp.aceptada('f6'), 'con una invitación más nueva a su email, confirmar no acepta la anterior');
+select is(pg_temp.aceptar('cb', 'f6'), 0, 'ni con la sesión');
+select is(pg_temp.aceptar('cb', 'f7'), 1, 'la nueva sí');
+
 select is(pg_temp.aceptar('c9', 'f2'), 1, 'la cuenta acepta la invitación nueva');  -- 29
 select ok(pg_temp.aceptada('f2') and not pg_temp.aceptada('f1'), 'queda aceptada la nueva y no la anterior');  -- 30
 select ok((select auth_user_id is null from public.tenant_users where id = '00000000-0000-0000-0000-0000000120f1'),
