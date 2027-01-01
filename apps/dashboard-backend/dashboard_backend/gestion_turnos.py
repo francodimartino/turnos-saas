@@ -38,6 +38,7 @@ from turnos_dominio import (
     liberar_vencidos_solapados,
     mover_turno,
     rechazar_cambio_horario,
+    repasar_evento_sin_guardar,
 )
 from turnos_dominio import HorarioOcupado as HorarioOcupadoDelDominio
 from turnos_dominio import TurnoNoEncontrado as TurnoNoEncontradoDelDominio
@@ -446,6 +447,8 @@ async def cambiar_estado(
         detalle_audit["con_motivo"] = True
     await registrar(conn, accion_audit, "bookings", turno_id, detalle_audit)
     aviso = await encolar_aviso_del_turno(conn, fila, plantilla, fila["start_at"])  # misma transacción del cambio
+    if nuevo == "cancelled" and detalle_audit["de"] == "confirmed":
+        await repasar_evento_sin_guardar(conn, booking_id=turno_id, evento_id=fila["google_calendar_event_id"])
     return CambioConfirmado(
         fila,
         nuevo,
@@ -635,6 +638,8 @@ async def cancelar_en_bloque(
             id_turno,
             {"de": estado_anterior, "a": "cancelled", "origen": "bloque"},
         )
+        if estado_anterior == "confirmed":
+            await repasar_evento_sin_guardar(conn, booking_id=id_turno, evento_id=fila["google_calendar_event_id"])
         confirmadas.append(fila)
     canceladas = await _avisar_cancelaciones(conn, confirmadas)
     if canceladas:  # si todo estaba ya cerrado por otra operación, este pedido no cambió nada

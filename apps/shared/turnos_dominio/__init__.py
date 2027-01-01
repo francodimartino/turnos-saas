@@ -63,6 +63,7 @@ from turnos_dominio.asignacion import (
     ordenar_por_carga,
 )
 from turnos_dominio.avisos import (
+    DEMORA_TRAS_CANCELAR_EN_SEGUNDOS,
     AvisoCliente,
     AvisoInvalido,
     AvisoLiberado,
@@ -80,6 +81,7 @@ from turnos_dominio.avisos import (
     encolar_sincronizacion_calendario,
     leer_ficha_para_aviso,
     pedido_de_envio,
+    repasar_evento_sin_guardar,
 )
 from turnos_dominio.cambios import (
     CambioNoPendiente,
@@ -173,7 +175,9 @@ __all__ = [
     "encolar_aviso_negocio",
     "encolar_aviso_segun_canales",
     "encolar_avisos_liberados",
+    "DEMORA_TRAS_CANCELAR_EN_SEGUNDOS",
     "encolar_sincronizacion_calendario",
+    "repasar_evento_sin_guardar",
     "huecos_libres",
     "leer_ficha_para_aviso",
     "liberar_vencidos_solapados",

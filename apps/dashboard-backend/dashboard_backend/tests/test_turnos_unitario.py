@@ -1366,3 +1366,19 @@ async def test_reprogramar_desde_el_panel_no_cambia_servicio_ni_profesional():
 
     assert r.status_code == 200, r.text
     assert (r.json()["service_id"], r.json()["professional_id"]) == tuple(str(x) for x in antes)
+
+
+@pytest.mark.parametrize(
+    ("estado", "evento", "se_repasa"),
+    [("confirmed", None, True), ("confirmed", "evt-1", False), ("pending", None, False)],
+)
+async def test_al_cancelar_un_confirmado_sin_id_de_evento_se_repasa_el_calendario_despues(estado, evento, se_repasa):
+    """La creación del evento pudo seguir en camino: sin id no hay qué borrar en el momento."""
+    app, conn, _, _ = app_turnos()
+    fila = _turno(conn, status=estado, pending_expires_at=None, google_calendar_event_id=evento)
+    r = await http(app).post(f"/turnos/{fila['id']}/cancelar", headers=_h())
+    assert r.status_code == 200, r.text
+    repasos = [
+        (a[1], a[2]) for s, a in conn.ejecutado if "encolar_aviso_negocio" in s and a[0] == "sincronizacion_calendar"
+    ]
+    assert repasos == ([(f'{{"booking_id": "{fila["id"]}"}}', 60)] if se_repasa else [])

@@ -25,7 +25,7 @@ from dashboard_backend import cierre_turnos, reasignacion
 from dashboard_backend import turnos as turnos_panel
 from enviador_app import calendario as enviador
 from platform_calendar import AccionSync, ErrorApiCalendar, ErrorRedCalendar, ResultadoSync
-from turnos_dominio import reasignar
+from turnos_dominio import reasignar, repasar_evento_sin_guardar
 
 UTC = timezone.utc  # noqa: UP017
 TENANT, TURNO = uuid.UUID(int=1), uuid.UUID(int=2)
@@ -326,3 +326,23 @@ def test_al_final_queda_un_solo_evento_en_la_agenda_de_quien_tiene_el_turno(arma
     malos, total = asyncio.run(recorrer())
     assert total == len(list(_combinaciones(destinos)))
     assert malos == [], f"{len(malos)} de {total} combinaciones, por ejemplo {malos[:3]}"
+
+
+@pytest.mark.parametrize("creacion", ["en_vuelo", "cortado", "perdida"])
+def test_cancelar_mientras_se_crea_el_evento_no_deja_ninguno(armar, creacion):
+    """Sin traspaso y sin id guardado, quien cancela encola el repaso que borra el evento por su id fijo."""
+
+    async def recorrer():
+        m = armar()
+        _fabrica_de.mundo = m
+        await _panel_sincroniza(m, creacion)
+        assert m.turno["google_calendar_event_id"] is None
+        m.turno["status"] = "cancelled"
+        await repasar_evento_sin_guardar(Conexion(m), booking_id=TURNO, evento_id=None)
+        m.aterrizar()  # lo que seguía en vuelo llega antes de que venza la demora
+        sincronizador = enviador.SincronizadorCalendario(None, google=object(), cliente_http=None)
+        for fila in list(m.filas):
+            await _procesar(m, sincronizador, fila)
+        assert m.filas == [] and m.vivos() == []
+
+    asyncio.run(recorrer())
