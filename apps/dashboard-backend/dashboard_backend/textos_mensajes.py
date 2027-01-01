@@ -5,8 +5,11 @@ limpia antes de entrar al texto (`turnos_negocio.texto`): sin caracteres de cont
 Las notas internas de la ficha no llegan acá: ninguna función de este módulo las recibe.
 
 El nombre de la persona lo escribe quien reserva y WhatsApp vuelve clickeable lo que parezca una dirección: si tiene
-forma de enlace o de dominio, una arroba, barras o dos puntos, el texto saluda sin nombre. Es solo para el saludo: la
-ficha y lo que muestra el panel no cambian.
+forma de enlace o de dominio, una arroba, barras o dos puntos, el texto saluda sin nombre. También saluda sin nombre si
+el campo trae un teléfono (seis o más cifras en total, aunque haya además un nombre) o si la primera palabra, sin los
+signos de sus bordes, es un rótulo suelto ("Cel", "Tel", "Wa", "Nro") o lleva algo que no sea letras, apóstrofos,
+guiones o puntos. Los puntos repetidos o que se ven igual cuentan como uno. Es solo para el saludo: la ficha y lo que
+muestra el panel no cambian.
 """
 
 from datetime import datetime

@@ -16,7 +16,8 @@ from dashboard_backend.tests.soporte_calendar import ConnCalendar, GoogleSimulad
 
 TENANT = uuid.uuid4()
 YO = uuid.uuid4()
-ESPERA_MAX_SEG = 0.5
+# Con la conexión retenida, la segunda adquisición no llega nunca: el plazo largo solo decide cuánto tarda en fallar.
+ESPERA_MAX_SEG = 60  # solo para que un pool agotado no cuelgue la prueba
 
 
 class PoolUno:
@@ -53,7 +54,7 @@ class GoogleLento(GoogleSimulado):
 
     async def _atender(self, request: httpx.Request) -> httpx.Response:
         self.en_uso_al_llamar.append(self.pool.en_uso)
-        await asyncio.sleep(0.05)  # Google tarda
+        await asyncio.sleep(0)  # Google tarda: cede el control con la llamada abierta
         async with self.pool.acquire():  # otro uso concurrente del pool durante la espera
             pass
         return super()._atender(request)

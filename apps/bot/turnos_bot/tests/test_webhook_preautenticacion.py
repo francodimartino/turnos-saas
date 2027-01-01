@@ -407,7 +407,9 @@ def test_sin_variables_de_origen_ni_excepcion_el_bot_no_arranca(monkeypatch):
 
 
 async def test_cien_sondeos_concurrentes_de_health_hacen_una_sola_consulta(pool, monkeypatch):
-    monkeypatch.setattr(salud, "VIGENCIA_SONDEO_SEG", 5.0)
+    monkeypatch.setattr(salud, "VIGENCIA_SONDEO_SEG", 60.0)
+    # Acá se cuenta cuántas consultas hay, no cuánto tardan: con la máquina cargada el plazo de `/health` respondía 503.
+    monkeypatch.setattr("turnos_bot.app.TIMEOUT_HEALTH_SEG", 60.0)
     original = pool.fetchrow
     en_uso = {"ahora": 0, "maximo": 0}
 

@@ -13,14 +13,13 @@ from turnos_email import ErrorEmail
 
 from web_backend import dependencias, entrada, rutas_negocio
 from web_backend.tests import test_enlace_turno_unitario as turno
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG, en_fila, hasta_que
 from web_backend.tests.soporte import ORIGEN, PROFESIONAL_1, SERVICIO_1, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import _pedir as _pedir_codigo
 
 CONEXIONES = TAMANOS_POOL["web"][1]
 IP = "203.0.113.10"
 OTRA_IP = "203.0.113.99"
-# Solo corta una prueba colgada: holgado para una máquina cargada y menor que el plazo del cuerpo (10 s).
-PLAZO_DE_LA_PRUEBA = 8
 ID = str(uuid.UUID("99999999-0000-4000-8000-000000000001"))
 HUECOS = (
     f"/negocios/sol/huecos?servicio_id={SERVICIO_1}&profesional_id={PROFESIONAL_1}&desde=2026-11-09&hasta=2026-11-09"
@@ -66,16 +65,22 @@ def _pool_chico(monkeypatch, demora):
 async def test_veinte_pedidos_de_una_ip_no_dejan_sin_conexion_a_otro_negocio(monkeypatch, metodo, ruta):
     app, _ = app_de_prueba()
     soltar = asyncio.Event()
+    retenidos = 0
 
     async def demora(tenant_id):
+        nonlocal retenidos
         if tenant_id == TENANT_A:
+            retenidos += 1
             await soltar.wait()
 
     ocupadas = _pool_chico(monkeypatch, demora)
     muchos = [asyncio.create_task(_pedir(app, metodo, ruta)) for _ in range(20)]
     try:
-        await asyncio.wait(muchos, timeout=0.5)
-        otro = await asyncio.wait_for(_pedir(app, "GET", "/negocios/luna", ip=OTRA_IP), timeout=PLAZO_DE_LA_PRUEBA)
+        # Cada pedido queda retenido, en fila por un lugar o respondido; o el pool de A se llena.
+        await hasta_que(
+            lambda: ocupadas["maximo"] == CONEXIONES or retenidos + en_fila(app) + sum(p.done() for p in muchos) == 20
+        )
+        otro = await asyncio.wait_for(_pedir(app, "GET", "/negocios/luna", ip=OTRA_IP), timeout=CORTE_SI_SE_CUELGA_SEG)
         assert otro.status_code == 200, otro.text
         assert ocupadas["maximo"] == dependencias.MAX_PEDIDOS_SIMULTANEOS_IP
     finally:
@@ -89,14 +94,24 @@ async def test_el_uso_normal_de_la_web_no_recibe_429(monkeypatch):
     que el navegador ya canceló siguen en curso en el servidor."""
     app, _ = app_de_prueba()
 
+    soltar = asyncio.Event()
+
     async def demora(_tenant_id):
-        await asyncio.sleep(0.02)
+        await soltar.wait()
 
     _pool_chico(monkeypatch, demora)
-    app.state.pedidos_simultaneos.espera_seg = PLAZO_DE_LA_PRUEBA  # que una máquina cargada no venza la espera real
+    limite = app.state.pedidos_simultaneos
+    limite.espera_seg = CORTE_SI_SE_CUELGA_SEG  # que la máquina cargada no venza la espera
     rutas = ["/negocios/sol", "/negocios/sol/sesion", *[HUECOS] * 16]
 
-    respuestas = await asyncio.gather(*(_pedir(app, "GET", ruta) for ruta in rutas))
+    pedidos = [asyncio.create_task(_pedir(app, "GET", ruta)) for ruta in rutas]
+    # Los dieciocho se superponen de verdad: cada uno tiene su lugar, está en fila o ya respondió.
+    await hasta_que(
+        lambda: sum(limite._en_curso.values()) + en_fila(app) + sum(p.done() for p in pedidos) == len(rutas)
+    )
+    assert en_fila(app) > 0
+    soltar.set()
+    respuestas = await asyncio.gather(*pedidos)
 
     assert [r.status_code for r in respuestas] == [200, 401, *[200] * 16]
 
@@ -124,29 +139,31 @@ async def test_sin_lugar_tras_la_espera_es_429_sin_tomar_una_conexion(ruta):
 
 async def test_con_un_lugar_que_se_libera_durante_la_espera_el_pedido_sigue():
     app, _ = app_de_prueba()
+    app.state.pedidos_simultaneos.espera_seg = CORTE_SI_SE_CUELGA_SEG
     ocupados = await _con_el_cupo_lleno(app)
     pedido = asyncio.create_task(_pedir(app, "GET", "/negocios/sol"))
-    await asyncio.sleep(0.05)
+    await hasta_que(lambda: pedido.done() or en_fila(app) == 1)
     assert not pedido.done()
 
     ocupados[0].__exit__(None, None, None)
 
-    assert (await asyncio.wait_for(pedido, timeout=PLAZO_DE_LA_PRUEBA)).status_code == 200
+    assert (await asyncio.wait_for(pedido, timeout=CORTE_SI_SE_CUELGA_SEG)).status_code == 200
 
 
 async def test_la_fila_de_una_ip_tambien_tiene_tope():
     app, pool = app_de_prueba()
     app.state.pedidos_simultaneos.max_en_fila = 2
+    app.state.pedidos_simultaneos.espera_seg = CORTE_SI_SE_CUELGA_SEG
     ocupados = await _con_el_cupo_lleno(app)
-    en_fila = [asyncio.create_task(_pedir(app, "GET", "/negocios/sol")) for _ in range(2)]
-    await asyncio.sleep(0.05)
+    esperando = [asyncio.create_task(_pedir(app, "GET", "/negocios/sol")) for _ in range(2)]
+    await hasta_que(lambda: en_fila(app) == 2)
 
-    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=PLAZO_DE_LA_PRUEBA)
+    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=CORTE_SI_SE_CUELGA_SEG)
 
     assert r.status_code == 429
     for lugar in ocupados:
         lugar.__exit__(None, None, None)
-    assert [x.status_code for x in await asyncio.gather(*en_fila)] == [200, 200]
+    assert [x.status_code for x in await asyncio.gather(*esperando)] == [200, 200]
     assert app.state.pedidos_simultaneos.cantidad_claves() == 0
 
 
@@ -163,19 +180,25 @@ async def test_un_pedido_que_toma_varias_conexiones_seguidas_libera_el_lugar_ent
 async def test_un_pedido_ya_admitido_que_vuelve_por_una_conexion_no_se_rechaza_por_la_fila_llena(monkeypatch):
     app, _ = app_de_prueba()
     app.state.pedidos_simultaneos.max_en_fila = 0
-    original, ocupados = rutas_negocio.resolver_negocio, []
+    app.state.pedidos_simultaneos.espera_seg = CORTE_SI_SE_CUELGA_SEG
+    original, ocupados, tareas = rutas_negocio.resolver_negocio, [], []
 
     async def resolver_y_llenar_el_cupo(pool, slug):
         resuelto = await original(pool, slug)  # el pedido ya consiguió lugar una vez
         ocupados.extend(await _con_el_cupo_lleno(app))
-        asyncio.get_running_loop().call_later(0.05, ocupados[0].__exit__, None, None, None)
+        tareas.append(asyncio.create_task(liberar_cuando_haga_fila()))
         return resuelto
+
+    async def liberar_cuando_haga_fila():
+        await hasta_que(lambda: en_fila(app) == 1)
+        ocupados[0].__exit__(None, None, None)
 
     monkeypatch.setattr(rutas_negocio, "resolver_negocio", resolver_y_llenar_el_cupo)
 
-    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=PLAZO_DE_LA_PRUEBA)
+    r = await asyncio.wait_for(_pedir(app, "GET", "/negocios/sol"), timeout=CORTE_SI_SE_CUELGA_SEG)
 
     assert r.status_code == 200, r.text
+    await asyncio.gather(*tareas)  # el lugar se liberó con el pedido ya en la fila
 
 
 @pytest.mark.parametrize("falla_el_envio", [False, True], ids=["activacion", "abandono"])
@@ -183,17 +206,23 @@ async def test_lo_que_sigue_al_envio_de_un_codigo_espera_su_lugar_sin_rechazo(fa
     """Mientras el email sale, otros pedidos de la IP ocupan sus lugares más tiempo que la espera normal."""
     app, pool = app_de_prueba()
     app.state.pedidos_simultaneos.espera_seg = 0.02
-    ocupados = []
+    ocupados, tareas = [], []
+
+    async def liberar_pasada_la_espera():
+        await hasta_que(lambda: en_fila(app) == 1)
+        # El plazo de la fila, si lo hubiera, vence antes que esta pausa: los temporizadores corren en orden.
+        await asyncio.sleep(5 * app.state.pedidos_simultaneos.espera_seg)
+        ocupados[0].__exit__(None, None, None)
 
     async def durante_el_envio(_texto):
         ocupados.extend(await _con_el_cupo_lleno(app))
-        asyncio.get_running_loop().call_later(0.2, ocupados[0].__exit__, None, None, None)
+        tareas.append(asyncio.create_task(liberar_pasada_la_espera()))
 
     app.state.cliente_email.durante_envio = durante_el_envio
     if falla_el_envio:
         app.state.cliente_email.error = ErrorEmail()
 
-    r = await asyncio.wait_for(_pedir_codigo(http(app), ip=IP), timeout=PLAZO_DE_LA_PRUEBA)
+    r = await asyncio.wait_for(_pedir_codigo(http(app), ip=IP), timeout=CORTE_SI_SE_CUELGA_SEG)
 
     [codigo] = pool.conn.acceso.codigos
     if falla_el_envio:
@@ -202,6 +231,7 @@ async def test_lo_que_sigue_al_envio_de_un_codigo_espera_su_lugar_sin_rechazo(fa
     else:
         assert r.status_code == 202, r.text
         assert codigo["activado"]
+    await asyncio.gather(*tareas)
 
 
 class CuerpoQueNoLlega:
@@ -209,6 +239,7 @@ class CuerpoQueNoLlega:
 
     def __init__(self, app, ruta, ip=IP):
         self.enviado: list[dict] = []
+        self.pidio_el_cuerpo = asyncio.Event()
         encabezados = [
             (b"origin", ORIGEN.encode()),
             (b"cf-connecting-ip", ip.encode()),
@@ -232,6 +263,7 @@ class CuerpoQueNoLlega:
         self.tarea = asyncio.create_task(app(scope, self._recibir, self._enviar))
 
     async def _recibir(self):
+        self.pidio_el_cuerpo.set()
         await asyncio.Event().wait()
 
     async def _enviar(self, mensaje):
@@ -239,12 +271,14 @@ class CuerpoQueNoLlega:
 
 
 @pytest.mark.parametrize("ruta", ["/negocios/sol/sesion/reautenticar", "/negocios/sol/mis-datos/email"])
-async def test_los_pedidos_con_el_cuerpo_a_medias_no_ocupan_el_lugar_de_la_ip(ruta):
+async def test_los_pedidos_con_el_cuerpo_a_medias_no_ocupan_el_lugar_de_la_ip(monkeypatch, ruta):
+    # El plazo del cuerpo no vence durante la prueba: si ocuparan un lugar, no lo soltarían.
+    monkeypatch.setattr(entrada, "PLAZO_CUERPO_SEG", 10 * CORTE_SI_SE_CUELGA_SEG)
     app, _, _, token = turno._con_enlace()
     detenidos = [CuerpoQueNoLlega(app, ruta) for _ in range(dependencias.MAX_PEDIDOS_SIMULTANEOS_IP)]
     try:
-        await asyncio.sleep(0.05)
-        r = await asyncio.wait_for(turno._pedir(app, token, ip=IP), timeout=PLAZO_DE_LA_PRUEBA)
+        await hasta_que(lambda: all(d.pidio_el_cuerpo.is_set() for d in detenidos))
+        r = await asyncio.wait_for(turno._pedir(app, token, ip=IP), timeout=CORTE_SI_SE_CUELGA_SEG)
         assert r.status_code == 200, r.text
         assert app.state.pedidos_simultaneos.cantidad_claves() == 0
     finally:
@@ -259,7 +293,7 @@ async def test_un_cuerpo_que_no_termina_de_llegar_se_corta_por_plazo(monkeypatch
     app, pool = app_de_prueba()
     detenido = CuerpoQueNoLlega(app, "/negocios/sol/sesion/reautenticar")
 
-    await asyncio.wait_for(detenido.tarea, timeout=PLAZO_DE_LA_PRUEBA)
+    await asyncio.wait_for(detenido.tarea, timeout=CORTE_SI_SE_CUELGA_SEG)
 
     inicio, cuerpo = detenido.enviado[0], b"".join(m.get("body", b"") for m in detenido.enviado[1:])
     assert inicio["status"] == 408
