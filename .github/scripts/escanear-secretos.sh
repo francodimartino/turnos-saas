@@ -39,10 +39,12 @@ PATRONES=(
     "API key de Resend|re_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}"
     "clave privada de age|AGE-SECRET-KEY-1[0-9A-Z]{50,}"
     "secret key de Turnstile|0x4AAAAAAA[A-Za-z0-9_-]{20,}"
-    "token de acceso de Google (OAuth)|ya29\.[A-Za-z0-9_-]{30,}"
-    # empieza con "1//0" (tambien codificado en una URL o con las barras escapadas de JSON); no puede venir pegado a
-    # otro texto, para no confundirlo con un tramo de un hash en base64 o de una ruta
-    "token de renovación de Google (OAuth)|(^|%3[Dd]|[^A-Za-z0-9+/_-])1(//|%2[Ff]%2[Ff]|\\\\/\\\\/)0[A-Za-z0-9_-]{30,}"
+    # los de cuentas de servicio llevan una letra y un punto despues del prefijo ("c.", "d.")
+    "token de acceso de Google (OAuth)|ya29\.([a-z]\.)?[A-Za-z0-9_-]{30,}"
+    # empieza con "1//0". No puede venir pegado a otro texto, para no confundirlo con un tramo de un hash en base64 o de
+    # una ruta, salvo que lo pegado sea un escape: de URL (%XX), de texto (\n) o de JSON (\u00XX). Las barras pueden
+    # venir tal cual, codificadas en una URL o escapadas en JSON
+    "token de renovación de Google (OAuth)|(^|%[0-9A-Fa-f]{2}|\\\\[nrt]|\\\\u00[0-9A-Fa-f]{2}|[^A-Za-z0-9+/_-])1(/|%2[Ff]|\\\\/|\\\\u002[Ff]){2}0[A-Za-z0-9_-]{30,}"
     "credencial de R2 (clave de acceso o secreta)|((AWS|BACKUP|R2)_(SECRET_)?(ACCESS_)?(KEY_ID|SECRET|KEY)|[Ss][Ee][Cc][Rr][Ee][Tt]_?[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_?[Kk][Ee][Yy]_?[Ii][Dd])[\"']?[[:space:]]*(:[[:space:]]*[A-Za-z_][]A-Za-z0-9_<>.|[ ]*)?[=:][[:space:]]*[\"']?[A-Za-z0-9/+]{32,}"
 )
 
