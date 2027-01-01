@@ -9,8 +9,22 @@ import uuid
 from typing import Protocol
 
 
-class ClienteAuthAdmin(Protocol):
-    """Lo mínimo que platform_admin necesita de la Auth Admin API."""
+class ClienteAuthEliminacion(Protocol):
+    """Lo mínimo que la purga de tenants necesita de la Auth Admin API (§2.2 paso 2)."""
+
+    async def eliminar_usuario(self, auth_user_id: uuid.UUID) -> bool:
+        """Elimina la cuenta. `True` si existía y se borró; `False` si ya no existía (404: cuenta como éxito).
+
+        Lanza `ErrorEliminacionCuenta` ante cualquier otro fallo.
+        """
+        ...
+
+
+class ClienteAuthAdmin(ClienteAuthEliminacion, Protocol):
+    """Lo mínimo que el alta y el reenvío necesitan de la Auth Admin API.
+
+    `eliminar_usuario` es para descartar la cuenta de una invitación que quedó sin negocio al que vincularla.
+    """
 
     async def invitar(self, email: str, nombre: str | None = None) -> uuid.UUID:
         """Invita a `email` y devuelve el id de su usuario de Auth. Lanza `ErrorInvitacion` si falla.
@@ -19,16 +33,5 @@ class ClienteAuthAdmin(Protocol):
         nada: `ErrorInvitacion` con `cuenta_existente`.
 
         `nombre` viaja como user metadata `full_name` (lo lee `public.get_tenant_staff_identity`).
-        """
-        ...
-
-
-class ClienteAuthEliminacion(Protocol):
-    """Lo mínimo que la purga de tenants necesita de la Auth Admin API (§2.2 paso 2)."""
-
-    async def eliminar_usuario(self, auth_user_id: uuid.UUID) -> bool:
-        """Elimina la cuenta. `True` si existía y se borró; `False` si ya no existía (404: cuenta como éxito).
-
-        Lanza `ErrorEliminacionCuenta` ante cualquier otro fallo.
         """
         ...
