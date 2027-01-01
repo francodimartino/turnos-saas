@@ -200,7 +200,7 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
   (`<tenant_id>/logo-<id>.<ext>`), así que ninguna operación borra lo que otra guardó; tras el COMMIT se borra el
   objeto reemplazado y lo viejo que no sea el `logo_ruta` vigente (con una gracia de 5 minutos). `DELETE` quita primero
   la clave y después borra el objeto: la ruta nunca apunta a algo inexistente y un fallo deja a lo sumo un huérfano en
-  el log. Tipo inválido: 422 `logo_tipo_invalido`; imagen corrupta, con datos después de su fin o de más de 4096 x 4096 px: 422 `logo_invalido` (lo que se guarda es una copia re-codificada, sin EXIF ni ubicación); más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
+  el log. Tipo inválido: 422 `logo_tipo_invalido`; imagen corrupta, con datos después de su fin o de más de 2048 x 2048 px (el panel achica antes, en el navegador, lo que mide hasta 4096): 422 `logo_invalido` (lo que se guarda es una copia re-codificada, sin EXIF ni ubicación); más de 1 MB: 413; Storage caído, sin respuesta o sin configurar: 503
   `almacenamiento_no_disponible` (la base no cambia).
   `PATCH /local/apariencia` guarda `color_principal`, `color_secundario` (`#RRGGBB`) y `cancelacion_plazo_horas`
   (0-720); un valor inválido es 422 `apariencia_invalida` sin repetir lo recibido. El cliente de Storage se crea al

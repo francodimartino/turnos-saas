@@ -19,7 +19,7 @@ import warnings
 
 from PIL import Image, ImageOps
 
-LADO_MAXIMO_PX = 4096
+LADO_MAXIMO_PX = 2048  # abrir la imagen cuesta memoria según sus píxeles; el panel achica antes lo que mide más
 _FIRMA_PNG = b"\x89PNG\r\n\x1a\n"
 # Marcadores JPEG SOFn (el encabezado con las dimensiones), sin DHT (C4), JPG (C8) ni DAC (CC).
 _SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}

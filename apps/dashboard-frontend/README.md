@@ -244,7 +244,8 @@ Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pa
 
 - `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, color del negocio y plazo de cancelación, con vista previa ("Así se ve": fondo, frase y botón
   como los pinta la página de reservas; `temaDeReserva.ts` repite la cuenta de `temaNegocio` de la web).
-  - Logo: `POST` y `DELETE /local/logo`. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
+  - Logo: `POST` y `DELETE /local/logo`. Una imagen de más de 2048 px de lado (hasta 4096) se achica en el navegador
+    antes de enviarla (`achicarLogo.ts`), porque el backend no acepta más de 2048. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
     extensión, hasta 1 MB = 1 048 576 bytes, sin SVG); el backend vuelve a validar por los bytes. El cuerpo viaja como
     binario (`solicitar(..., { binario })`), no multipart. `GET /local/settings` y las respuestas de subir y quitar el
     logo traen `logo_url`, la URL pública del logo guardado (`null` si no hay logo o no se pudo armar): la vista previa

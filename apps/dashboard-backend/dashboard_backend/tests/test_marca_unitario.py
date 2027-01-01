@@ -311,9 +311,9 @@ async def test_un_logo_de_exactamente_1_mb_se_acepta():
     assert r.status_code == 200, r.text
 
 
-async def test_un_logo_de_mas_de_4096_px_o_con_datos_de_mas_da_422_logo_invalido_sin_tocar_storage():
+async def test_un_logo_de_mas_de_2048_px_o_con_datos_de_mas_da_422_logo_invalido_sin_tocar_storage():
     e = _app_con()
-    for contenido in (png_que_declara(100_000, 100_000), imagen_png(4097, 1), PNG + b"<script>", JPG + b"\x00"):
+    for contenido in (png_que_declara(100_000, 100_000), imagen_png(2049, 1), PNG + b"<script>", JPG + b"\x00"):
         r = await e.pedir("POST", "/local/logo", contenido=contenido)
         assert r.status_code == 422, r.text
         assert r.json()["detail"]["codigo"] == "logo_invalido"
