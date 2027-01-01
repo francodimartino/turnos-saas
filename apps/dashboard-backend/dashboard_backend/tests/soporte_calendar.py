@@ -138,7 +138,7 @@ class ConnCalendar(ConnFalsa):
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
-        if sql == rc.SQL_CUENTA_VINCULADA:
+        if sql == rc.SQL_CUENTA_DE_LA_CONEXION:
             self.ejecutado.append((sql, args))
             p = self.profesionales.get(args[0])
             return None if p is None else p["vinculado_a"]

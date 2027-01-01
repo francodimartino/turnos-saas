@@ -1,13 +1,15 @@
 """Retiro del Google Calendar de quien dejó de atender (ARCHITECTURE.md §7.1).
 
-Al dar de baja la cuenta o el perfil, la base saca la conexión de `tenant_integrations` en la misma transacción (ninguna
-sincronización vuelve a encontrarla) y la deja en `calendar_retiros` con los eventos futuros que hay que borrar. Acá se
-atiende un retiro por vez: borrar los eventos (un evento que Google ya no tiene cuenta como borrado), revocar el permiso
-si la cuenta no tiene otra conexión y cerrar, que borra el secret.
+Al dar de baja la cuenta o el perfil, o al cambiar o quitar la cuenta de un perfil, la base saca la conexión de
+`tenant_integrations` en la misma transacción (ninguna sincronización vuelve a encontrarla) y la deja en
+`calendar_retiros` con los eventos futuros que hay que borrar. Acá se atiende un retiro por vez: borrar los eventos (un
+evento que Google ya no tiene cuenta como borrado), revocar el permiso si la cuenta no tiene otra conexión y cerrar, que
+borra el secret.
 
 El reclamo tiene arriendo: si el proceso muere, otra pasada retoma lo que falta. Con el reclamo agotado (tope de
-intentos o plazo) o sin permiso de Google, se cierra igual y queda cuántos eventos pudieron quedar. Ninguna llamada a
-Google ocurre dentro de una transacción y los logs solo llevan ids internos, motivos y cantidades.
+intentos o plazo) o sin permiso de Google, se cierra igual y queda cuántos eventos pudieron quedar; si el permiso no se
+pudo revocar, el retiro queda `sin_revocar`, auditado y reportado. Ninguna llamada a Google ocurre dentro de una
+transacción y los logs solo llevan ids internos, motivos y cantidades.
 """
 
 import asyncio
@@ -40,7 +42,7 @@ _SQL_EVENTOS = "select * from public.eventos_retiro_calendar($1, $2) as evento_i
 _SQL_MARCAR = "select public.marcar_evento_retirado($1, $2, $3)"
 _SQL_EN_USO = "select public.retiro_calendar_permiso_en_uso($1, $2)"
 _SQL_REPROGRAMAR = "select public.reprogramar_retiro_calendar($1, $2)"
-_SQL_CERRAR = "select public.cerrar_retiro_calendar($1, $2)"
+_SQL_CERRAR = "select public.cerrar_retiro_calendar($1, $2, $3)"
 
 
 class _CredencialDelRetiro:
@@ -123,23 +125,31 @@ class RetiradorCalendario:
 
         # Sin credencial legible o con el permiso vencido, reintentar no cambia nada.
         definitivo = refresh is None
-        completo = False
+        completo = vencido = False
+        revocado: bool | None = None  # None: todavía no se intentó
         if servicio is not None:
             completo, vencido = await self._borrar_eventos(servicio, tenant, clave)
             definitivo = definitivo or vencido
         if completo and servicio is not None and refresh is not None:
-            completo = await self._revocar(servicio, refresh, tenant, clave)
+            completo = revocado = await self._revocar(servicio, refresh, tenant, clave)
         if not completo and not definitivo and not retiro["agotado"]:
             await self._en_tenant(tenant, _SQL_REPROGRAMAR, *clave)
             log.warning("retiro_reprogramado", extra={"retiro_id": str(clave[0]), "intento": clave[1]})
             return True
-        if not completo and not definitivo and servicio is not None and refresh is not None:
-            await self._revocar(servicio, refresh, tenant, clave)  # último intento antes de borrar la credencial
-        quedan = await self._en_tenant(tenant, _SQL_CERRAR, *clave)
-        nivel = logging.WARNING if quedan else logging.INFO
+        if vencido:  # Google ya no acepta el permiso: no queda nada que revocar
+            revocado = True
+        elif revocado is None:  # antes de borrar la credencial
+            if servicio is not None and refresh is not None:
+                revocado = await self._revocar(servicio, refresh, tenant, clave)
+            else:  # no hay con qué pedirlo; con otra conexión de la cuenta tampoco se habría revocado
+                revocado = await self._en_tenant(tenant, _SQL_EN_USO, *clave) is not False
+        quedan = await self._en_tenant(tenant, _SQL_CERRAR, *clave, not revocado)
+        nivel = logging.WARNING if quedan or not revocado else logging.INFO
         log.log(nivel, "retiro_cerrado", extra={"retiro_id": str(clave[0]), "eventos_sin_borrar": quedan})
         if quedan:  # la credencial ya se borró: que alguien se entere de lo que quedó en Google
-            self._reportar("quedaron eventos de Calendar sin borrar tras una baja", tenant_id=tenant)
+            self._reportar("quedaron eventos de Calendar sin borrar tras un retiro", tenant_id=tenant)
+        if not revocado:
+            self._reportar("no se pudo revocar el permiso de Google Calendar tras un retiro", tenant_id=tenant)
         return True
 
     async def _borrar_eventos(
