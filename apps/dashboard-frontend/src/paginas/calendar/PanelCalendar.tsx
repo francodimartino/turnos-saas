@@ -19,6 +19,8 @@ import "../../compartido/bajas/bajas.css";
 const diaYMes = (iso: string) =>
   new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", timeZone: ZONA_HORARIA }).format(new Date(iso));
 
+const NO_DISPONIBLE = "La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.";
+
 /** Sin conexión o con un fallo del servidor no hay nada más que decir que no se conectó. */
 const errorAlConectar = (e: unknown) =>
   e instanceof ErrorApi && e.estado !== 0 && e.estado < 500 ? e.message : "No se conectó. Probá de nuevo.";
@@ -33,7 +35,7 @@ interface Props {
 }
 
 /**
- * Tarjeta de Google Calendar dentro de la ficha del profesional. Conectarlo es solo del owner o del propio profesional
+ * Tarjeta de Google Calendar dentro de la ficha del profesional. Conectarlo o cambiar de cuenta es solo del owner o del propio profesional
  * con permiso para ver turnos (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y
  * puede desconectarlo.
  */
@@ -127,6 +129,20 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
           estado.conectado ? (
             <>
               <p>{estado.conectado_desde ? `Conectado desde el ${diaYMes(estado.conectado_desde)}.` : "Conectado."}</p>
+              {estado.puede_conectar && (
+                <>
+                  {!estado.google_configurado && <p>{NO_DISPONIBLE}</p>}
+                  {/* La misma conexión, sin desconectar antes: si se cancela o falla, queda la cuenta de ahora. */}
+                  <Boton
+                    variante="contorno"
+                    className="lista-boton-corto"
+                    disabled={conectando || !estado.google_configurado}
+                    onClick={() => abrir("conectar")}
+                  >
+                    {conectando ? "Confirmando…" : "Cambiar de cuenta"}
+                  </Boton>
+                </>
+              )}
               <Boton variante="contorno" className="lista-boton-corto" onClick={() => abrir("desconectar")}>
                 Desconectar
               </Boton>
@@ -141,7 +157,7 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
                 </p>
               )}
               {!estado.google_configurado && estado.puede_conectar && (
-                <p>La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.</p>
+                <p>{NO_DISPONIBLE}</p>
               )}
               {estado.puede_conectar && (
                 <Boton

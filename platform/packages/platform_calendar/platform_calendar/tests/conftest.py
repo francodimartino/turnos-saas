@@ -54,6 +54,7 @@ class GoogleSimulado:
     def __init__(self):
         self.pedidos = []  # (metodo, url, authorization, cuerpo)
         self.refresh_token_valido = None
+        self.scope: str | None = None  # permisos concedidos que declara el canje; `None` = no los manda
         self.refresh_emitido = "rt-" + secrets.token_hex(8)
         self.access_emitido = "at-" + secrets.token_hex(8)
         self.eventos_status = {}  # event_id -> status HTTP forzado
@@ -76,6 +77,8 @@ class GoogleSimulado:
                 if datos["code"] == "codigo-malo" or self.rechazar_codigo or "code_verifier" not in datos:
                     return httpx.Response(400, json={"error": "invalid_grant"})
                 resp = {"access_token": self.access_emitido, "expires_in": 3600, "refresh_token": self.refresh_emitido}
+                if self.scope is not None:
+                    resp["scope"] = self.scope
                 if datos["code"] == "sin-refresh":
                     del resp["refresh_token"]
                 return httpx.Response(200, json=resp)

@@ -190,6 +190,8 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`. Si la persona se fue de la pantalla antes de la
   respuesta, no se la mueve.
+  Con una cuenta ya conectada, quien puede conectarla tiene además "Cambiar de cuenta": es la misma conexión, sin
+  desconectar antes, así que si se cancela o falla queda la que estaba. Google deja elegir la cuenta.
 
 ## Baja de quien atiende
 
