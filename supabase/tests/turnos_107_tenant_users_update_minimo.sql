@@ -48,8 +48,8 @@ select is(
   (select string_agg(attname::text, ',' order by attname) from pg_attribute
     where attrelid = 'public.tenant_users'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('dashboard_service', attrelid, attnum, 'UPDATE')),
-  'aceptada_at,display_name,is_active,is_owner',
-  'dashboard_service actualiza solo is_active, is_owner y las columnas de perfil (display_name, aceptada_at) de tenant_users');
+  'aceptada_at,display_name,invitada_at,is_active,is_owner',
+  'dashboard_service actualiza solo estado, rol, perfil y el pedido de anotar el envío (invitada_at) de tenant_users');
 select ok(not has_table_privilege('dashboard_service', 'public.tenant_users', 'UPDATE'),
   'dashboard_service no tiene UPDATE de tabla completa en tenant_users');
 select is(

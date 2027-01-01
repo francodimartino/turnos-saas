@@ -187,6 +187,7 @@ declare
   v_tenant uuid;
   v_sin_cuenta boolean := false;
   v_aceptada boolean;
+  v_filas bigint;
 begin
   -- el mismo lock por cuenta que toma el alta: ni dos aceptaciones ni una invitación nueva se cruzan con esta
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cuenta_staff:' || v_actor::text, 0));
@@ -238,7 +239,15 @@ begin
   update public.tenant_users tu
      set auth_user_id = v_actor, aceptada_at = pg_catalog.now()
    where tu.id = p_tenant_user_id;
+  get diagnostics v_filas = row_count;
   perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
+  -- Si no se escribió, no se informa como aceptada; la anterior no puede quedar suelta: se deshace todo
+  if v_filas = 0 then
+    if v_sin_cuenta then
+      raise exception 'la invitación no se pudo aceptar';
+    end if;
+    return;
+  end if;
   return query select v_tenant, true;
 end
 $$;
