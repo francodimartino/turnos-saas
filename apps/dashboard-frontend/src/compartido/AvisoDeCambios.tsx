@@ -93,6 +93,8 @@ interface Pregunta {
   /** Sin esto no hay nada que volver atrás: queda un solo botón, que Escape también toca. */
   seguir?: (() => void) | undefined;
   salir: () => void;
+  /** La acción no es la que conviene: "Volver" va arriba y resaltado, y la de confirmar debajo. */
+  prudente?: boolean;
   /** Lo que se explica debajo de la pregunta. */
   children?: ReactNode;
 }
@@ -109,6 +111,7 @@ export function HojaDePregunta({
   ocupado = false,
   seguir,
   salir,
+  prudente = false,
   children,
 }: Pregunta) {
   const id = useId();
@@ -158,9 +161,10 @@ export function HojaDePregunta({
     }
   }
 
-  const primarioAlConfirmar = esAccion || seguir === undefined;
+  const volverPrimero = !esAccion || (prudente && seguir !== undefined);
+  const primarioAlConfirmar = seguir === undefined || !volverPrimero;
   const deVolver = seguir && (
-    <button ref={botonVolver} type="button" className={`ui-boton ui-boton-${esAccion ? "secundario" : "primario"}`} disabled={ocupado} onClick={seguir}>
+    <button ref={botonVolver} type="button" className={`ui-boton ui-boton-${volverPrimero ? "primario" : "secundario"}`} disabled={ocupado} onClick={seguir}>
       {volver ?? "Seguir editando"}
     </button>
   );
@@ -190,8 +194,8 @@ export function HojaDePregunta({
             {children}
           </div>
         )}
-        {esAccion ? deSalir : deVolver}
-        {esAccion ? deVolver : deSalir}
+        {volverPrimero ? deVolver : deSalir}
+        {volverPrimero ? deSalir : deVolver}
       </div>
     </div>,
     document.body,

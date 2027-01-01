@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sesionDe } from "../../test/falsoBackend";
 import { montarConSesion, montarPantalla } from "../../test/montar";
-import { instalarClientes as instalarBackend, OWNER, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
+import { instalarClientes as instalarBackend, OWNER, VISITAS_DE_FICHA, VISITAS_DE_FILA, ANTICIPO, elegirFicha } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -187,6 +187,7 @@ describe("unir dos fichas", () => {
     "GET /local/settings": [SETTINGS],
     "GET /clientes": [LISTA(ANA, BETO_UUID)],
     "GET /clientes/c-1": [DETALLE_ANA],
+    "GET /clientes/c-1/unir": [ANTICIPO("ana@ejemplo.com")],
   };
 
   it("busca, explica qué ficha queda y recién al confirmar llama al backend", async () => {
@@ -212,9 +213,13 @@ describe("unir dos fichas", () => {
     const grupo = screen.getByRole("group", {
       name: "Confirmar unión de fichas",
     });
-    expect(within(grupo).getByRole("radio", { name: /Ana Pérez/ })).toBeChecked();
+    expect(within(grupo).getByRole("radio", { name: /Ana Pérez/ })).not.toBeChecked();
     expect(within(grupo).getByRole("radio", { name: /Beto Gómez/ })).not.toBeChecked();
-    expect(grupo).toHaveTextContent(/pasan a «Ana Pérez».*la otra ficha queda anonimizada/);
+    expect(within(grupo).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    await elegirFicha(u, grupo, /Ana Pérez/);
+    expect(grupo).toHaveTextContent(
+      "Con este email se van a ver los turnos y los datos de las dos ana@ejemplo.com",
+    );
     expect(grupo).toHaveTextContent("No se puede deshacer.");
     await u.click(within(grupo).getByRole("button", { name: "Unir fichas" }));
     expect(await screen.findByText(/Las fichas se unieron/)).toBeInTheDocument();
@@ -248,6 +253,7 @@ describe("unir dos fichas", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await abrirUnion(u);
+    await elegirFicha(u, screen.getByRole("dialog"), /Ana Pérez/);
     await u.click(screen.getByRole("button", { name: "Unir fichas" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
     expect(screen.queryByText(/TEXTO-DEL-SERVIDOR/)).not.toBeInTheDocument();
@@ -325,6 +331,7 @@ describe("unir dos fichas", () => {
     const u = userEvent.setup();
     montarPantalla(<PaginaClientes />);
     await abrirUnion(u);
+    await elegirFicha(u, screen.getByRole("dialog"), /Ana Pérez/);
     // Se retiene la respuesta del POST para observar el estado en vuelo.
     const real = fetch;
     let soltar: () => void = () => undefined;
@@ -332,7 +339,7 @@ describe("unir dos fichas", () => {
       soltar = res;
     });
     vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
-      if (String(entrada).includes("/unir")) await compuerta;
+      if (init?.method === "POST" && String(entrada).includes("/unir")) await compuerta;
       return real(entrada, init);
     });
     await u.click(screen.getByRole("button", { name: "Unir fichas" }));

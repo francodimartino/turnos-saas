@@ -57,8 +57,10 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
 
-  // Se recuerda antes de la hora, a un turno confirmado y con alguien a quien escribirle.
-  const seRecuerda = turno.status === "confirmed" && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
+  // Se recuerda antes de la hora, a un turno confirmado y con alguien a quien escribirle. Con un pedido de cambio sin
+  // resolver no: le pediría confirmar un horario que quiere cambiar.
+  const seRecuerda =
+    turno.status === "confirmed" && !cambio && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
   // La marca la borra la base cuando el turno cambia de horario.
   const viene = turno.status === "confirmed" && turno.cliente_confirmo;
   const pie = conAcciones && (

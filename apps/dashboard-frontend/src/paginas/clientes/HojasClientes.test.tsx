@@ -9,7 +9,7 @@ import { ProveedorSesion } from "../../auth/SesionContext";
 import { pedirSalida } from "../../compartido/salidas";
 import type { RespuestaFalsa } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
-import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
+import { ANTICIPO, elegirFicha, instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -42,6 +42,7 @@ const RUTAS: Rutas = {
   "GET /local/settings": [{ cuerpo: { settings: { end_customer_extra_fields: [{ key: "obra", label: "Obra social" }] } } }],
   "GET /clientes": [LISTA(ANA, BETO)],
   "GET /clientes/c-1": [{ cuerpo: FICHA_ANA }],
+  "GET /clientes/c-1/unir": [ANTICIPO("ana@ejemplo.test")],
   "GET /clientes/c-2": [{ cuerpo: { ...VISITAS_DE_FICHA, ...BETO, extra_data: {} } }],
   "GET /packs": [{ cuerpo: { packs: [], limite: 200, offset: 0 } }],
   "GET /servicios": [{ cuerpo: [SERVICIO] }],
@@ -346,6 +347,7 @@ const EN_CURSO: {
     llegar: async (u) => {
       await abrirFicha(u);
       await elegirBeto(u);
+      await elegirFicha(u, hojaAbierta(), /Ana/);
       await u.click(within(hojaAbierta()).getByRole("button", { name: "Unir fichas" }));
     },
   },
@@ -410,6 +412,7 @@ describe("unir y anonimizar sin confirmación", () => {
   }
   async function intentarUnir(u: Usuario) {
     await elegirBeto(u);
+    await elegirFicha(u, hojaAbierta(), /Ana/);
     await u.click(within(hojaAbierta()).getByRole("button", { name: "Unir fichas" }));
   }
 

@@ -4,6 +4,7 @@ El nombre de la ficha lo escribe quien reserva, y WhatsApp vuelve clickeable lo 
 se prueba en los cuatro textos que arma el módulo.
 """
 
+import unicodedata
 from datetime import datetime, timezone
 
 import pytest
@@ -97,4 +98,111 @@ def test_un_nombre_con_forma_de_direccion_no_entra_al_texto(armar, nombre):
 @pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
 @pytest.mark.parametrize(("nombre", "de_pila"), NOMBRES_REALES.items(), ids=NOMBRES_REALES)
 def test_un_nombre_real_se_conserva_en_el_saludo(armar, nombre, de_pila):
-    assert armar(nombre).startswith(f"Hola {de_pila}. " if not de_pila.endswith(".") else f"Hola {de_pila}")
+    esperado = de_pila.rstrip(".")
+    assert armar(nombre).startswith(f"Hola {esperado}. ")
+
+
+# Lo que no sirve para saludar: un teléfono cargado como nombre, o solo signos.
+SIN_NOMBRE = {
+    "telefono internacional": "+54 9 11 5550-0101",
+    "telefono pegado": "+5491155500101",
+    "telefono local": "(011) 15-5550-0101",
+    "telefono con rotulo": "Cel.1155500101",
+    "puntos": "..",
+    "puntos suspensivos": "\u2026",
+    "guion": "-",
+    "signos": "?? !!",
+    "emoji": "\U0001f485",
+    "relleno invisible": "\u115f\u115f",
+    "rotulo y telefono separados": "Cel 1155500101",
+    "rotulo con punto y telefono": "Tel. 11 5550-0101",
+    "otro rotulo": "WhatsApp 1155500101",
+    "cifras en la palabra": "Juana2",
+    "sin nombre 0": "Cel- 1155500101",
+    "sin nombre 1": "Tel- 11 5550-0101",
+    "sin nombre 2": "Cel· 1155500101",
+    "sin nombre 3": "Tlf 1155500101",
+    "sin nombre 4": "Wa 1155500101",
+    "sin nombre 5": "Nro 1155500101",
+    "sin nombre 6": "Renée 1155500101",
+    "sin nombre 7": "Ana (11) 5550-01",
+    "sin nombre 8": "tlf",
+    "sin nombre 9": "Tfno.",
+    "sin nombre 10": "wa",
+    "sin nombre 11": "WP",
+    "sin nombre 12": "Wasap",
+    "sin nombre 13": "nro",
+    "sin nombre 14": "Numero",
+    "sin nombre 15": "Número",
+    "sin nombre 16": "Cel-",
+    "sin nombre 17": "-Tel:",
+    "sin nombre 18": "·Cel·",
+    "sin nombre 19": "- '",
+}
+
+
+@pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
+@pytest.mark.parametrize("nombre", SIN_NOMBRE.values(), ids=SIN_NOMBRE)
+def test_un_telefono_o_solo_signos_no_se_usan_de_nombre(armar, nombre):
+    assert armar(nombre) == armar(None)
+
+
+@pytest.mark.parametrize("armar", ARMADORES.values(), ids=ARMADORES)
+@pytest.mark.parametrize(
+    ("nombre", "saludo"),
+    [
+        ("Ma..", "Hola Ma. "),
+        ("J.", "Hola J. "),
+        ("J..", "Hola J. "),
+        ("Ana\u2026", "Hola Ana. "),
+        ("\u00c1ngela.", "Hola \u00c1ngela. "),
+        ("-Ana-", "Hola Ana. "),
+        ("'Juana',", "Hola Juana. "),
+        ("O'Connor", "Hola O'Connor. "),
+        ("Ana-Mar\u00eda", "Hola Ana-Mar\u00eda. "),
+        ("J.P.", "Hola J.P. "),
+        ("Jos\u00e9", "Hola Jos\u00e9. "),
+        ("Ren\u00e9e 12345", "Hola Ren\u00e9e. "),
+        ("J..P", "Hola J.P. "),
+        ("J\u2025P", "Hola J.P. "),
+        ("Ma..Eugenia", "Hola. "),
+        ("Ana\u2024", "Hola Ana. "),
+        ("Ana\u2025", "Hola Ana. "),
+        ("Ana\ufe52", "Hola Ana. "),
+        ("Ana.\u2024", "Hola Ana. "),
+        ("Ma.\ufe0f", "Hola Ma. "),
+        ("Ma.\u034f.", "Hola Ma. "),
+        ("Ana.\u3164", "Hola Ana. "),
+        ("Ana.\u0301", "Hola. "),
+    ],
+    ids=[
+        "dos puntos finales",
+        "inicial",
+        "inicial repetida",
+        "suspensivos",
+        "con acento",
+        "signos en los bordes",
+        "comillas en los bordes",
+        "apostrofo",
+        "compuesto con guion",
+        "iniciales",
+        "acento",
+        "menos de seis cifras",
+        "repetidos en medio",
+        "de dos en medio",
+        "queda como un dominio",
+        "punto guia",
+        "de dos puntos",
+        "punto chico",
+        "punto y punto guia",
+        "selector invisible",
+        "marca invisible",
+        "relleno invisible",
+        "marca suelta",
+    ],
+)
+def test_el_saludo_nunca_sale_con_puntos_dobles(armar, nombre, saludo):
+    texto = armar(nombre)
+    assert texto.startswith(saludo), texto
+    primera = unicodedata.normalize("NFKC", texto.split(" ", 3)[1])  # los puntos que se ven igual cuentan igual
+    assert ".." not in primera

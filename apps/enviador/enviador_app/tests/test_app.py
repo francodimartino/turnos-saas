@@ -11,7 +11,14 @@ from turnos_config import ConfigInvalida
 from enviador_app.app import RolIncorrecto, crear_app
 from enviador_app.config import Config
 from enviador_app.main import crear_app_desde_entorno
-from enviador_app.tests.soporte import EMAIL_CLIENTE, CorreoSimulado, Mundo, Reportes, Telegram
+from enviador_app.tests.soporte import (
+    CORTE_SI_SE_CUELGA_SEG,
+    EMAIL_CLIENTE,
+    CorreoSimulado,
+    Mundo,
+    Reportes,
+    Telegram,
+)
 
 ENTORNO = {
     "ENVIADOR_DATABASE_URL": "postgresql://enviador:clave-de-prueba@h:5432/postgres?sslmode=require",
@@ -36,6 +43,18 @@ def _app(mundo=None, **cambios):
         ),
         mundo,
     )
+
+
+# El bucle con una sola vuelta y después dormido: lo que la prueba fija en su estado no lo pisa la vuelta siguiente.
+BUCLE_QUIETO = {"ENVIADOR_INTERVALO_SEG": "60", "ENVIADOR_ESPERA_MAXIMA_SEG": "300"}
+
+
+def _esperar(condicion):
+    """El bucle corre en otro hilo: se espera a que lo que hace se pueda observar."""
+    corte = time.monotonic() + CORTE_SI_SE_CUELGA_SEG
+    while not condicion():
+        assert time.monotonic() < corte, "el bucle no llegó al estado esperado"
+        time.sleep(0.01)
 
 
 def test_health_responde_ok_sin_exponer_datos():
@@ -85,13 +104,14 @@ def test_health_responde_503_si_el_bucle_se_cayo():
     app, _ = _app()
     with TestClient(app) as cliente:
         app.state.tarea.get_loop().call_soon_threadsafe(app.state.detener.set)  # el bucle termina por su cuenta
-        time.sleep(0.3)
+        _esperar(app.state.tarea.done)
         assert cliente.get("/health").status_code == 503
 
 
 def test_health_responde_503_si_el_bucle_dejo_de_dar_vueltas():
-    app, _ = _app()
+    app, _ = _app(**BUCLE_QUIETO)
     with TestClient(app) as cliente:
+        _esperar(lambda: app.state.enviador.ultimo_ciclo is not None)
         app.state.enviador.ultimo_ciclo = time.monotonic() - 10**6
         assert cliente.get("/health").status_code == 503
 
@@ -108,7 +128,7 @@ def test_arrancar_con_otro_rol_falla_y_no_deja_el_bucle_corriendo():
 def test_el_apagado_detiene_el_bucle_y_cierra_lo_que_abrio():
     app, mundo = _app()
     with TestClient(app):
-        time.sleep(0.3)  # el bucle ya reclamó al menos una vez
+        _esperar(lambda: mundo.reclamos)  # el bucle ya reclamó al menos una vez
         tarea = app.state.tarea
         assert not tarea.done() and mundo.reclamos
     assert tarea.done() and not tarea.cancelled()
@@ -117,7 +137,7 @@ def test_el_apagado_detiene_el_bucle_y_cierra_lo_que_abrio():
 def test_el_servicio_reclama_con_los_parametros_de_la_config():
     app, mundo = _app(None, OUTBOX_ARRIENDO_SEG="1000", OUTBOX_MAX_INTENTOS="3", ENVIADOR_LOTE="7")
     with TestClient(app):
-        time.sleep(0.3)
+        _esperar(lambda: mundo.reclamos)
     assert set(mundo.reclamos) == {(7, 1000, 3)}
 
 
@@ -142,8 +162,9 @@ def test_importar_el_entrypoint_no_lee_el_entorno(monkeypatch):
 def test_health_responde_503_si_el_reclamo_lleva_mas_de_la_gracia_fallando_y_200_si_es_reciente():
     from enviador_app.app import GRACIA_RECLAMO_SEG
 
-    app, _ = _app()
+    app, _ = _app(**BUCLE_QUIETO)
     with TestClient(app) as cliente:
+        _esperar(lambda: app.state.enviador.ultimo_ciclo is not None)  # un reclamo que anda borra `fallando_desde`
         app.state.enviador.fallando_desde = time.monotonic() - 5
         assert cliente.get("/health").status_code == 200  # un corte breve no da falsa alarma
         app.state.enviador.fallando_desde = time.monotonic() - GRACIA_RECLAMO_SEG - 5

@@ -1,3 +1,6 @@
+import { waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { expect } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 
 /** Datos compartidos por los tests de Clientes. */
@@ -15,4 +18,13 @@ export function instalarClientes(rutas: Parameters<typeof instalarBackend>[0]) {
     "GET /servicios": [{ cuerpo: { servicios: [] } }],
     ...rutas,
   });
+}
+
+/** Lo que anticipa `GET /clientes/{id}/unir`. */
+export const ANTICIPO = (email: string | null, en_conflicto = false) => ({ cuerpo: { email, en_conflicto } });
+
+/** Elige la ficha que queda y espera a que "Unir fichas" se pueda tocar. */
+export async function elegirFicha(u: UserEvent, hoja: HTMLElement, cual: RegExp) {
+  await u.click(within(hoja).getByRole("radio", { name: cual }));
+  await waitFor(() => expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeEnabled());
 }
