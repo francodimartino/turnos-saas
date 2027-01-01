@@ -4819,10 +4819,23 @@
             "format": "uuid",
             "title": "Absorber Id",
             "type": "string"
+          },
+          "email_mostrado": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Mostrado"
           }
         },
         "required": [
-          "absorber_id"
+          "absorber_id",
+          "email_mostrado"
         ],
         "title": "UnionClientes",
         "type": "object"

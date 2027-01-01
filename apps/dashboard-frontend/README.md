@@ -167,7 +167,8 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
     cerrando la pestaña o siguiendo "Ver el cliente existente") pregunta antes.
   - Unir con otra ficha (`manage_customers`): se busca la otra y se elige cuál queda (ninguna viene marcada). Antes
     de confirmar se ve con qué email se va a entrar a los turnos de las dos (`GET /clientes/{id}/unir`); sin ese dato,
-    o si no se pueden unir, "Unir fichas" queda apagado. La otra ficha queda anonimizada.
+    o si no se pueden unir, "Unir fichas" queda apagado. El email mostrado viaja con la confirmación: si cambió
+    mientras tanto no se une, se avisa y se vuelve a pedir. La otra ficha queda anonimizada.
   - Teléfono sin comprobar (`telefono_sin_comprobar`, lo escribió la persona en la web): se ve la etiqueta "Sin
     comprobar" y, con `manage_customers`, "Es su teléfono" (`ConfirmarTelefono.tsx`), que pregunta antes y manda el
     número que se vio. Si ese número ya está en otra ficha, avisa que nadie lo comprobó, muestra las dos y propone
