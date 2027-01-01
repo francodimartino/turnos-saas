@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, Stric
 MAX_BYTES_RESPUESTA = 1024 * 1024  # una respuesta normal pesa menos de 2 KB
 MAX_LARGO_TOKEN = 4096
 MAX_LARGO_CUENTA = 255  # el tope del `sub` (OpenID Connect)
+EMISORES_ID_TOKEN = ("https://accounts.google.com", "accounts.google.com")  # las dos formas que usa Google
 MAX_LARGO_ID_EVENTO = 1024  # el tope que Google fija para el id de un evento
 MAX_EXPIRES_IN_SEG = 365 * 24 * 3600
 
@@ -61,8 +62,11 @@ def _validar(modelo: type[_Base], datos: Any) -> Any:
         raise RespuestaIlegible("respuesta de Google con formato inesperado") from None
 
 
-def cuenta_de_google(id_token: str | None) -> str | None:
-    """El `sub` del `id_token`: qué cuenta de Google dio el permiso. `None` si no vino o no se entiende.
+def cuenta_de_google(id_token: str | None, client_id: str) -> str | None:
+    """El `sub` del `id_token`: qué cuenta de Google dio el permiso.
+
+    `None` (cuenta desconocida) si no vino, no se entiende, no lo emitió Google o no es para `client_id`. No se rechaza
+    la conexión: el permiso lo dio Google en este canje, y sin saber la cuenta no se retira ni se revoca nada por ella.
 
     No se verifica la firma: el token llega por TLS en la respuesta del endpoint de tokens, no del navegador (OpenID
     Connect Core, 3.1.3.7).
@@ -71,8 +75,11 @@ def cuenta_de_google(id_token: str | None) -> str | None:
         return None
     try:
         cuerpo = id_token.split(".")[1]
-        sub = json.loads(base64.urlsafe_b64decode(cuerpo + "=" * (-len(cuerpo) % 4)))["sub"]
+        claims = json.loads(base64.urlsafe_b64decode(cuerpo + "=" * (-len(cuerpo) % 4)))
+        sub, emisor, audiencia = claims["sub"], claims["iss"], claims["aud"]
     except (IndexError, KeyError, TypeError, ValueError, RecursionError):
+        return None
+    if emisor not in EMISORES_ID_TOKEN or audiencia != client_id:
         return None
     return sub if isinstance(sub, str) and 0 < len(sub) <= MAX_LARGO_CUENTA else None
 

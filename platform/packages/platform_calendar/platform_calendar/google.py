@@ -193,7 +193,7 @@ class CalendarioGoogle(ServicioCalendario):
         if not refresh:
             raise ErrorOAuth("Google no entregó refresh_token (reconectar con consentimiento)")
         config = {"calendar_id": "primary"}
-        cuenta = cuenta_de_google(resp.id_token)
+        cuenta = cuenta_de_google(resp.id_token, self._config.client_id)
         if cuenta is not None:
             config["cuenta_google"] = cuenta
         return await self._almacen.guardar_profesional(
