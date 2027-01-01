@@ -11,6 +11,7 @@ from platform_tenancy.testing import TransaccionPorExecute
 
 from platform_admin import (
     DatosTenantInvalidos,
+    ErrorEliminacionCuenta,
     ErrorInvitacion,
     InvitacionNoPendiente,
     PurgaEnCurso,
@@ -564,6 +565,100 @@ async def test_reenvio_segun_el_estado_de_la_cuenta_llama_a_la_api_fuera_de_la_t
     assert [a[0] for a in escritura.auditorias()] == [accion]
     assert EMAIL not in repr(escritura.auditorias())
     assert len(_vinculos(escritura)) == (1 if estado == "ok" else 0)
+
+
+# --- reenviar_invitacion con el negocio en purga ---------------------------------------------------------
+
+CUENTA_NUEVA = uuid.UUID("99999999-9999-9999-9999-999999999999")
+
+
+class _ClienteConBorrado(ClienteAuthFalso):
+    def __init__(self, falla_al_borrar=False, **kw):
+        super().__init__(cuenta=CUENTA_NUEVA, **kw)
+        self.falla_al_borrar = falla_al_borrar
+        self.eliminadas: list[uuid.UUID] = []
+
+    async def eliminar_usuario(self, auth_user_id):
+        if self.falla_al_borrar:
+            raise ErrorEliminacionCuenta("red caída")
+        self.eliminadas.append(auth_user_id)
+        return True
+
+
+class _BuscaCuenta(ConexionFalsa):
+    """La cuenta del email no existe antes de invitar y sí después (la creó la llamada)."""
+
+    async def fetchval(self, sql, *args):
+        self._responder(sql, args)
+        if "buscar_cuenta_por_email" in sql:
+            return CUENTA_NUEVA
+        return "purging" if "select status" in sql else None
+
+
+def _lectura(estado="inactive", cuenta_previa=None):
+    return ConexionFalsa(respuestas={"select status": estado, "buscar_cuenta_por_email": cuenta_previa, **_owner()})
+
+
+def _sin_rastro(conn):
+    assert _vinculos(conn) == [] and _guardados(conn) == [] and conn.auditorias() == []
+
+
+@pytest.mark.parametrize(("estado", "error"), [("purging", PurgaEnCurso), ("purged", TransicionInvalida)])
+async def test_reenviar_en_un_negocio_en_purga_o_purgado_se_rechaza_sin_llamar_a_auth(estado, error):
+    conn = _lectura(estado)
+    cliente = _ClienteConBorrado()
+    with pytest.raises(error):
+        await reenviar_invitacion(PoolFalso(conn), cliente, TENANT, EMAIL_NUEVO, actor_id=ACTOR)
+    assert cliente.invitados == [] and cliente.eliminadas == []
+    _sin_rastro(conn)
+
+
+@pytest.mark.parametrize(("estado", "error"), [("purging", PurgaEnCurso), ("purged", TransicionInvalida)])
+async def test_si_la_purga_empieza_durante_la_invitacion_no_se_vincula_y_se_borra_la_cuenta_nueva(estado, error):
+    escritura = ConexionFalsa(respuestas={"select status": estado})
+    cliente = _ClienteConBorrado()
+    with pytest.raises(error):
+        await reenviar_invitacion(PoolFalso(_lectura(), escritura), cliente, TENANT, actor_id=ACTOR)
+    assert cliente.eliminadas == [CUENTA_NUEVA]
+    _sin_rastro(escritura)
+    assert "for update" in next(s for s in escritura.sqls() if "select status" in s)
+
+
+async def test_si_la_purga_empieza_no_se_borra_una_cuenta_que_ya_existia():
+    escritura = ConexionFalsa(respuestas={"select status": "purging"})
+    cliente = _ClienteConBorrado()
+    with pytest.raises(PurgaEnCurso):
+        await reenviar_invitacion(
+            PoolFalso(_lectura(cuenta_previa=CUENTA_NUEVA), escritura), cliente, TENANT, actor_id=ACTOR
+        )
+    assert cliente.eliminadas == []
+    _sin_rastro(escritura)
+
+
+async def test_si_la_purga_empieza_no_se_borra_una_cuenta_que_otro_negocio_ya_vinculo():
+    escritura = ConexionFalsa(respuestas={"select status": "purging", "where auth_user_id = $1": 1})
+    cliente = _ClienteConBorrado()
+    with pytest.raises(PurgaEnCurso):
+        await reenviar_invitacion(PoolFalso(_lectura(), escritura), cliente, TENANT, actor_id=ACTOR)
+    assert cliente.eliminadas == []
+
+
+async def test_si_la_purga_empieza_y_la_invitacion_falla_se_borra_la_cuenta_que_haya_quedado():
+    escritura = _BuscaCuenta()
+    cliente = _ClienteConBorrado(falla=True)
+    with pytest.raises(PurgaEnCurso):
+        await reenviar_invitacion(PoolFalso(_lectura(), escritura), cliente, TENANT, actor_id=ACTOR)
+    assert cliente.eliminadas == [CUENTA_NUEVA]
+    _sin_rastro(escritura)
+
+
+async def test_si_no_se_puede_borrar_la_cuenta_se_rechaza_igual_y_queda_el_aviso_sin_datos(caplog):
+    escritura = ConexionFalsa(respuestas={"select status": "purging"})
+    cliente = _ClienteConBorrado(falla_al_borrar=True)
+    with pytest.raises(PurgaEnCurso):
+        await reenviar_invitacion(PoolFalso(_lectura(), escritura), cliente, TENANT, actor_id=ACTOR)
+    assert "reenvio_cuenta_sin_borrar" in caplog.text
+    assert EMAIL not in caplog.text and str(CUENTA_NUEVA) not in caplog.text
 
 
 # --- ciclo de vida ---------------------------------------------------------------------------------------
