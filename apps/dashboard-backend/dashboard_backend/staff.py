@@ -11,8 +11,8 @@ auditado): así `manage_staff` no deshace la baja que hizo un owner devolviéndo
 de nuevo. Cuando reactiva un owner, los permisos se conservan.
 
 El último owner activo lo protege un trigger de la base; acá su rechazo se traduce a `ErrorUltimoOwner`. Otro trigger
-impide dejar al local sin ningún destinatario de avisos por email (desactivar, quitar `approve_bookings` o `is_owner`
-a quien lo era): su rechazo se traduce a `ErrorSinDestinatarioDeAvisos`.
+impide dejar al local sin ningún destinatario de avisos por email (desactivar, o quitar `view_bookings`,
+`approve_bookings` o `is_owner` a quien lo era): su rechazo se traduce a `ErrorSinDestinatarioDeAvisos`.
 
 Reactivar (`cambiar_activo`) no devuelve el acceso: la base deja la pertenencia pendiente de aceptar y la persona
 recibe el aviso de una invitación nueva (`invitar_de_nuevo`), que corre después de confirmar y consume los mismos topes.

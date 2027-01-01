@@ -111,3 +111,36 @@ describe("altas con Idempotency-Key", () => {
     expect(backend.llamadas[0]?.claveIdempotencia).not.toBe(backend.llamadas[1]?.claveIdempotencia);
   });
 });
+
+describe("un reintento que no llega a resolverse conserva la clave", () => {
+  const sinRespuesta = (status: number, codigo: string) => ({ status, cuerpo: { detail: { codigo } } });
+
+  it.each([
+    [429, "demasiados_pedidos"],
+    [403, "sin_permiso"],
+  ])("tras un alta dudosa, un %i no la descarta: el intento siguiente no puede duplicarla", async (status, codigo) => {
+    const backend = instalarBackend({
+      "POST /packs": [sinRespuesta(503, "resultado_incierto"), sinRespuesta(status, codigo), { status: 201, cuerpo: { id: "p1" } }],
+    });
+    await expect(asignarPack(PACK)).rejects.toMatchObject({ estado: 503 });
+    await expect(asignarPack(PACK)).rejects.toMatchObject({ estado: status });
+    await asignarPack(PACK);
+    const claves = backend.llamadas.map((l) => l.claveIdempotencia);
+    expect(claves).toHaveLength(3);
+    expect(new Set(claves).size).toBe(1);
+  });
+
+  it("un rechazo por el contenido después de la duda sí la descarta", async () => {
+    const backend = instalarBackend({
+      "POST /packs": [
+        sinRespuesta(503, "resultado_incierto"),
+        sinRespuesta(429, "demasiados_pedidos"),
+        sinRespuesta(422, "datos_invalidos"),
+        { status: 201, cuerpo: { id: "p1" } },
+      ],
+    });
+    for (const estado of [503, 429, 422]) await expect(asignarPack(PACK)).rejects.toMatchObject({ estado });
+    await asignarPack(PACK);
+    expect(backend.llamadas[3]?.claveIdempotencia).not.toBe(backend.llamadas[0]?.claveIdempotencia);
+  });
+});

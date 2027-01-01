@@ -752,7 +752,7 @@ describe("notas en el talón", () => {
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await campo()).toHaveValue("Prefiere la mañana");
     expect(await campo()).toHaveFocus();
-    expect(await campo()).toHaveAccessibleDescription("Solo las ve tu negocio.");
+    expect(await campo()).toHaveAccessibleDescription("Solo las ve tu negocio. No deben cargarse datos de salud ni otros sensibles.");
     expect(await campo()).toHaveAttribute("maxLength", "1000");
   });
 

@@ -36,7 +36,8 @@ CAMPOS_EXTRA_PERMITIDOS = frozenset(
         "paso", "step", "count",
         "failed", "end_customer_id", "calendar_events", "calendar_not_scrubbed", "pendientes", "resueltas",
         "sin_integracion", "sin_configurar", "omitidas", "borradas", "persistentes", "chain_seq", "hash", "admin_id",
-        "canal", "outbox_id", "reclamadas", "enviadas", "reprogramadas", "descartadas", "cerradas", "liberadas", "job",
+        "canal", "outbox_id", "retiro_id", "eventos_sin_borrar",
+        "reclamadas", "enviadas", "reprogramadas", "descartadas", "cerradas", "liberadas", "job",
         "campos_invalidos", "actor_id", "recurso", "request_id", "huella_ip",
     }
 )  # fmt: skip

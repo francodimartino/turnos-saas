@@ -11,7 +11,12 @@ const ID = "cccccccc-0000-4000-8000-000000000003";
 const NORTE = { id: "aaaaaaaa-0000-4000-8000-000000000001", nombre: "Peluquería Norte", is_owner: false };
 const SUR = { id: "aaaaaaaa-0000-4000-8000-000000000002", nombre: "Barbería Sur", is_owner: false };
 const PENDIENTES = () => ({ cuerpo: { invitaciones: [{ id: ID, nombre: "Estética Centro" }] } });
-// Lo que responde `/auth/sesion` a una cuenta sin ningún negocio, igual que sin sesión.
+// A una cuenta sin ningún negocio `/auth/sesion` le responde igual que sin sesión: la distingue que sí puede renovar
+// sus cookies y decir quién es.
+const CON_CUENTA = {
+  "POST /auth/refrescar": () => ({ cuerpo: { expira_en: 3600 } }),
+  "GET /auth/cuenta": () => ({ cuerpo: { user_id: "u-1" } }),
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -39,6 +44,7 @@ describe("Invitaciones pendientes sin el enlace del email", () => {
   it("sin ningún negocio, ofrece cada una y lleva a la pantalla de aceptación", async () => {
     const usuario = userEvent.setup();
     montar("/", {
+      ...CON_CUENTA,
       "GET /auth/sesion": () => SIN_SESION,
       "GET /auth/negocios": () => ({ cuerpo: { negocios: [] } }),
       "GET /auth/invitaciones": PENDIENTES,
@@ -58,6 +64,8 @@ describe("Invitaciones pendientes sin el enlace del email", () => {
     montar("/login", {
       "GET /auth/sesion": () => SIN_SESION,
       "GET /auth/invitaciones": () => (ingresada ? PENDIENTES() : SIN_SESION),
+      "POST /auth/refrescar": () => (ingresada ? CON_CUENTA["POST /auth/refrescar"]() : SIN_SESION),
+      "GET /auth/cuenta": () => (ingresada ? CON_CUENTA["GET /auth/cuenta"]() : SIN_SESION),
       "POST /auth/login": () => ((ingresada = true), { cuerpo: { siguiente_paso: "listo", expira_en: 3600 } }),
     });
     await usuario.type(await screen.findByLabelText("Email"), "ana@ejemplo.test");

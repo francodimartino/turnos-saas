@@ -71,7 +71,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */
-const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/negocios", "/auth/invitaciones"]);
+const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/cuenta", "/auth/negocios", "/auth/invitaciones"]);
 const PREFIJOS_AUTH_CON_REFRESH = ["/auth/negocios/", "/auth/invitaciones/"];
 
 function dispararRefresh(ruta: string): boolean {
@@ -113,14 +113,180 @@ let refreshEnCurso: Promise<boolean> | null = null;
 /** Tras un refresh fallido no se vuelve a intentar hasta que alguna petición salga bien (evita ráfagas contra el rate limit). */
 let sesionPerdida = false;
 let alPerderSesion: (() => void) | null = null;
-let perdidasDeSesion = 0;
+let sesiones = 0;
 
 /**
- * Cuántas veces falló un refresh. Cambia en el momento, antes de que React se entere: quien tiene una acción
- * pendiente compara el valor de antes y después para no repetirla sin sesión.
+ * Sube al salir, al perder la sesión y al ingresar. Cambia en el momento, antes de que React se entere: quien tiene
+ * algo pendiente compara el valor de antes y después, y si cambió no lo repite ni usa su respuesta.
  */
-export function contarPerdidasDeSesion(): number {
-  return perdidasDeSesion;
+export function contarSesiones(): number {
+  return sesiones;
+}
+
+/** Ingresos y salidas en curso: mientras haya alguno no se sabe de quién son las cookies. */
+let reemplazos = 0;
+
+/** Sube cuando la sesión se reemplaza (ingresar, salir u otra persona), no cuando vence. */
+export function contarReemplazos(): number {
+  return reemplazos;
+}
+
+let cambiosEnCurso = 0;
+/** La persona de la sesión de esta pestaña, según la última vez que se le preguntó al servidor. */
+let persona: string | null = null;
+/** Dónde preguntar de quién son las cookies: una cuenta sin negocio no puede leer `/auth/sesion`. */
+let rutaDeIdentidad = "/auth/sesion";
+let alCambiarDePersona: (() => void) | null = null;
+/** La última persona conocida de la pestaña: sobrevive a un ingreso, hasta saber quién es quien ingresó. */
+let ultima: string | null = null;
+let alIngresarOtra: (() => void) | null = null;
+
+export const ultimaPersona = (): string | null => ultima;
+
+export function olvidarUltimaPersona(): void {
+  ultima = null;
+}
+
+/** La app registra acá qué limpiar cuando ingresa otra persona encima de una sesión sin haber salido. */
+export function registrarAlIngresarOtra(callback: () => void): () => void {
+  alIngresarOtra = callback;
+  return () => {
+    if (alIngresarOtra === callback) alIngresarOtra = null;
+  };
+}
+/** Las cookies se renovaron y todavía no se confirmó de quién son: hasta confirmarlo no sale ningún pedido. */
+let sinComprobar = false;
+
+export function recordarPersona(userId: string, ruta = "/auth/sesion"): void {
+  // Otra persona sin que mediara un 401 (la sesión se volvió a pedir por otro motivo): es otra sesión.
+  const otra = persona !== null && persona !== userId;
+  if (otra) cambiarDeSesion();
+  const encima = !otra && ultima !== null && ultima !== userId;
+  ultima = userId;
+  if (encima) alIngresarOtra?.();
+  persona = userId;
+  rutaDeIdentidad = ruta;
+  if (otra) alCambiarDePersona?.();
+}
+
+/** La app registra acá qué hacer cuando la sesión renovada es de otra persona (ingresó en otra pestaña). */
+export function registrarAlCambiarDePersona(callback: () => void): () => void {
+  alCambiarDePersona = callback;
+  return () => {
+    if (alCambiarDePersona === callback) alCambiarDePersona = null;
+  };
+}
+
+/**
+ * Un ingreso o una salida: espera al refresco en curso y, hasta que termina, ningún 401 lanza otro (sus cookies
+ * podrían volver a poner las de quien salió o pisar las de quien entra).
+ */
+export async function cambiandoDeSesion<T>(pedido: () => Promise<T>): Promise<T> {
+  cambiosEnCurso += 1;
+  try {
+    await terminarRefresco();
+    return await pedido();
+  } finally {
+    cambiosEnCurso -= 1;
+  }
+}
+
+export function cambiandoseDeSesion(): boolean {
+  return cambiosEnCurso > 0;
+}
+
+/** `POST /auth/refrescar`. Lanza si no hubo respuesta. */
+function pedirRefresco(automatico: boolean): Promise<Response> {
+  const negocio = negocioActivo();
+  return fetch(`${URL_API}/auth/refrescar`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
+      // La renovación que dispara un pedido automático tampoco cuenta como uso.
+      ...(automatico ? { "X-Pedido-Automatico": "1" } : {}),
+    },
+  });
+}
+
+function darPorPerdida(): void {
+  sesionPerdida = true;
+  sesiones += 1;
+  persona = null;
+  sinComprobar = false;
+  alPerderSesion?.();
+}
+
+/**
+ * Las cookies son del navegador: tras renovar, la sesión puede ser de quien ingresó en otra pestaña. `false` si es de
+ * otra persona: la pestaña pasa a la sesión nueva y nada se reenvía.
+ *
+ * Falla en cerrado: si no se puede averiguar (429, error del servidor, sin conexión, respuesta ilegible) lanza, la
+ * comprobación queda pendiente y se repite antes de enviar cualquier otro pedido.
+ */
+async function comprobarPersona(sesion: number, automatico: boolean, puedeRenovar = true): Promise<boolean> {
+  if (!sinComprobar) return true;
+  // La comprobación que dispara un pedido automático tampoco cuenta como uso.
+  const marca = automatico ? { "X-Pedido-Automatico": "1" } : undefined;
+  const r = await enviar(rutaDeIdentidad, "GET", undefined, null, undefined, marca);
+  if (sesion !== sesiones) return false;
+  if (r.ok) {
+    const actual: unknown = await r.json().catch(() => null);
+    if (sesion !== sesiones) return false;
+    if (!esObjeto(actual) || typeof actual["user_id"] !== "string")
+      throw new ErrorApi(0, "sin_conexion", "No se pudo conectar con el servidor");
+    if (actual["user_id"] === persona) {
+      sinComprobar = false;
+      return true;
+    }
+  } else if (r.status === 401 && puedeRenovar) {
+    // El acceso pudo vencer mientras la comprobación esperaba: se renueva una vez y se vuelve a preguntar.
+    const refresco = await pedirRefresco(automatico).catch(() => null);
+    if (sesion !== sesiones) return false;
+    if (refresco === null) throw new ErrorApi(0, "sin_conexion", "No se pudo conectar con el servidor");
+    if (refresco.ok) return comprobarPersona(sesion, automatico, false);
+    if (refresco.status === 429 || refresco.status >= 500) throw await errorDeRespuesta(refresco);
+    darPorPerdida();
+    return false;
+  } else if (r.status !== 401 && r.status !== 403) throw await errorDeRespuesta(r);
+  cambiarDeSesion();
+  alCambiarDePersona?.();
+  return false;
+}
+
+/** Con las cookies recién renovadas: si se sabía de quién era la pestaña, hay que confirmarlo. */
+function confirmarTrasRenovar(sesion: number, automatico = false): Promise<boolean> {
+  sinComprobar = persona !== null;
+  return comprobarPersona(sesion, automatico);
+}
+
+/** Los pedidos que abren, cierran o renuevan la sesión, y los que no la usan: no esperan la comprobación. */
+function usaLaSesion(ruta: string): boolean {
+  return dispararRefresh(ruta) || ruta.startsWith("/auth/mfa/");
+}
+
+/** Espera al refresco en curso y a la comprobación pendiente; si no se puede comprobar, lanza y el pedido no sale. */
+async function antesDeEnviar(sesion: number, automatico: boolean): Promise<void> {
+  while (refreshEnCurso) await terminarRefresco();
+  if (sesion === sesiones && sinComprobar && cambiosEnCurso === 0) await renovarSesion(automatico);
+  if (sesion !== sesiones || sinComprobar) throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
+}
+
+/** Lo anterior ya no es de quien esté en la pantalla: ni se renueva por él ni vale el refresco que haya en curso. */
+export function cambiarDeSesion(): void {
+  sesiones += 1;
+  reemplazos += 1;
+  persona = null;
+  sinComprobar = false;
+  refreshEnCurso = null;
+}
+
+/**
+ * Espera a que termine el refresco en curso, haya salido como haya salido. Antes de ingresar o de salir: si
+ * contestara después, sus cookies pisarían las nuevas.
+ */
+export async function terminarRefresco(): Promise<void> {
+  await refreshEnCurso?.catch(() => undefined);
 }
 
 /** La app registra acá qué hacer cuando el refresh falla (llevar al login). Devuelve cómo desregistrarse. */
@@ -139,32 +305,56 @@ export function registrarAlPerderSesion(callback: () => void): () => void {
  */
 function renovarSesion(automatico: boolean): Promise<boolean> {
   if (refreshEnCurso) return refreshEnCurso;
-  refreshEnCurso = (async () => {
-    const negocio = negocioActivo();
+  const sesion = sesiones;
+  const promesa: Promise<boolean> = (async () => {
+    // Ya se había renovado y faltaba saber de quién es: no se renueva de nuevo.
+    if (sinComprobar) return comprobarPersona(sesion, automatico);
     let r: Response | null = null;
     try {
-      r = await fetch(`${URL_API}/auth/refrescar`, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          ...(negocio === null ? {} : { "X-Negocio-Id": negocio }),
-          // La renovación que dispara un pedido automático tampoco cuenta como uso.
-          ...(automatico ? { "X-Pedido-Automatico": "1" } : {}),
-        },
-      });
+      r = await pedirRefresco(automatico);
     } catch {
       // Sin conexión: se trata como refresh fallido, sin reintentar.
     }
-    if (r?.ok) return true;
+    // La sesión cambió mientras se renovaba: el resultado no dice nada de la de ahora.
+    if (sesion !== sesiones) return false;
+    if (r?.ok) return confirmarTrasRenovar(sesion, automatico);
     if (r?.status === 429) throw await errorDeRespuesta(r);
-    sesionPerdida = true;
-    perdidasDeSesion += 1;
-    alPerderSesion?.();
+    darPorPerdida();
     return false;
   })().finally(() => {
-    refreshEnCurso = null;
+    if (refreshEnCurso === promesa) refreshEnCurso = null;
   });
-  return refreshEnCurso;
+  refreshEnCurso = promesa;
+  return promesa;
+}
+
+/**
+ * El refresco pedido a propósito (tras aceptar una invitación): ocupa el lugar del compartido, así los 401 lo esperan
+ * y también `terminarRefresco`, antes de ingresar o salir.
+ */
+export async function renovandoEnComun<T>(pedido: () => Promise<T>): Promise<T> {
+  while (refreshEnCurso) await terminarRefresco();
+  if (cambiosEnCurso > 0) throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
+  const sesion = sesiones;
+  const respuesta = pedido();
+  const promesa: Promise<boolean> = respuesta.then(
+    () => (sesion === sesiones ? confirmarTrasRenovar(sesion) : false),
+    (e: unknown) => {
+      if (e instanceof ErrorApi && e.estado === 429) throw e;
+      // Sin una respuesta clara las cookies pueden haber cambiado igual: se comprueba antes del próximo pedido.
+      const rechazado = e instanceof ErrorApi && e.estado >= 400 && e.estado < 500;
+      if (sesion === sesiones && !rechazado) sinComprobar = persona !== null;
+      return false;
+    },
+  );
+  refreshEnCurso = promesa;
+  const soltar = () => {
+    if (refreshEnCurso === promesa) refreshEnCurso = null;
+  };
+  void promesa.then(soltar, soltar);
+  const valor = await respuesta;
+  await promesa;
+  return valor;
 }
 
 async function enviar(
@@ -213,10 +403,22 @@ async function ejecutar(
 ): Promise<Response> {
   // El negocio se toma una sola vez: el reintento no puede caer en otro si la pestaña cambió mientras tanto.
   const negocio = negocioActivo();
+  const sesion = sesiones;
+  if (persona !== null && (refreshEnCurso || sinComprobar) && usaLaSesion(ruta)) await antesDeEnviar(sesion, esAutomatico(cabeceras));
   let respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
-  if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida) {
-    if (await renovarSesion(esAutomatico(cabeceras))) respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
+  if (respuesta.status === 401 && dispararRefresh(ruta) && !sesionPerdida && sesion === sesiones && cambiosEnCurso === 0) {
+    if ((await renovarSesion(esAutomatico(cabeceras))) && sesion === sesiones) {
+      // Sin saber de quién es la pestaña no se puede asegurar que las cookies sigan siendo suyas: lo que escribe no sale.
+      if (persona === null && metodo !== "GET") throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
+      respuesta = await enviar(ruta, metodo, cuerpo, negocio, binario, cabeceras);
+    }
+  }
+  if (sesion !== sesiones && dispararRefresh(ruta)) {
+    // Salió con una sesión que ya no está: no avisa nada a la app y su respuesta no llega a quien la pidió. El 401
+    // propio se deja como vino (es el que descubre que la sesión venció).
+    if (respuesta.status === 401) throw await errorDeRespuesta(respuesta);
+    throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
   }
   if (respuesta.ok) sesionPerdida = false;
   else {
@@ -249,5 +451,11 @@ export function reiniciarEstadoDeRefresh(): void {
   refreshEnCurso = null;
   sesionPerdida = false;
   alPerderSesion = null;
+  cambiosEnCurso = 0;
+  persona = null;
+  sinComprobar = false;
+  alCambiarDePersona = null;
+  ultima = null;
+  alIngresarOtra = null;
   alPerderNegocio = null;
 }

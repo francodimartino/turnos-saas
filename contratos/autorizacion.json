@@ -523,6 +523,15 @@
             "name": "Otro nombre"
           }
         },
+        "GET /auth/cuenta": {
+          "acceso": [
+            "staff",
+            "owner",
+            "admin_aal2"
+          ],
+          "nota": "Cualquier cuenta con sesión, tenga o no un negocio; solo devuelve su propio user_id.",
+          "limites_no_aplican": "No recibe entrada: ni parámetros de ruta ni de consulta ni cuerpo; no hay qué romper."
+        },
         "GET /auth/negocios": {
           "acceso": [
             "staff",

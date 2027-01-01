@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../test/falsoBackend";
@@ -414,5 +414,83 @@ describe("notificaciones con problemas: canal", () => {
     await usuario.selectOptions(selector, "");
     await waitFor(() => expect(pedidas().filter((u) => u === "/notificaciones/problemas")).toHaveLength(2));
     expect(pedidas().at(-1)).toBe("/notificaciones/problemas");
+  });
+});
+
+describe("notificaciones con problemas: cambio de canal con la respuesta en el aire", () => {
+  const fila = (id: string, channel: string, error: string) => ({
+    id,
+    tenant_id: ID,
+    end_customer_id: "c-1",
+    channel,
+    template: null,
+    status: "failed",
+    retry_count: 1,
+    last_error: error,
+    created_at: "2026-10-05T14:30:00Z",
+    sent_at: null,
+  });
+  const json = (cuerpo: unknown, status = 200) =>
+    new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } });
+
+  /** Las respuestas de los canales quedan retenidas hasta soltarlas; «todos» contesta al momento. */
+  async function montarConCanalesRetenidos() {
+    instalarBackend({
+      ...SESION,
+      "GET /notificaciones/problemas": [
+        { cuerpo: { notificaciones: [fila("n-1", "telegram", "de-todos")], limpiezas_calendar: [] } },
+      ],
+    });
+    const base = globalThis.fetch;
+    const soltar = new Map<string, (r: Response) => void>();
+    vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) => {
+      const canal = new URL(String(entrada), "http://localhost").searchParams.get("canal");
+      return canal === null ? base(entrada, init) : new Promise<Response>((ok) => soltar.set(canal, ok));
+    });
+    const usuario = userEvent.setup();
+    montarEn("/notificaciones");
+    await screen.findByText("de-todos");
+    const elegir = async (canal: string) => {
+      const selector = screen.getByLabelText(/^Canal/);
+      await usuario.selectOptions(selector, canal);
+      expect(selector).toHaveFocus();
+    };
+    const responder = async (canal: string, r: Response) => {
+      await waitFor(() => expect(soltar.has(canal)).toBe(true));
+      await act(async () => soltar.get(canal)?.(r));
+    };
+    return { elegir, responder };
+  }
+  const de = (canal: string, error: string) => json({ notificaciones: [fila(canal, canal, error)], limpiezas_calendar: [] });
+
+  it("mientras carga el canal nuevo no muestra lo del anterior", async () => {
+    const { elegir, responder } = await montarConCanalesRetenidos();
+    await elegir("email");
+    expect(screen.queryByText("de-todos")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Avisos" })).not.toBeInTheDocument();
+    await responder("email", de("email", "de-email"));
+    expect(await screen.findByText("de-email")).toBeInTheDocument();
+
+    await elegir("telegram");
+    expect(screen.queryByText("de-email")).not.toBeInTheDocument();
+  });
+
+  it("el error de un canal no queda a la vista mientras carga otro", async () => {
+    const { elegir, responder } = await montarConCanalesRetenidos();
+    await elegir("email");
+    await responder("email", json({}, 500));
+    await screen.findByText("No pudimos cargar los avisos.");
+    await elegir("telegram");
+    expect(screen.queryByText("No pudimos cargar los avisos.")).not.toBeInTheDocument();
+  });
+
+  it("la respuesta tardía del canal anterior no pisa la del elegido", async () => {
+    const { elegir, responder } = await montarConCanalesRetenidos();
+    await elegir("email");
+    await elegir("telegram");
+    await responder("telegram", de("telegram", "de-telegram"));
+    await responder("email", de("email", "de-email"));
+    expect(screen.getByText("de-telegram")).toBeInTheDocument();
+    expect(screen.queryByText("de-email")).not.toBeInTheDocument();
   });
 });

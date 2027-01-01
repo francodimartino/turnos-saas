@@ -6,12 +6,13 @@ insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000115a1', 'A', 'pendiente-avisos-a'),
   ('00000000-0000-0000-0000-0000000115a2', 'B', 'pendiente-avisos-b');
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000115a1', true);
--- b1: owner aceptado. b2: aprobador sin aceptar.
+-- b1: owner aceptado. b2: puede ver y aprobar turnos, sin aceptar.
 insert into public.tenant_users (id, tenant_id, is_owner, pending_invite_email, aceptada_at) values
   ('00000000-0000-0000-0000-0000000115b1', '00000000-0000-0000-0000-0000000115a1', true, 'duenio@a.test', now()),
   ('00000000-0000-0000-0000-0000000115b2', '00000000-0000-0000-0000-0000000115a1', false, 'nuevo@a.test', null);
 insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
-  ('00000000-0000-0000-0000-0000000115a1', '00000000-0000-0000-0000-0000000115b2', 'approve_bookings');
+  ('00000000-0000-0000-0000-0000000115a1', '00000000-0000-0000-0000-0000000115b2', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000115a1', '00000000-0000-0000-0000-0000000115b2', 'view_bookings');
 insert into public.notification_outbox (id, tenant_id, destino, template) values
   ('00000000-0000-0000-0000-0000000115f1', '00000000-0000-0000-0000-0000000115a1', 'negocio', 'aviso_negocio_reserva');
 

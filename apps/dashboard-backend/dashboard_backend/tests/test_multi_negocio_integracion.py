@@ -318,7 +318,7 @@ async def test_aceptar_la_invitacion_suma_el_negocio_sin_tocar_el_que_ya_tenia(p
     invitacion = await _invitar_a_staff_b_desde_a(panel, escenario)
 
     r = await panel.pedir("POST", f"/auth/invitaciones/{invitacion}/aceptar", "staff_b", aal="aal1")
-    assert r.status_code == 200 and r.json() == {"tenant_id": str(escenario["a"])}, r.text
+    assert r.status_code == 200 and r.json() == {"tenant_id": str(escenario["a"]), "ya_era_parte": False}, r.text
 
     assert await panel.negocios_de("staff_b") == sorted([str(escenario["a"]), str(escenario["b"])])
     assert await _turnos_de(panel, "staff_b", "a") == {str(escenario["datos"]["a"]["turno"])}

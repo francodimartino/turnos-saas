@@ -102,6 +102,14 @@ def _escanear_casos(repo: Path, casos: dict[str, str]) -> subprocess.CompletedPr
     return _escanear(repo, f"{base}...HEAD")
 
 
+# Con qué puede venir pegado o escrito un token de renovación (URL, JSON o texto escapado). Ver `_valores`.
+RENOVACION_PRECEDIDA = {
+    "Google renovacion tras salto": "\\n",
+    "Google renovacion tras %22": "%22",
+    "Google renovacion tras %3A": "%3A",
+}
+
+
 def _valores() -> dict[str, str]:
     a = "A" * 12
     h32 = "0123456789abcdef" * 2
@@ -121,6 +129,10 @@ def _valores() -> dict[str, str]:
         "Google renovacion": "1/" + "/0" + "gAb3_-x9Z" * 8,
         "Google renovacion en URL": "1%2F" + "%2F0" + "gAb3_-x9Z" * 8,
         "Google renovacion en JSON": "1\\/" + "\\/0" + "gAb3_-x9Z" * 8,
+        "Google acceso c": "ya" + "29." + "c." + "b0Ab3_-x9Z" * 8,
+        "Google acceso d": "ya" + "29." + "d." + "b0Ab3_-x9Z" * 8,
+        "Google renovacion unicode": "1\\u00" + "2F\\u00" + "2f0" + "gAb3_-x9Z" * 8,
+        **{clave: antes + "1/" + "/0" + "gAb3_-x9Z" * 8 for clave, antes in RENOVACION_PRECEDIDA.items()},
     }
 
 
@@ -140,6 +152,10 @@ NOMBRES = {
     "Google renovacion": "token de renovación de Google (OAuth)",
     "Google renovacion en URL": "token de renovación de Google (OAuth)",
     "Google renovacion en JSON": "token de renovación de Google (OAuth)",
+    "Google acceso c": "token de acceso de Google (OAuth)",
+    "Google acceso d": "token de acceso de Google (OAuth)",
+    "Google renovacion unicode": "token de renovación de Google (OAuth)",
+    **{clave: "token de renovación de Google (OAuth)" for clave in RENOVACION_PRECEDIDA},
 }
 
 # Claves con forma de clave real aunque contengan [<{$] pasada la zona de la clave.
@@ -202,6 +218,9 @@ NEGATIVOS = [
     "integrity: sha512-Qm9x" + "1/" + "/0" + "gAb3x9Z" * 8 + "==",
     "integrity: sha512-Qm9x+" + "1/" + "/0" + "gAb3x9Z" * 8 + "==",
     "https://ejemplo.com/v1/" + "/0" + "gAb3x9Z" * 8,
+    "TOKEN=" + "ya" + "29." + "c." + "token-de-prueba",
+    "MODULO=" + "ya" + "29." + "configuracion." + "x" * 12,
+    "REFRESH=\\n" + "1/" + "/0renovacion-de-prueba",
 ]
 
 

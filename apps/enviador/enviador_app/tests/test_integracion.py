@@ -561,6 +561,14 @@ async def _negocio_con_personal(db, d, cuantos):
         d["tenant"].hex[:8],
         cuantos,
     )
+    # Un aviso al negocio lleva datos del turno: solo llega a quien puede verlos y aprobarlos.
+    await db.execute(
+        "insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) "
+        "select u.tenant_id, u.id, p from public.tenant_users u "
+        "cross join unnest(array['view_bookings', 'approve_bookings']) p "
+        "where u.tenant_id = $1 and not u.is_owner on conflict do nothing",
+        d["tenant"],
+    )
     await db.execute(
         "insert into public.avisos_negocio_config (tenant_id, tenant_user_id) "
         "select tenant_id, id from public.tenant_users where tenant_id = $1",

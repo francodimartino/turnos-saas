@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Boton } from "../compartido/ui/Boton";
 import { AccesoDenegado } from "../paginas/AccesoDenegado";
 import { useSesion } from "./SesionContext";
 
@@ -10,11 +11,19 @@ import { useSesion } from "./SesionContext";
  * El backend es el que decide de verdad (el gate rechaza todo sin `aal2`); esto es la experiencia de usuario.
  */
 export function RutaProtegida() {
-  const { estado, pasoMfa } = useSesion();
+  const { estado, pasoMfa, recargar } = useSesion();
   const ubicacion = useLocation();
 
   if (estado.estado === "cargando") return <p role="status">Cargando…</p>;
   if (estado.estado === "sin_acceso") return <AccesoDenegado />;
+  if (estado.estado === "limitada") {
+    return (
+      <>
+        <p role="alert">Hubo demasiados pedidos seguidos. Esperá un momento y volvé a probar.</p>
+        <Boton onClick={() => void recargar()}>Reintentar</Boton>
+      </>
+    );
+  }
 
   const destinoMfa = pasoMfa ? (pasoMfa.paso === "enrolar" ? "/mfa/enrolar" : "/mfa/verificar") : null;
 

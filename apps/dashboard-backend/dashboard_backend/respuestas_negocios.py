@@ -9,6 +9,10 @@ class NegocioOut(BaseModel):
     is_owner: bool
 
 
+class CuentaOut(BaseModel):
+    user_id: str
+
+
 class NegociosOut(BaseModel):
     negocios: list[NegocioOut]
 
@@ -29,6 +33,8 @@ class ContextoNegocioOut(BaseModel):
 
 
 class InvitacionAceptadaOut(BaseModel):
-    """El negocio al que la cuenta acaba de sumarse. Hay que refrescar el token antes de entrar."""
+    """El negocio de la invitación. Hay que refrescar el token antes de entrar."""
 
     tenant_id: str
+    # true si la cuenta ya la había aceptado: no se sumó ahora
+    ya_era_parte: bool
