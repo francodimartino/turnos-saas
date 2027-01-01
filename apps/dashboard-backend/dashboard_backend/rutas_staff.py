@@ -44,7 +44,11 @@ definitivo de la API es 502 `invitacion_rechazada`; una falla transitoria, 503 `
 Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los topes de la
 invitación), el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
 endpoint usa una única transacción (la dependencia `transaccion*`) para la sesión viva, el permiso y la escritura.
-La excepción es la invitación, que no retiene una conexión mientras espera a la Auth Admin API (ver `staff`).
+Las excepciones son la invitación, que no retiene una conexión mientras espera a la Auth Admin API (ver `staff`), y los
+cambios de permisos y de owner: quitar `view_bookings` o el rol retira el Google Calendar que la persona ya no puede
+tener conectado, y si justo lo está reconectando las dos operaciones toman los mismos candados en orden inverso y
+Postgres corta una. Esas dos rutas abren su transacción y la repiten entera (`reintentar_transaccion`); si no alcanza,
+409 `conflicto_concurrente`.
 El cliente de Auth Admin lo entrega `Depends(cliente_admin)` desde `app.state.cliente_admin`.
 """
 
@@ -52,7 +56,7 @@ import json
 import logging
 import math
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
@@ -62,6 +66,7 @@ from platform_auth import (
     EmailInvalido,
     ErrorAuth,
     ErrorInvitacion,
+    IdentidadDashboard,
     NombreInvalido,
     Permiso,
     PermisoDesconocido,
@@ -75,12 +80,13 @@ from dashboard_backend import eventos, idempotencia, staff
 from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
+    dependencias_de,
     identidad_actual,
     pool_actual,
     sesion_actual,
     transaccion_con_permiso,
-    transaccion_solo_owner,
 )
+from dashboard_backend.errores_db import reintentar_transaccion
 from dashboard_backend.esquemas_staff import Invitacion, OwnerCuerpo, PermisosCuerpo
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
 from dashboard_backend.reautenticacion import exigir_totp_de_la_identidad, requiere_totp, totp_reciente
@@ -103,9 +109,8 @@ _log = logging.getLogger("dashboard_backend.staff")
 
 router = APIRouter(tags=["staff"])
 
-# Con nombre para poder reemplazarlas en `app.dependency_overrides`.
+# Con nombre para poder reemplazarla en `app.dependency_overrides`.
 tx_gestiona_personal = transaccion_con_permiso(Permiso.GESTIONAR_PERSONAL)
-tx_solo_owner = transaccion_solo_owner
 
 _MENSAJE_ULTIMO_OWNER = (
     "No se puede desactivar ni quitar el rol de owner al último owner activo del local. "
@@ -129,7 +134,7 @@ def cliente_admin(request: Request, _identidad: Annotated[Any, Depends(identidad
 
 
 GestionaPersonal = Annotated[Transaccion, con_transaccion(tx_gestiona_personal)]
-SoloOwner = Annotated[Transaccion, con_transaccion(tx_solo_owner)]
+Identidad = Annotated[IdentidadDashboard, Depends(identidad_actual)]
 Sesion = Annotated[SesionDashboard, Depends(sesion_actual)]
 ClienteAdmin = Annotated[ClienteAuthAdmin, Depends(cliente_admin)]
 Pool = Annotated[Any, Depends(pool_actual)]
@@ -265,12 +270,28 @@ def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:
     return al_cambiar
 
 
+async def _repitiendo_si_la_base_corta(
+    request: Request, identidad: IdentidadDashboard, operacion: Callable[[Transaccion], Awaitable[Any]]
+) -> Any:
+    """`operacion` en una transacción de owner vivo, entera otra vez si la base la corta (ver el encabezado). Agotados
+    los intentos responde 409 `conflicto_concurrente`: nunca un éxito sin el cambio hecho."""
+
+    async def intento() -> Any:
+        async with dependencias_de(request).abrir_solo_owner(identidad) as tx:
+            return await operacion(tx)
+
+    return await reintentar_transaccion(intento, al_agotar=None)
+
+
 @router.put("/staff/{staff_id}/permisos", response_model=PermisosStaffOut, dependencies=[Depends(totp_reciente)])
-async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, tx: SoloOwner) -> Any:
-    try:
+async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, request: Request, identidad: Identidad) -> Any:
+    async def cambiar(tx: Transaccion) -> Any:
         return await staff.cambiar_permisos(
             tx.conn, tx.sesion, staff_id, datos.permission_keys, _evento_del_cambio(tx, staff_id)
         )
+
+    try:
+        return await _repitiendo_si_la_base_corta(request, identidad, cambiar)
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorPermisoDesconocido as e:
@@ -280,9 +301,12 @@ async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, tx: SoloO
 
 
 @router.put("/staff/{staff_id}/owner", response_model=EstadoStaffOut, dependencies=[Depends(totp_reciente)])
-async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, tx: SoloOwner) -> Any:
-    try:
+async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, request: Request, identidad: Identidad) -> Any:
+    async def cambiar(tx: Transaccion) -> Any:
         return await staff.cambiar_owner(tx.conn, tx.sesion, staff_id, datos.is_owner, _evento_del_cambio(tx, staff_id))
+
+    try:
+        return await _repitiendo_si_la_base_corta(request, identidad, cambiar)
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorStaffInactivo:
