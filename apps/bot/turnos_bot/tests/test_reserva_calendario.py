@@ -38,6 +38,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.persona = PROFESIONAL  # quién atiende el turno cuando se vuelve a mirar
         self.anotados: list[tuple] = []
         self.filas_afectadas = 1
+        self.guardado = None  # el id que el turno tiene al volver a mirarlo
+        self.encolados: list[tuple] = []
 
     async def fetchrow(self, sql, *args):
         return self.fila
@@ -52,6 +54,11 @@ class ConnFalsa(TransaccionPorExecute):
         if "write_audit_log" in sql:
             self.anotados.append(args)
             return uuid.uuid4()
+        if "encolar_aviso_negocio" in sql:
+            self.encolados.append(args)
+            return uuid.uuid4()
+        if "select google_calendar_event_id" in sql:
+            return self.guardado
         return self.persona
 
 
@@ -86,7 +93,13 @@ def montar(monkeypatch):
     def _montar(conn: ConnFalsa):
         @asynccontextmanager
         async def tenant_tx(pool, tenant_id):
-            yield conn
+            # como `tenant_tx`: si sale una excepción, lo escrito adentro se descarta
+            antes = len(conn.anotados), len(conn.ejecutados)
+            try:
+                yield conn
+            except BaseException:
+                del conn.anotados[antes[0] :], conn.ejecutados[antes[1] :]
+                raise
 
         monkeypatch.setattr(calendario, "tenant_tx", tenant_tx)
 
@@ -201,3 +214,20 @@ async def test_si_pasa_a_otra_persona_mientras_se_crea_no_se_guarda_y_se_retira_
     [(sql, args)] = [e for e in conn.ejecutados if e[0].startswith("update")]
     assert "professional_id = $4" in sql and args[-1] == PROFESIONAL
     assert servicio.retirados == [(PROFESIONAL, "evt-1")]
+
+
+async def test_con_google_caido_la_anotacion_sobrevive_aunque_despues_se_relance_el_error(montar):
+    conn = ConnFalsa(fila())
+    montar(conn)
+
+    class Caido(PasaAOtraPersona):
+        async def sincronizar_evento(self, profesional_id, evento):
+            self.conn.persona = OTRA
+            raise ErrorApiCalendar(503)
+
+        async def retirar_evento(self, profesional_id, id_externo):
+            raise ErrorApiCalendar(503)
+
+    servicio = Caido(conn)
+    await calendario.sincronizar_reserva(TENANT, BOOKING)(recursos(lambda c, h: servicio))
+    assert [a[0] for a in conn.anotados] == ["calendar_scrub_pending"]

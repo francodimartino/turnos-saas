@@ -32,6 +32,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.persona = PROFESIONAL  # quién atiende el turno cuando se vuelve a mirar
         self.anotados: list[tuple] = []
         self.filas_afectadas = 1
+        self.guardado = None  # el id que el turno tiene al volver a mirarlo
+        self.encolados: list[tuple] = []
 
     async def fetchrow(self, sql, *args):
         return self.fila
@@ -46,6 +48,11 @@ class ConnFalsa(TransaccionPorExecute):
         if "write_audit_log" in sql:
             self.anotados.append(args)
             return uuid.uuid4()
+        if "encolar_aviso_negocio" in sql:
+            self.encolados.append(args)
+            return uuid.uuid4()
+        if "select google_calendar_event_id" in sql:
+            return self.guardado
         return self.persona
 
 
@@ -87,7 +94,13 @@ def montar(monkeypatch):
     def _montar(conn: ConnFalsa):
         @asynccontextmanager
         async def tenant_tx(pool, tenant_id):
-            yield conn
+            # como `tenant_tx`: si sale una excepción, lo escrito adentro se descarta
+            antes = len(conn.anotados), len(conn.ejecutados)
+            try:
+                yield conn
+            except BaseException:
+                del conn.anotados[antes[0] :], conn.ejecutados[antes[1] :]
+                raise
 
         monkeypatch.setattr(calendario, "tenant_tx", tenant_tx)
 
@@ -240,3 +253,20 @@ async def test_si_otra_sincronizacion_guardo_otro_id_se_retira_el_que_se_creo_ac
     servicio = CalendarioFalso(ResultadoSync(AccionSync.CREADO, "evt-de-mas"))
     await correr(servicio)
     assert [r[-1] for r in servicio.retirados] == ["evt-de-mas"]
+
+
+async def test_con_google_caido_la_anotacion_sobrevive_aunque_despues_se_relance_el_error(montar):
+    conn = ConnFalsa(fila(evento="evt-1"))
+    montar(conn)
+    caido = ErrorApiCalendar(503)
+    await correr(CambiaDePersona(conn, None, error=caido, error_al_retirar=caido))
+    assert [a[0] for a in conn.anotados] == ["calendar_scrub_pending"]
+
+
+@pytest.mark.parametrize(("guardado", "encolados"), [("evt-1", 1), ("otro", 0)])
+async def test_si_tras_retirar_el_turno_guarda_ese_mismo_id_se_encola_para_reponerlo(montar, guardado, encolados):
+    conn = ConnFalsa(fila(evento="evt-1"))  # dos personas pueden compartir el mismo Google
+    conn.guardado = guardado
+    montar(conn)
+    await correr(CambiaDePersona(conn, ResultadoSync(AccionSync.ACTUALIZADO, "evt-1")))
+    assert len(conn.encolados) == encolados

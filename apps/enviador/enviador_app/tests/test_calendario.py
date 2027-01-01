@@ -1372,3 +1372,22 @@ async def test_si_la_persona_nueva_ya_guardo_el_mismo_id_se_retira_el_de_la_ante
     g.tras_crear = lo_pasan_y_sincronizan
     await _procesar(proc, f)
     assert "DELETE" in g.metodos()
+
+
+def _de_traspaso(f, profesional, reemplazado="evento-de-antes"):
+    datos = json.loads(f["params"])
+    f["params"] = json.dumps({**datos, "profesional_id": str(profesional), "evento_reemplazado": reemplazado})
+
+
+async def test_la_fila_de_un_traspaso_crea_con_el_mismo_id_que_el_panel():
+    f, m, t, g, proc = _escenario()
+    _de_traspaso(f, t["profesional_id"])
+    await _procesar(proc, f)
+    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"], "evento-de-antes")]
+
+
+async def test_la_fila_de_un_traspaso_que_ya_no_es_el_vigente_no_toca_google():
+    f, m, t, g, proc = _escenario()
+    _de_traspaso(f, OTRA_PERSONA)
+    await _procesar(proc, f)
+    assert g.pedidos == [] and _cierre(m, f)[0] == "sent"
