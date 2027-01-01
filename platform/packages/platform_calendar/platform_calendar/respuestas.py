@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, Stric
 
 MAX_BYTES_RESPUESTA = 1024 * 1024  # una respuesta normal pesa menos de 2 KB
 MAX_LARGO_TOKEN = 4096
-MAX_LARGO_ID_TOKEN = 16 * 1024
+MAX_LARGO_TOKEN_DE_IDENTIDAD = 16 * 1024
 MAX_LARGO_CUENTA = 255  # el tope del `sub` (OpenID Connect)
 MAX_LARGO_ID_EVENTO = 1024  # el tope que Google fija para el id de un evento
 MAX_EXPIRES_IN_SEG = 365 * 24 * 3600
@@ -36,7 +36,7 @@ class RespuestaToken(_Base):
 
     access_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
     refresh_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
-    id_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_ID_TOKEN)
+    id_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN_DE_IDENTIDAD)
     expires_in: Annotated[StrictInt | StrictFloat, Field(ge=0, le=MAX_EXPIRES_IN_SEG)] = 0
 
 
