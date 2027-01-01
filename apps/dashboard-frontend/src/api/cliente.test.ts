@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ErrorApi, registrarAlPerderSesion, reiniciarEstadoDeRefresh, solicitar } from "./cliente";
+import { ErrorApi, registrarAlPerderSesion, reiniciarEstadoDeRefresh, solicitar, recordarPersona } from "./cliente";
 import { instalarBackend, SIN_SESION } from "../test/falsoBackend";
 
 const OK = { cuerpo: { dato: 1 } };
@@ -82,8 +82,11 @@ describe("solicitar: renovación ante 401", () => {
   });
 
   it("reintenta también las peticiones que no son GET", async () => {
+    // Lo que escribe solo se repite si se sabe de quién es la pestaña.
+    recordarPersona("u-1");
     const backend = instalarBackend({
       "POST /turnos": [SIN_SESION, OK],
+      "GET /auth/sesion": [{ cuerpo: { user_id: "u-1" } }],
       "POST /auth/refrescar": [{}],
     });
     await solicitar("/turnos", { metodo: "POST", cuerpo: { a: 1 } });
@@ -180,11 +183,14 @@ describe("solicitar: renovación ante 401", () => {
 
 describe("solicitar: cabeceras extra", () => {
   it("las manda junto al tipo de contenido y las conserva al reintentar tras renovar la sesión", async () => {
+    // Lo que escribe solo se repite si se sabe de quién es la pestaña.
+    recordarPersona("u-1");
     const envios: Array<Headers> = [];
     const original = globalThis.fetch;
     let intento = 0;
     globalThis.fetch = (async (entrada: RequestInfo | URL, init?: RequestInit) => {
       if (String(entrada).endsWith("/auth/refrescar")) return new Response("{}", { status: 200 });
+      if (String(entrada).endsWith("/auth/sesion")) return new Response('{"user_id":"u-1"}', { status: 200 });
       envios.push(new Headers(init?.headers));
       intento += 1;
       return intento === 1 ? new Response("{}", { status: 401 }) : new Response('{"ok":true}', { status: 200 });

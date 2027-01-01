@@ -94,18 +94,24 @@ insert into public.tenants (id, name, slug, status, deactivated_at) values
   ('00000000-0000-0000-0000-0000000075a1', 'A', 'multicanal-a', 'active', null),
   ('00000000-0000-0000-0000-0000000075a2', 'B', 'multicanal-b', 'active', null),
   ('00000000-0000-0000-0000-0000000075a3', 'Vencido', 'multicanal-vencido', 'inactive', now() - interval '100 days');
--- A: dueño (b1), aprobador (b2), personal común (b3), aprobador inactivo (b4), aprobador sin email (b6). B: dueño (b5).
+-- A: dueño (b1), aprobador (b2), personal común (b3), aprobador inactivo (b4), aprobador sin email (b6),
+-- quien aprueba sin ver turnos (b7). B: dueño (b5).
 insert into public.tenant_users (id, tenant_id, is_owner, is_active, pending_invite_email) values
   ('00000000-0000-0000-0000-0000000075b1', '00000000-0000-0000-0000-0000000075a1', true, true, 'duenio@a.test'),
   ('00000000-0000-0000-0000-0000000075b2', '00000000-0000-0000-0000-0000000075a1', false, true, 'aprueba@a.test'),
   ('00000000-0000-0000-0000-0000000075b3', '00000000-0000-0000-0000-0000000075a1', false, true, 'comun@a.test'),
   ('00000000-0000-0000-0000-0000000075b4', '00000000-0000-0000-0000-0000000075a1', false, false, 'inactivo@a.test'),
   ('00000000-0000-0000-0000-0000000075b5', '00000000-0000-0000-0000-0000000075a2', true, true, 'duenio@b.test'),
-  ('00000000-0000-0000-0000-0000000075b6', '00000000-0000-0000-0000-0000000075a1', false, true, null);
+  ('00000000-0000-0000-0000-0000000075b6', '00000000-0000-0000-0000-0000000075a1', false, true, null),
+  ('00000000-0000-0000-0000-0000000075b7', '00000000-0000-0000-0000-0000000075a1', false, true, 'sinver@a.test');
 insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b2', 'approve_bookings'),
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b4', 'approve_bookings'),
-  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b6', 'approve_bookings');
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b6', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b7', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b2', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b4', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b6', 'view_bookings');
 insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000075c1', '00000000-0000-0000-0000-0000000075a1'),
   ('00000000-0000-0000-0000-0000000075c2', '00000000-0000-0000-0000-0000000075a1'),
@@ -394,8 +400,14 @@ select is(pg_temp.destinos('enviador', '00000000-0000-0000-0000-0000000075a1',  
                            '00000000-0000-0000-0000-000000750004'),
   'calendar:-:false:negocio', 'sincronización de Calendar: un único destino sin identificador');
 -- configuración personalizada: entra el personal común, sale quien aprueba y el dueño deja de recibir por email
+insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b3', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b3', 'view_bookings');
 insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b3', true, true);
+-- Una fila propia no suma a quien aprueba sin ver turnos.
+insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values
+  ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b7', true, true);
 insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values
   ('00000000-0000-0000-0000-0000000075a1', '00000000-0000-0000-0000-0000000075b2', false, true);
 insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values

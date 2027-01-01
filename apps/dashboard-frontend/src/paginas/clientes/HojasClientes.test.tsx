@@ -494,3 +494,21 @@ describe("talones de la ficha", () => {
     expect(css).not.toMatch(/clientes-talon(?!es)|clientes-velo|clientes-hoja/);
   });
 });
+
+describe("campos extra: datos de salud", () => {
+  it("el formulario avisa junto a cada campo extra", async () => {
+    const { u } = montar();
+    await u.click(await boton("Nuevo cliente"));
+    expect(await screen.findByLabelText("Obra social")).toHaveAccessibleDescription(
+      "No deben cargarse datos de salud ni otros sensibles.",
+    );
+    expect(screen.getAllByText("No deben cargarse datos de salud ni otros sensibles.")).toHaveLength(1);
+  });
+
+  it("sin campos extra no hay aviso", async () => {
+    const { u } = montar({ "GET /local/settings": [{ cuerpo: { settings: { end_customer_extra_fields: [] } } }] });
+    await u.click(await boton("Nuevo cliente"));
+    await screen.findByLabelText("Nombre");
+    expect(screen.queryByText(/datos de salud/)).not.toBeInTheDocument();
+  });
+});

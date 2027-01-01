@@ -10,7 +10,8 @@ se suman estos endpoints:
                                   en el audit de ESE negocio y devuelve su contexto.
   POST /auth/invitaciones/{tenant_user_id}/aceptar
                                   la cuenta de la sesión (con o sin negocios) acepta su invitación pendiente; deja
-                                  `staff_invitation_accepted` en ese negocio y devuelve su `tenant_id`. Ajena,
+                                  `staff_invitation_accepted` en ese negocio y devuelve su `tenant_id`. Si ya la
+                                  había aceptado, responde igual con `ya_era_parte` y no audita. Ajena,
                                   inexistente o no disponible: 404 `invitacion_no_encontrada`. Después hay que
                                   refrescar el token.
 
@@ -98,7 +99,7 @@ from dashboard_backend.negocios_cuenta import (
     aceptar_invitacion as aceptar_pertenencia_propia,
 )
 from dashboard_backend.negocios_cuenta import contexto_del_negocio, pedir_negocio, registrar_entrada
-from dashboard_backend.respuestas_negocios import ContextoNegocioOut, InvitacionAceptadaOut, NegociosOut
+from dashboard_backend.respuestas_negocios import ContextoNegocioOut, CuentaOut, InvitacionAceptadaOut, NegociosOut
 from dashboard_backend.sesion_cuenta import cuenta_con_negocio_declarado
 
 _log = logging.getLogger("dashboard_backend.auth")
@@ -203,6 +204,12 @@ async def _cuerpo_sesion(request: Request) -> dict[str, Any]:
     return {**cuerpo, "factor_mfa_id": await _factor_mfa(request)}
 
 
+@router.get("/cuenta", response_model=CuentaOut, dependencies=[Depends(_contar_pedido_de_cuenta)])
+async def cuenta(identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)]) -> Any:
+    """De quién es la sesión, tenga o no un negocio: el panel no repite un pedido sin saberlo."""
+    return {"user_id": str(identidad.user_id)}
+
+
 @router.get("/negocios", response_model=NegociosOut)
 async def negocios_de_la_cuenta(
     identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)],
@@ -235,12 +242,13 @@ async def aceptar_invitacion_pendiente(
     identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)],
     pool: Annotated[Any, Depends(pool_actual)],
 ) -> Any:
-    negocio = await aceptar_pertenencia_propia(pool, identidad.user_id, tenant_user_id)
-    if negocio is None:
+    aceptada = await aceptar_pertenencia_propia(pool, identidad.user_id, tenant_user_id)
+    if aceptada is None:
         raise error_http(
             404, "invitacion_no_encontrada", "Esa invitación no está disponible. Pedí que te inviten de nuevo."
         )
-    return {"tenant_id": str(negocio)}
+    negocio, ya_era_parte = aceptada
+    return {"tenant_id": str(negocio), "ya_era_parte": ya_era_parte}
 
 
 def servicios_auth(

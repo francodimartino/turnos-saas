@@ -13,9 +13,9 @@ AUDIT_NEGOCIO_SELECCIONADO = "auth_negocio_seleccionado"
 AUDIT_INVITACION_ACEPTADA = "staff_invitation_accepted"
 
 
-async def aceptar_invitacion(pool: Any, user_id: uuid.UUID, tenant_user_id: uuid.UUID) -> uuid.UUID | None:
-    """La cuenta acepta su invitación y queda auditado en ese negocio, en la misma transacción. Devuelve el negocio, o
-    `None` si no hay una pertenencia de la cuenta que aceptar. Repetirlo no vuelve a auditar."""
+async def aceptar_invitacion(pool: Any, user_id: uuid.UUID, tenant_user_id: uuid.UUID) -> tuple[uuid.UUID, bool] | None:
+    """La cuenta acepta su invitación y queda auditado en ese negocio, en la misma transacción. Devuelve `(negocio, si
+    ya era parte)`, o `None` si no hay una pertenencia de la cuenta que aceptar. Repetirlo no vuelve a auditar."""
     async with actor_tx(pool, user_id) as conn:
         aceptada = await aceptar_pertenencia(conn, tenant_user_id)
         if aceptada is None:
@@ -24,7 +24,7 @@ async def aceptar_invitacion(pool: Any, user_id: uuid.UUID, tenant_user_id: uuid
         if ahora:
             await fijar_tenant(conn, negocio, user_id)
             await registrar(conn, AUDIT_INVITACION_ACEPTADA, "tenant_user", tenant_user_id)
-    return negocio
+    return negocio, not ahora
 
 
 def pedir_negocio(identidad: IdentidadDashboard, tenant_id: uuid.UUID) -> IdentidadDashboard:

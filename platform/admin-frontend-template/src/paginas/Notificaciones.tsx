@@ -32,8 +32,6 @@ const ESTADO_LIMPIEZA: Record<string, string> = {
 /** Notificaciones fallidas o atascadas (todos los tenants) y limpiezas de Google Calendar que fallaron. */
 export function Notificaciones() {
   const [canal, setCanal] = useState<CanalNotificacion | "">("");
-  const cargar = useCallback(() => problemasNotificaciones(canal === "" ? undefined : canal), [canal]);
-  const { carga, recargar } = useCarga(cargar);
   const [descartadas, setDescartadas] = useState<ReadonlySet<string>>(new Set());
   return (
     <section className="pantalla">
@@ -51,20 +49,29 @@ export function Notificaciones() {
           </option>
         ))}
       </Select>
-      {carga.tipo === "cargando" ? (
-        <EstadoCargando />
-      ) : carga.tipo === "error" ? (
-        <EstadoError mensaje="No pudimos cargar los avisos." alReintentar={recargar} />
-      ) : (
-        <Avisos
-          datos={carga.datos}
-          canal={canal}
-          descartadas={descartadas}
-          alDescartar={(id) => setDescartadas((prev) => new Set(prev).add(id))}
-        />
-      )}
+      {/* Uno por canal: al cambiar no quedan los datos ni el error del anterior, y su respuesta tardía se descarta. */}
+      <AvisosDelCanal
+        key={canal}
+        canal={canal}
+        descartadas={descartadas}
+        alDescartar={(id) => setDescartadas((prev) => new Set(prev).add(id))}
+      />
     </section>
   );
+}
+
+interface FiltroDeAvisos {
+  canal: CanalNotificacion | "";
+  descartadas: ReadonlySet<string>;
+  alDescartar: (id: string) => void;
+}
+
+function AvisosDelCanal({ canal, descartadas, alDescartar }: FiltroDeAvisos) {
+  const cargar = useCallback(() => problemasNotificaciones(canal === "" ? undefined : canal), [canal]);
+  const { carga, recargar } = useCarga(cargar);
+  if (carga.tipo === "cargando") return <EstadoCargando />;
+  if (carga.tipo === "error") return <EstadoError mensaje="No pudimos cargar los avisos." alReintentar={recargar} />;
+  return <Avisos datos={carga.datos} canal={canal} descartadas={descartadas} alDescartar={alDescartar} />;
 }
 
 function Avisos({
@@ -72,12 +79,7 @@ function Avisos({
   canal,
   descartadas,
   alDescartar,
-}: {
-  datos: ProblemasNotificaciones;
-  canal: CanalNotificacion | "";
-  descartadas: ReadonlySet<string>;
-  alDescartar: (id: string) => void;
-}) {
+}: FiltroDeAvisos & { datos: ProblemasNotificaciones }) {
   const limpiezas = datos.limpiezas_calendar.filter((l) => !descartadas.has(l.id));
   return (
     <>

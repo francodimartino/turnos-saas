@@ -4,6 +4,7 @@ import { detalleCliente, modificarCliente } from "../api/clientes";
 import { contarCambiosDeNegocio } from "../api/negocioActivo";
 import { personaActiva } from "../api/personaActiva";
 import { AvisoDeCambios } from "./AvisoDeCambios";
+import { AVISO_DATOS_SENSIBLES } from "./datosSensibles";
 import { erroresDeApi } from "./errores";
 import { NoSabemosSiSeGuardo, TEXTO_SIN_SABER, TITULO_SIN_SABER } from "./NoSabemosSiSeGuardo";
 import { Boton } from "./ui/Boton";
@@ -294,7 +295,7 @@ export function NotasInternas({ clienteId, nombre, notas, puedeEditar, alFallarA
       />
       {!conflicto && (
         <p id={`${id}-ayuda`} className="notas-ayuda">
-          Solo las ve tu negocio.
+          Solo las ve tu negocio. {AVISO_DATOS_SENSIBLES}
         </p>
       )}
       <p className="notas-ayuda notas-estado" aria-live="polite">

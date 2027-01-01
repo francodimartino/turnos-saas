@@ -24,6 +24,7 @@ const ANA = {
   is_owner: true,
   es_yo: true,
   es_default: true,
+  puede_recibir: true,
   recibe_avisos: true,
   canal_email: true,
   canal_whatsapp: false,
@@ -519,5 +520,30 @@ describe("foco después de cada acción", () => {
     expect(screen.getByLabelText("Recibe avisos: Ana Pérez")).toHaveFocus();
     await u.click(screen.getByRole("button", { name: "Volver al default: Beto Gómez" }));
     expect(await screen.findByText("Beto Gómez volvió a la configuración por defecto.")).toHaveFocus();
+  });
+});
+
+describe("quien no ve y aprueba turnos", () => {
+  const SIN_PERMISOS = { ...BETO, es_default: false, puede_recibir: false, recibe_avisos: true, canal_email: true };
+  const EXPLICACION = "Para recibir estos avisos necesita permiso para ver y para aprobar turnos.";
+
+  it("se muestra apagado, sin poder tocarlo, y dice por qué, aunque tenga una preferencia guardada", async () => {
+    base({}, avisos(ANA, SIN_PERMISOS));
+    montarPantalla(<PaginaAvisos />);
+    for (const nombre of ["Recibe avisos: Beto Gómez", "Email: Beto Gómez"]) {
+      const interruptor = await screen.findByLabelText(nombre);
+      expect(interruptor).not.toBeChecked();
+      expect(interruptor).toBeDisabled();
+    }
+    expect(screen.getAllByText(EXPLICACION)).toHaveLength(1);
+    expect(screen.getByLabelText("Recibe avisos: Ana Pérez")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Volver al default: Beto Gómez" })).toBeEnabled();
+  });
+
+  it("la pantalla explica quién puede recibirlos", async () => {
+    base();
+    montarPantalla(<PaginaAvisos />);
+    expect(await screen.findByText(/pueden recibirlos el owner y quienes ven y aprueban turnos/)).toBeInTheDocument();
   });
 });
