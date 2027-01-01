@@ -66,6 +66,7 @@ insert into public.tenant_users
          case when f.letra in ('m', 'd', 'e', 'o', 'D', 'Z') then now() end,
          timestamptz '2026-01-01' + f.pos * interval '1 minute'
     from fila f;
+analyze public.tenant_users;
 
 create temp table resultado (n int primary key, lista text, acepta text, confirma text);
 
