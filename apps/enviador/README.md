@@ -1,6 +1,6 @@
 # Enviador
 
-Servicio siempre activo que procesa el outbox de avisos (`notification_outbox`): envía por Telegram y por email, y sincroniza Google Calendar de los turnos que cambia la web. Corre con el rol de base `enviador`, que solo ejecuta funciones. El diseño está en `ARCHITECTURE.md` (§5.4.1 y §6.4); las variables de entorno, en `.env.example` y `docs/deploy.md`.
+Servicio siempre activo que procesa el outbox de avisos (`notification_outbox`): envía por Telegram y por email, y sincroniza Google Calendar de los turnos que cambia la web y de los que pasan a otra cuenta de Google al cambiarla. Corre con el rol de base `enviador`, que solo ejecuta funciones. El diseño está en `ARCHITECTURE.md` (§5.4.1 y §6.4); las variables de entorno, en `.env.example` y `docs/deploy.md`.
 
 ## Retiro de Google Calendar
 

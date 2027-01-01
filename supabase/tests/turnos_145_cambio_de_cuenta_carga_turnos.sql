@@ -3,9 +3,10 @@
 -- Qué prueba: reemplazar la conexión por otra cuenta de Google encola una sincronización por cada turno futuro
 -- confirmado del profesional, y de ninguno más (pasados, pendientes, cancelados, atendidos, de otra persona o de otro
 -- negocio); la primera conexión, reconectar la misma cuenta, no conocer alguna de las dos, conectar después de
--- desconectar a mano y una conexión rechazada no encolan nada; y muchos turnos se reparten en el tiempo.
+-- desconectar a mano y una conexión rechazada no encolan nada; cada cambio les da a esos turnos un id de evento nuevo,
+-- que no es el que se retira del calendario anterior; y muchos turnos se reparten en el tiempo.
 begin;
-select plan(13);
+select plan(19);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000014500c1', 'c1.145@ejemplo.invalid'),
@@ -85,6 +86,13 @@ begin
 end
 $$;
 
+-- Los turnos con id de evento renovado desde que se crearon.
+create function pg_temp.renovados() returns text language sql as $$
+  select coalesce(string_agg(right(b.id::text, 3)::int::text, ' ' order by b.id), '') from public.bookings b
+   where b.tenant_id in ('00000000-0000-0000-0000-0000014500a1', '00000000-0000-0000-0000-0000014500a2')
+     and b.calendar_id_traspaso ~ '^[0-9a-f]{32}$'
+$$;
+
 do $$ begin
   perform pg_temp.conectar(1, 'google-uno');
   perform pg_temp.conectar(2, 'google-dos-a');
@@ -93,11 +101,30 @@ end $$;
 select is(pg_temp.pedidos(), '', 'la primera conexion no carga lo ya agendado');
 do $$ begin perform pg_temp.conectar(1, 'google-uno'); end $$;
 select is(pg_temp.pedidos(), '', 'reconectar la misma cuenta tampoco');
+select is(pg_temp.renovados(), '', 'ni cambia ningun id de evento');
 select is(pg_temp.conectar(1, 'google-nueva'), 'ok', 'se cambia de cuenta de Google');
 select is(pg_temp.pedidos(), '1:1 1:2',
   'se piden los confirmados futuros de ese perfil, una vez cada uno, y de nadie mas');
 select is((select count(*) from public.calendar_retiro_eventos e join public.calendar_retiros r on r.id = e.retiro_id
             where r.cuenta_google = 'google-uno'), 2::bigint, 'y el retiro del calendario anterior tiene los mismos');
+select is(pg_temp.renovados(), '1 2', 'solo esos turnos pasan a un id de evento nuevo');
+select set_eq(
+  $$select e.event_id from public.calendar_retiro_eventos e join public.calendar_retiros r on r.id = e.retiro_id
+     where r.cuenta_google = 'google-uno'$$,
+  $$values ('00000000000000000000000001450001'), ('00000000000000000000000001450002')$$,
+  'del calendario anterior se retiran los ids de antes, no los nuevos');
+create temp table antes as
+  select id, calendar_id_traspaso from public.bookings
+   where tenant_id = '00000000-0000-0000-0000-0000014500a1' and calendar_id_traspaso is not null;
+do $$ begin perform pg_temp.conectar(1, 'google-uno'); end $$;
+select is((select count(*) from antes a join public.bookings b using (id)
+            where b.calendar_id_traspaso is distinct from a.calendar_id_traspaso), 2::bigint,
+  'volver a la cuenta anterior tambien les da un id nuevo');
+select ok(not exists (select 1 from public.bookings b
+                       where b.tenant_id = '00000000-0000-0000-0000-0000014500a1'
+                         and b.calendar_id_traspaso = replace(b.id::text, '-', '')),
+  'que no es el que se borro de esa cuenta');
+select is(pg_temp.pedidos(), '1:1 1:2', 'y los vuelve a pedir');
 
 -- Sin conocer alguna de las dos no se sabe si es la misma: cargar podria repetir eventos.
 do $$ begin perform pg_temp.conectar(1); end $$;

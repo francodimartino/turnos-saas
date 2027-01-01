@@ -1,8 +1,9 @@
 -- Al cambiar de cuenta de Google, los turnos futuros confirmados pasan al calendario nuevo (ARCHITECTURE.md §7.1).
 --
 -- Qué cambia: `store_professional_integration`, cuando reemplaza una conexión por otra cuenta de Google (las dos
--- conocidas), encola una fila `sincronizacion_calendar` por turno futuro confirmado del profesional. La primera
--- conexión, reconectar la misma cuenta o no conocer alguna de las dos no encolan nada.
+-- conocidas), renueva el id con el que se crea el evento de cada turno futuro confirmado del profesional
+-- (`bookings.calendar_id_traspaso`) y encola su fila `sincronizacion_calendar`. La primera conexión, reconectar la misma
+-- cuenta o no conocer alguna de las dos no cambian ni encolan nada.
 --
 -- No es destructiva ni cambia permisos. Volver atrás: recrear `store_professional_integration` como en
 -- 20260103005750.
@@ -104,10 +105,20 @@ begin
   end if;
 
   -- El calendario nuevo no tiene los turnos ya agendados: se pide la sincronización de cada confirmado futuro, la misma
-  -- fila que deja la web al reservar, en esta transacción. El enviador lee el turno al procesarla y crea el evento con
-  -- su id de siempre, así repetirla no duplica. Se reparten de a 5 por segundo, empezando por los más próximos, para no
-  -- tapar los avisos que se encolen después.
+  -- fila que deja la web al reservar, en esta transacción.
   if v_cambio_de_cuenta then
+    -- Cada uno pasa a crearse con un id nuevo (el mismo para el panel, el bot y el enviador, así repetirlo no duplica):
+    -- la cuenta nueva pudo haber sido retirada antes, y Google no deja reusar el id de un evento borrado. Va después del
+    -- retiro, que anota los ids anteriores.
+    update public.bookings b
+       set calendar_id_traspaso = pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', '')
+     where b.tenant_id = v_ctx
+       and b.professional_id = p_professional_id
+       and b.status = 'confirmed'
+       and pg_catalog.lower(b.time_range) > now();
+
+    -- El enviador lee cada turno al procesar su fila. Se reparten de a 5 por segundo, empezando por los más próximos,
+    -- para no tapar los avisos que se encolen después.
     perform public.encolar_aviso_negocio('sincronizacion_calendar', jsonb_build_object('booking_id', t.id),
                                          least((t.n - 1) / 5, 86400)::integer)
       from (select b.id, row_number() over (order by lower(b.time_range), b.id) as n

@@ -71,6 +71,15 @@ async def _otro_turno(db, d, dias):
     return turno
 
 
+async def _encolar(db, d, turno):
+    await db.execute(
+        "insert into public.notification_outbox (tenant_id, destino, template, params) "
+        "values ($1, 'negocio', 'sincronizacion_calendar', jsonb_build_object('booking_id', $2::text))",
+        d["tenant"],
+        str(turno),
+    )
+
+
 async def _pedidos_pendientes(db, d):
     return await db.fetchval(
         "select count(*) from public.notification_outbox where tenant_id = $1 and status = 'pending' "
@@ -95,12 +104,7 @@ async def conectado(negocios, conectar_como, db_superuser):  # noqa: F811
     await _conectar(conectar_como, d, "anterior")
     cuentas = CuentasDeGoogle()
     for turno in (d["booking"], d["movido"], d["cancelado"]):
-        await db_superuser.execute(
-            "insert into public.notification_outbox (tenant_id, destino, template, params) "
-            "values ($1, 'negocio', 'sincronizacion_calendar', jsonb_build_object('booking_id', $2::text))",
-            d["tenant"],
-            str(turno),
-        )
+        await _encolar(db_superuser, d, turno)
     enviador = await conectar_como("enviador")
     await _sincronizar(enviador, cuentas)
     assert len(cuentas.anterior.eventos) == 3 and not cuentas.nueva.eventos
@@ -115,46 +119,111 @@ async def conectado(negocios, conectar_como, db_superuser):  # noqa: F811
         await db_superuser.execute("delete from public.calendar_retiros where tenant_id = $1", d["tenant"])
 
 
-async def _retirar_la_anterior(db, enviador, cuentas, d):
-    await db.execute("update public.calendar_retiros set proximo_intento_at = now() where tenant_id = $1", d["tenant"])
+async def _retirar(db, enviador, cuentas, d):
+    """Atiende todos los retiros pendientes del negocio."""
+    await db.execute(
+        "update public.calendar_retiros set proximo_intento_at = now() where tenant_id = $1 and estado = 'pendiente'",
+        d["tenant"],
+    )
     retirador = RetiradorCalendario(PoolDeUnaConexion(enviador), google=GOOGLE, cliente_http=cuentas.cliente)
-    assert await retirador.atender_uno() is True
+    atendidos = 0
+    while await retirador.atender_uno():
+        atendidos += 1
+    assert atendidos
+
+
+async def _ids_de_evento(db, d, *turnos):
+    """El id de evento guardado en cada turno (los tres del negocio si no se dicen cuáles)."""
+    filas = await db.fetch("select id, google_calendar_event_id from public.bookings where tenant_id = $1", d["tenant"])
+    guardados = {f["id"]: f["google_calendar_event_id"] for f in filas}
+    return [guardados[t] for t in turnos or (d["booking"], d["movido"], d["cancelado"])]
+
+
+def _una_vez_cada_uno(calendario, ids):
+    assert None not in ids and len(set(ids)) == len(ids)
+    assert sorted(calendario.eventos) == sorted(ids)
 
 
 async def test_los_turnos_pasan_a_la_cuenta_nueva_una_vez_y_el_retiro_no_los_borra(
     conectado, conectar_como, db_superuser
 ):
     d, cuentas, enviador = conectado
-    ids = {turno.hex for turno in (d["booking"], d["movido"], d["cancelado"])}
     await _conectar(conectar_como, d, "nueva")
     await _sincronizar(enviador, cuentas)
-    assert set(cuentas.nueva.eventos) == ids and cuentas.nueva.creados == 3
+    ids = await _ids_de_evento(db_superuser, d)
+    _una_vez_cada_uno(cuentas.nueva, ids)
 
-    await _retirar_la_anterior(db_superuser, enviador, cuentas, d)
+    await _retirar(db_superuser, enviador, cuentas, d)
     assert cuentas.anterior.eventos == {}
     await _sincronizar(enviador, cuentas)  # lo que el retiro vuelve a pedir
-    assert set(cuentas.nueva.eventos) == ids and cuentas.nueva.creados == 3
-    guardados = await db_superuser.fetch(
-        "select google_calendar_event_id from public.bookings where tenant_id = $1", d["tenant"]
-    )
-    assert {f["google_calendar_event_id"] for f in guardados} == ids
+    _una_vez_cada_uno(cuentas.nueva, ids)
+    assert cuentas.nueva.creados == 3 and await _ids_de_evento(db_superuser, d) == ids
     assert await _pedidos_pendientes(db_superuser, d) == 0
+
+
+async def test_volver_a_una_cuenta_ya_retirada_la_deja_con_cada_turno_una_vez(conectado, conectar_como, db_superuser):
+    d, cuentas, enviador = conectado
+    for cuenta, otra in (("nueva", "anterior"), ("anterior", "nueva"), ("nueva", "anterior")):  # B, A, B
+        await _conectar(conectar_como, d, cuenta)
+        await _sincronizar(enviador, cuentas)
+        await _retirar(db_superuser, enviador, cuentas, d)
+        await _sincronizar(enviador, cuentas)
+        ids = await _ids_de_evento(db_superuser, d)
+        _una_vez_cada_uno(getattr(cuentas, cuenta), ids)
+        assert getattr(cuentas, otra).eventos == {}
+        assert await _pedidos_pendientes(db_superuser, d) == 0
+
+
+async def test_volver_a_la_cuenta_anterior_con_su_retiro_pendiente_no_borra_los_nuevos(
+    conectado, conectar_como, db_superuser
+):
+    d, cuentas, enviador = conectado
+    await _conectar(conectar_como, d, "nueva")
+    await _sincronizar(enviador, cuentas)
+    await _conectar(conectar_como, d, "anterior")
+    await _sincronizar(enviador, cuentas)
+    ids = await _ids_de_evento(db_superuser, d)
+    await _retirar(db_superuser, enviador, cuentas, d)  # los dos: el de la anterior y el de la nueva
+    await _sincronizar(enviador, cuentas)
+    _una_vez_cada_uno(cuentas.anterior, ids)
+    assert cuentas.nueva.eventos == {}
+
+
+async def test_mover_y_cancelar_despues_de_volver_a_una_cuenta_toca_el_evento_nuevo(
+    conectado, conectar_como, db_superuser
+):
+    d, cuentas, enviador = conectado
+    await _conectar(conectar_como, d, "nueva")
+    await _sincronizar(enviador, cuentas)
+    await _retirar(db_superuser, enviador, cuentas, d)
+    await _conectar(conectar_como, d, "anterior")
+    await _sincronizar(enviador, cuentas)
+    ids = await _ids_de_evento(db_superuser, d)
+    await db_superuser.execute("update public.bookings set status = 'cancelled' where id = $1", d["cancelado"])
+    await db_superuser.execute(
+        "update public.bookings set time_range = tstzrange($2::timestamptz, $2::timestamptz + interval '30 minutes') "
+        "where id = $1",
+        d["movido"],
+        INICIO + timedelta(days=10),
+    )
+    for turno in (d["movido"], d["cancelado"]):
+        await _encolar(db_superuser, d, turno)
+    await _sincronizar(enviador, cuentas)
+    _una_vez_cada_uno(cuentas.anterior, ids[:2])
+    assert cuentas.anterior.eventos[ids[1]]["start"]["dateTime"].startswith("2031-03-11")
 
 
 async def test_reconectar_la_cuenta_nueva_y_repetir_un_pedido_no_duplica(conectado, conectar_como, db_superuser):
     d, cuentas, enviador = conectado
     await _conectar(conectar_como, d, "nueva")
     await _sincronizar(enviador, cuentas)
+    ids = await _ids_de_evento(db_superuser, d)
     # el proceso murió antes de guardar el id y el pedido se repite
     await db_superuser.execute("update public.bookings set google_calendar_event_id = null where id = $1", d["booking"])
-    await db_superuser.execute(
-        "insert into public.notification_outbox (tenant_id, destino, template, params) "
-        "values ($1, 'negocio', 'sincronizacion_calendar', jsonb_build_object('booking_id', $2::text))",
-        d["tenant"],
-        str(d["booking"]),
-    )
+    await _encolar(db_superuser, d, d["booking"])
     await _sincronizar(enviador, cuentas)
-    assert len(cuentas.nueva.eventos) == 3 and cuentas.nueva.creados == 3
+    _una_vez_cada_uno(cuentas.nueva, ids)
+    assert cuentas.nueva.creados == 3 and await _ids_de_evento(db_superuser, d) == ids
     await _conectar(conectar_como, d, "nueva")
     assert await _pedidos_pendientes(db_superuser, d) == 0
 
@@ -172,8 +241,9 @@ async def test_un_turno_cancelado_o_movido_antes_de_procesarse_queda_como_esta_h
         INICIO + timedelta(days=10),
     )
     await _sincronizar(enviador, cuentas)
-    assert set(cuentas.nueva.eventos) == {d["booking"].hex, d["movido"].hex}
-    assert cuentas.nueva.eventos[d["movido"].hex]["start"]["dateTime"].startswith("2031-03-11")
+    ids = await _ids_de_evento(db_superuser, d, d["booking"], d["movido"])
+    _una_vez_cada_uno(cuentas.nueva, ids)
+    assert cuentas.nueva.eventos[ids[1]]["start"]["dateTime"].startswith("2031-03-11")
     assert await _pedidos_pendientes(db_superuser, d) == 0
 
 
@@ -188,5 +258,5 @@ async def test_un_turno_pasado_a_otra_persona_sin_calendario_no_aparece_en_la_cu
     )
     await db_superuser.execute("update public.bookings set professional_id = $2 where id = $1", d["movido"], otra)
     await _sincronizar(enviador, cuentas)
-    assert set(cuentas.nueva.eventos) == {d["booking"].hex, d["cancelado"].hex}
+    _una_vez_cada_uno(cuentas.nueva, await _ids_de_evento(db_superuser, d, d["booking"], d["cancelado"]))
     assert await _pedidos_pendientes(db_superuser, d) == 0
