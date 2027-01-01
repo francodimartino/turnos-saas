@@ -116,7 +116,7 @@ fila acá hace fallar el CI.
 | `slugs_anteriores` | Direcciones anteriores de la página del negocio; públicas |
 | `tenant_integrations` | Referencias a secretos del Vault, no los secretos |
 | `calendar_conexiones` | Fechas de conexión del calendario por profesional, sin el token (está en el Vault) |
-| `calendar_retiros`, `calendar_retiro_eventos` | Retiro de una conexión de Calendar tras una baja: ids, fechas, estado, cantidad de eventos sin borrar e id de la cuenta de Auth vinculada; el secret sigue en el Vault hasta el cierre y los ids de eventos se borran al cerrar. Sin datos de clientes |
+| `calendar_retiros`, `calendar_retiro_eventos` | Retiro de una conexión de Calendar tras una baja: ids, fechas, estado, cantidad de eventos sin borrar e ids de dos cuentas de Auth (la que hizo la conexión y la vinculada al perfil); el secret sigue en el Vault hasta el cierre y los ids de eventos se borran al cerrar. Sin datos de clientes |
 | `oauth_state_nonces` | Nonces de la vuelta de OAuth, sin datos personales; vencen solos |
 | `professionals`, `services`, `professional_services` | Nombres de profesionales y servicios, publicados en la web de reservas |
 | `availability_rules`, `availability_blocks` | Horarios del negocio y de los profesionales, sin datos de clientes |
