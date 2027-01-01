@@ -10,7 +10,7 @@ debe terminar en 500.
   exclusion_violation (23P01)         -> 409 `horario_ocupado` (doble reserva del profesional, §7.1)
   deadlock_detected (40P01), serialization_failure (40001) -> se reintenta la transacción (`reintentar_transaccion`);
                                       si se agota, 409 `horario_ocupado` (o `conflicto_concurrente` donde no se
-                                      disputa un horario: los cambios de permisos)
+                                      disputa un horario: los cambios que retiran un Google Calendar)
   not_null_violation (23502), clase 22 (datos fuera de rango/formato) -> 422 `valor_invalido`
 
 Cualquier otro error de Postgres (permisos, tabla inexistente...) no se traduce: es un fallo del servicio, no del
@@ -37,7 +37,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 from typing import TypeVar
 
 from asyncpg.exceptions import (
@@ -76,6 +76,7 @@ ESPERA_BASE_SEGUNDOS = 0.05
 
 _log = logging.getLogger("dashboard_backend.errores_db")
 T = TypeVar("T")
+Tx = TypeVar("Tx")
 
 
 CODIGO_SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
@@ -182,3 +183,19 @@ async def reintentar_transaccion(
                 raise al_agotar() from None
             await espera(ESPERA_BASE_SEGUNDOS * intento * (1 + random.random()))  # noqa: S311 (jitter, no cripto)
     raise AssertionError("inalcanzable: intentos debe ser >= 1")
+
+
+async def repetir_si_la_base_corta(
+    abrir: Callable[[], AbstractAsyncContextManager[Tx]], operacion: Callable[[Tx], Awaitable[T]]
+) -> T:
+    """`operacion` en una transacción de `abrir`, entera otra vez si la base la corta por deadlock o serialización.
+
+    Para los cambios que retiran un Google Calendar, que pueden cruzarse con otra operación sobre el mismo calendario.
+    Agotados los intentos responde 409 `conflicto_concurrente`: nunca un éxito sin el cambio hecho.
+    """
+
+    async def intento() -> T:
+        async with abrir() as tx:
+            return await operacion(tx)
+
+    return await reintentar_transaccion(intento, al_agotar=None)

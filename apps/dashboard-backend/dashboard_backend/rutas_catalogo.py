@@ -60,11 +60,12 @@ from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
     dependencias_de,
+    exigir_permiso_antes,
     identidad_actual,
     transaccion,
     transaccion_con_permiso,
 )
-from dashboard_backend.errores_db import traducir_errores_db
+from dashboard_backend.errores_db import repetir_si_la_base_corta, traducir_errores_db
 from dashboard_backend.esquemas_catalogo import (
     ProfesionalIn,
     ProfesionalParche,
@@ -206,13 +207,24 @@ async def crear_profesional(datos: ProfesionalIn, tx: GestionaPersonal, clave: C
         raise _no_es_owner(e) from None
 
 
-@router.patch("/profesionales/{profesional_id}", response_model=ProfesionalOut)
-async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalParche, tx: GestionaPersonal) -> Any:
+# Desactivar o cambiar la cuenta de un perfil retira su Google Calendar: la transacción se repite si la base la corta.
+@router.patch(
+    "/profesionales/{profesional_id}",
+    response_model=ProfesionalOut,
+    dependencies=[Depends(exigir_permiso_antes(Permiso.GESTIONAR_PERSONAL))],
+)
+async def modificar_profesional(
+    profesional_id: uuid.UUID, datos: ProfesionalParche, request: Request, identidad: Identidad
+) -> Any:
+    def abrir() -> Any:
+        return dependencias_de(request).abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL)
+
+    async def modificar(tx: Transaccion) -> Any:
+        return await catalogo_profesionales.modificar_profesional(tx.conn, tx.sesion, profesional_id, datos.cambios())
+
     try:
         with traducir_errores_db():
-            return await catalogo_profesionales.modificar_profesional(
-                tx.conn, tx.sesion, profesional_id, datos.cambios()
-            )
+            return await repetir_si_la_base_corta(abrir, modificar)
     except ErrorSoloOwner as e:
         raise _no_es_owner(e) from None
     except ErrorProfesionalInexistente:
@@ -222,16 +234,22 @@ async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalPar
 @router.delete("/profesionales/{profesional_id}", status_code=204, response_class=Response)
 async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica):
     dependencias = dependencias_de(request)
-    retiro = None
+
+    def abrir() -> Any:
+        return dependencias.abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL)
+
+    async def borrar(tx: Transaccion) -> Any:
+        # Un profesional inexistente o de otro negocio es 404 sin tocar nada.
+        await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+        # La integración de Calendar se borra antes que el profesional (la referencia por FK) y su token se revoca
+        # recién después de confirmar la transacción: si el borrado falla, Google no se toca.
+        _, retiro = await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
+        await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+        return retiro
+
     try:
         with traducir_errores_db(en_borrado=True):
-            async with dependencias.abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL) as tx:
-                # Un profesional inexistente o de otro negocio es 404 sin tocar nada.
-                await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
-                # La integración de Calendar se borra antes que el profesional (la referencia por FK) y su token se
-                # revoca recién después de confirmar la transacción: si el borrado falla, Google no se toca.
-                _, retiro = await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
-                await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+            retiro = await repetir_si_la_base_corta(abrir, borrar)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
     await conexion_calendar.revocar_retiro(

@@ -74,7 +74,8 @@ async def test_la_quita_de_permisos_cortada_por_la_base_se_repite_y_queda_hecha(
     assert r.status_code == 200, r.text
     assert conn.intentos == 2
     assert conn.staff[persona]["permission_keys"] == []
-    assert [x for x in conn.sentencias() if x in ("COMMIT", "ROLLBACK")] == ["ROLLBACK", "COMMIT"]
+    # La primera es la del chequeo previo; después, la cortada y la que queda.
+    assert [x for x in conn.sentencias() if x in ("COMMIT", "ROLLBACK")] == ["COMMIT", "ROLLBACK", "COMMIT"]
     assert len(conn.auditoria) == 1
 
 
@@ -94,5 +95,5 @@ async def test_si_la_base_corta_siempre_responde_conflicto_y_no_exito(pedir):
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["codigo"] == "conflicto_concurrente"
     assert conn.intentos == 3
-    assert "COMMIT" not in conn.sentencias()
+    assert conn.sentencias().count("COMMIT") == 1  # solo la del chequeo previo
     assert conn.auditoria == []

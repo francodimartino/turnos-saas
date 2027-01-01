@@ -45,10 +45,10 @@ Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los 
 invitación), el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
 endpoint usa una única transacción (la dependencia `transaccion*`) para la sesión viva, el permiso y la escritura.
 Las excepciones son la invitación, que no retiene una conexión mientras espera a la Auth Admin API (ver `staff`), y los
-cambios de permisos y de owner: quitar `view_bookings` o el rol retira el Google Calendar que la persona ya no puede
-tener conectado, y si justo lo está reconectando las dos operaciones toman los mismos candados en orden inverso y
-Postgres corta una. Esas dos rutas abren su transacción y la repiten entera (`reintentar_transaccion`); si no alcanza,
-409 `conflicto_concurrente`.
+cambios de permisos, de owner y la baja, que retiran el Google Calendar que la persona ya no puede tener conectado y
+pueden cruzarse con otra operación sobre ese calendario. Esas tres rutas comprueban quién pide antes de validar el
+cuerpo, en una transacción corta, y después abren la del cambio, que repiten entera si la base la corta
+(`repetir_si_la_base_corta`); si no alcanza, 409 `conflicto_concurrente`.
 El cliente de Auth Admin lo entrega `Depends(cliente_admin)` desde `app.state.cliente_admin`.
 """
 
@@ -56,7 +56,7 @@ import json
 import logging
 import math
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
@@ -82,12 +82,14 @@ from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
     dependencias_de,
+    exigir_owner_antes,
+    exigir_permiso_antes,
     identidad_actual,
     pool_actual,
     sesion_actual,
     transaccion_con_permiso,
 )
-from dashboard_backend.errores_db import reintentar_transaccion, traducir_errores_db
+from dashboard_backend.errores_db import repetir_si_la_base_corta, traducir_errores_db
 from dashboard_backend.esquemas_staff import BajaStaff, Invitacion, OwnerCuerpo, PermisosCuerpo
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
 from dashboard_backend.reautenticacion import exigir_totp_de_la_identidad, requiere_totp, totp_reciente
@@ -271,20 +273,15 @@ def _evento_del_cambio(tx: Transaccion, staff_id: uuid.UUID) -> Any:
     return al_cambiar
 
 
-async def _repitiendo_si_la_base_corta(
-    request: Request, identidad: IdentidadDashboard, operacion: Callable[[Transaccion], Awaitable[Any]]
-) -> Any:
-    """`operacion` en una transacción de owner vivo, entera otra vez si la base la corta (ver el encabezado). Agotados
-    los intentos responde 409 `conflicto_concurrente`: nunca un éxito sin el cambio hecho."""
-
-    async def intento() -> Any:
-        async with dependencias_de(request).abrir_solo_owner(identidad) as tx:
-            return await operacion(tx)
-
-    return await reintentar_transaccion(intento, al_agotar=None)
+def _abrir_de_owner(request: Request, identidad: IdentidadDashboard) -> Callable[[], Any]:
+    return lambda: dependencias_de(request).abrir_solo_owner(identidad)
 
 
-@router.put("/staff/{staff_id}/permisos", response_model=PermisosStaffOut, dependencies=[Depends(totp_reciente)])
+@router.put(
+    "/staff/{staff_id}/permisos",
+    response_model=PermisosStaffOut,
+    dependencies=[Depends(totp_reciente), Depends(exigir_owner_antes)],
+)
 async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, request: Request, identidad: Identidad) -> Any:
     async def cambiar(tx: Transaccion) -> Any:
         return await staff.cambiar_permisos(
@@ -292,7 +289,7 @@ async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, request: 
         )
 
     try:
-        return await _repitiendo_si_la_base_corta(request, identidad, cambiar)
+        return await repetir_si_la_base_corta(_abrir_de_owner(request, identidad), cambiar)
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorPermisoDesconocido as e:
@@ -301,13 +298,17 @@ async def cambiar_permisos(staff_id: uuid.UUID, datos: PermisosCuerpo, request: 
         raise error_http(409, "sin_destinatario_de_avisos", _MENSAJE_SIN_DESTINATARIO) from None
 
 
-@router.put("/staff/{staff_id}/owner", response_model=EstadoStaffOut, dependencies=[Depends(totp_reciente)])
+@router.put(
+    "/staff/{staff_id}/owner",
+    response_model=EstadoStaffOut,
+    dependencies=[Depends(totp_reciente), Depends(exigir_owner_antes)],
+)
 async def cambiar_owner(staff_id: uuid.UUID, datos: OwnerCuerpo, request: Request, identidad: Identidad) -> Any:
     async def cambiar(tx: Transaccion) -> Any:
         return await staff.cambiar_owner(tx.conn, tx.sesion, staff_id, datos.is_owner, _evento_del_cambio(tx, staff_id))
 
     try:
-        return await _repitiendo_si_la_base_corta(request, identidad, cambiar)
+        return await repetir_si_la_base_corta(_abrir_de_owner(request, identidad), cambiar)
     except ErrorStaffInexistente:
         raise no_encontrado("La persona del equipo") from None
     except ErrorStaffInactivo:
@@ -349,15 +350,25 @@ async def _cambiar_activo(
         raise error_http(409, "sin_destinatario_de_avisos", _MENSAJE_SIN_DESTINATARIO) from None
 
 
-@router.post("/staff/{staff_id}/desactivar", response_model=EstadoStaffOut)
+@router.post(
+    "/staff/{staff_id}/desactivar",
+    response_model=EstadoStaffOut,
+    dependencies=[Depends(exigir_permiso_antes(Permiso.GESTIONAR_PERSONAL))],
+)
 async def desactivar(
-    staff_id: uuid.UUID, request: Request, tx: GestionaPersonal, datos: BajaStaff | None = None
+    staff_id: uuid.UUID, request: Request, identidad: Identidad, datos: BajaStaff | None = None
 ) -> Any:
-    with traducir_errores_db():
-        estado = await _cambiar_activo(request, tx, staff_id, False)
-        if datos is not None and datos.deja_de_atender:  # misma transacción que la baja
-            await dejar_de_atender(tx.conn, tx.sesion.tenant_id, staff_id)
-    return estado
+    def abrir() -> Any:
+        return dependencias_de(request).abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL)
+
+    async def dar_de_baja(tx: Transaccion) -> Any:
+        with traducir_errores_db():
+            estado = await _cambiar_activo(request, tx, staff_id, False)
+            if datos is not None and datos.deja_de_atender:  # misma transacción que la baja
+                await dejar_de_atender(tx.conn, tx.sesion.tenant_id, staff_id)
+        return estado
+
+    return await repetir_si_la_base_corta(abrir, dar_de_baja)
 
 
 @router.post("/staff/{staff_id}/reactivar", response_model=EstadoStaffOut)
