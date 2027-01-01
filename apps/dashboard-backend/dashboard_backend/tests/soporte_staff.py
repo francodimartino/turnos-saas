@@ -68,7 +68,11 @@ class ConnStaff(ConnFalsa):
             fila = self.staff.get(args[1])
             if fila is None or not fila["is_active"] or not fila["invitacion_pendiente"]:
                 return None
-            return {"auth_user_id": fila.get("auth_user_id"), "display_name": fila.get("display_name")}
+            return {
+                "auth_user_id": fila.get("auth_user_id"),
+                "display_name": fila.get("display_name"),
+                "is_owner": fila["is_owner"],
+            }
         if "insert into public.tenant_users" in sql:
             self.ejecutado.append((sql, args))
             return None if args[1] in self.pertenencias else {"id": uuid.uuid4()}

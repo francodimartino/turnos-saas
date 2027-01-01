@@ -47,7 +47,7 @@ dashboard_service | columnas | public.envios_manuales | INSERT(aviso_hueco_id,bo
 dashboard_service | columnas | public.lista_espera | UPDATE(estado)
 dashboard_service | columnas | public.rechazos_turno | INSERT(booking_id,motivo,tenant_id)
 dashboard_service | columnas | public.solicitudes_cambio_email | UPDATE(usada_at)
-dashboard_service | columnas | public.tenant_integrations | SELECT(created_at,id,integration_type,professional_id,tenant_id)
+dashboard_service | columnas | public.tenant_integrations | SELECT(conectada_por,created_at,id,integration_type,professional_id,tenant_id)
 dashboard_service | columnas | public.tenant_users | INSERT(aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,pending_invite_email,tenant_id); SELECT(aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,tenant_id); UPDATE(aceptada_at,display_name,is_active,is_owner)
 dashboard_service | columnas | public.tenants | UPDATE(settings)
 dashboard_service | esquema | public | USAGE
@@ -97,7 +97,7 @@ enviador | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB
 enviador | esquema | public | USAGE
 enviador | funcion | public.calendar_reclamo_vigente(p_outbox_id uuid, p_reclamo integer) | EXECUTE
 enviador | funcion | public.cerrar_outbox_reclamado(p_id uuid, p_reclamo integer, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
-enviador | funcion | public.cerrar_retiro_calendar(p_id uuid, p_intentos integer) | EXECUTE
+enviador | funcion | public.cerrar_retiro_calendar(p_id uuid, p_intentos integer, p_sin_revocar boolean) | EXECUTE
 enviador | funcion | public.claim_notification_outbox(p_limit integer, p_lease_seconds integer, p_max_attempts integer) | EXECUTE
 enviador | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 enviador | funcion | public.consultar_entregas_outbox(p_id uuid) | EXECUTE

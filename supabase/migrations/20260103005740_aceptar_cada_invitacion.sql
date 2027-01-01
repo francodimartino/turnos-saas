@@ -9,8 +9,9 @@
 --     un negocio activo), con el nombre del negocio. Es como la persona las encuentra sin el enlace del email.
 --   * La cuenta que ya tiene una fila en el negocio con otro email acepta además la invitación sin cuenta de su email
 --     (confirmado): listar_invitaciones_de_cuenta() la muestra y aceptar_pertenencia() la vincula. La fila anterior,
---     pendiente o dada de baja, pierde la cuenta y el negocio la sigue viendo igual. Si ya es parte activa de ese
---     negocio, o su fila es de owner, no hay nada más que aceptar.
+--     pendiente o dada de baja, pierde la cuenta y queda como invitación sin cuenta al email que el negocio ya veía: se
+--     sigue viendo igual. Si ya es parte activa de ese negocio, o su fila es de owner, no hay nada más que aceptar.
+--     Mientras haya una invitación más nueva para el email actual, la lista no ofrece además la anterior.
 --   * dashboard_service puede insertar pending_invite_email: invitar un email que el negocio no conoce, de alguien que
 --     ya tiene una fila en él, crea una invitación sin cuenta que se ve igual que la de cualquier email nuevo. Una
 --     policy restrictiva limita ese INSERT a filas sin cuenta, sin rol de owner y pendientes; no hay SELECT ni UPDATE.
@@ -69,15 +70,24 @@ security definer
 set search_path = ''
 set application_name = 'cruza_negocios:resolucion'
 as $$
-  with actor as (select nullif(current_setting('app.current_actor_id', true), '')::uuid as id)
+  with actor as (
+    select a.id,
+           (select pg_catalog.lower(au.email::text) from auth.users au
+             where au.id = a.id and au.email_confirmed_at is not null) as email
+      from (select nullif(current_setting('app.current_actor_id', true), '')::uuid as id) a
+  )
   select tu.id, t.name
     from actor a
     join public.tenant_users tu
-      on tu.auth_user_id = a.id
+      on (tu.auth_user_id = a.id
+          -- la anterior no se ofrece junto a una más nueva para el email actual: elegirla perdería la nueva
+          and (tu.is_owner or not exists (
+                select 1 from public.tenant_users n
+                 where n.tenant_id = tu.tenant_id and n.auth_user_id is null and not n.is_owner and n.is_active
+                   and n.aceptada_at is null and pg_catalog.lower(n.pending_invite_email) = a.email
+                   and n.created_at > tu.created_at)))
       or (tu.auth_user_id is null and not tu.is_owner
-          and pg_catalog.lower(tu.pending_invite_email) =
-              (select pg_catalog.lower(au.email::text) from auth.users au
-                where au.id = a.id and au.email_confirmed_at is not null)
+          and pg_catalog.lower(tu.pending_invite_email) = a.email
           and not exists (
                 select 1 from public.tenant_users o
                  where o.tenant_id = tu.tenant_id and o.auth_user_id = a.id
@@ -153,9 +163,9 @@ begin
       perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
       return;
     end if;
-    -- una cuenta tiene una sola fila por negocio: la anterior queda sin ella, con lo que el negocio ya conocía
+    -- una cuenta tiene una sola fila por negocio: la anterior queda como invitación al email que el negocio ya veía
     update public.tenant_users tu
-       set auth_user_id = null
+       set auth_user_id = null, pending_invite_email = tu.email_conocido
      where tu.tenant_id = v_tenant and tu.auth_user_id = v_actor;
     update public.tenant_users tu
        set auth_user_id = v_actor, aceptada_at = pg_catalog.now()

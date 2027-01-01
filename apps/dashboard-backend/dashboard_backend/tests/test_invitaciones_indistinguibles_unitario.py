@@ -39,6 +39,10 @@ class _Equipo(ConnStaff):
         return sorted(filas, key=lambda f: (f["auth_user_id"] != cuenta, not f["is_active"]))
 
     async def fetchrow(self, sql, *args):
+        if sql == staff.SQL_INVITADA:
+            fila = await super().fetchrow(sql, *args)
+            cuentas = {p["id"]: c for c, p in self.pertenencias.items()}
+            return None if fila is None else {**fila, "auth_user_id": cuentas.get(args[1])}
         if "aceptada_at is not null as aceptada from public.tenant_users" in " ".join(sql.split()):
             previa = self.pertenencias.get(args[1])
             return None if previa is None else self._estado_de(previa["id"])
@@ -209,3 +213,60 @@ async def test_limite_conocido_una_fila_desactivada_sigue_ocupando_su_email(hoy,
 
     assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "staff_ya_en_este_negocio")
     assert len(conn.staff) == 1
+
+
+# --- y tampoco lo que llega a los buzones ---------------------------------------------------------------------------
+
+
+async def _correos(previa=None):
+    """Cada acción del owner sobre la invitación, con todo lo que deja: respuesta, listado, Auth Admin, emails, cupo
+    consumido y auditoría."""
+    app, conn, cuenta = _app("existente")
+    admin, correo = app.state.cliente_admin, app.state.cliente_email
+    admin.emails_de_cuentas[cuenta] = EMAIL
+    if previa is not None:
+        activa, aceptada = PREVIAS[previa]
+        fila_previa = conn.agregar(pendiente=not aceptada, is_active=activa)
+        conn.identidades[fila_previa] = {"email": "vieja@ejemplo.invalid", "nombre": "Ana"}
+        conn.pertenencias[cuenta] = {"id": fila_previa, "is_active": activa, "aceptada": aceptada}
+    consumidos = []
+    consumir = app.state.limites_invitacion.consumir
+    app.state.limites_invitacion.consumir = lambda sesion: consumidos.append(1) or consumir(sesion)
+    ya, fila, pasos = set(conn.staff), None, []
+
+    for accion in ("invitar", "reinvitar", "permisos", "owner", "desactivar", "invitar", "reactivar", "reinvitar"):
+        if accion in ("invitar", "reinvitar"):
+            r = await _invitar(app)
+            fila = fila or r.json()["tenant_user_id"]
+        elif accion == "permisos":
+            cuerpo = {"permission_keys": ["view_bookings"]}
+            r = await http(app).put(f"/staff/{fila}/permisos", json=cuerpo, headers=_h())
+        elif accion == "owner":
+            r = await http(app).put(f"/staff/{fila}/owner", json={"is_owner": True}, headers=_h())
+        else:
+            r = await http(app).post(f"/staff/{fila}/{accion}", headers=_h())
+        listado = (await http(app).get("/staff", headers=_h())).json()["staff"]
+        pasos.append(
+            (
+                accion,
+                r.status_code,
+                _sin_ids(r.json(), fila),
+                [_sin_ids(p, fila) for p in listado if uuid.UUID(p["id"]) not in ya],
+                list(admin.emails),
+                [(c["destino"], c["asunto"], c["texto"].replace(fila, "<fila>")) for c in correo.enviados],
+                len(consumidos),
+                [a[3] for a in conn.auditoria],
+            )
+        )
+    return pasos
+
+
+@pytest.mark.parametrize("previa", PREVIAS)
+async def test_una_invitacion_sin_cuenta_avisa_igual_que_una_comun(previa):
+    comun, sin_cuenta = await _correos(), await _correos(previa)
+    for esperado, visto in zip(comun, sin_cuenta, strict=True):
+        assert visto == esperado, esperado[0]
+    # reactivar vuelve a mandar el aviso, con el enlace a esa invitación
+    por_paso = {p[0]: p for p in comun}
+    assert len(por_paso["reactivar"][5]) == len(por_paso["desactivar"][5]) + 1
+    assert "/invitaciones/<fila>" in por_paso["reactivar"][5][-1][2]

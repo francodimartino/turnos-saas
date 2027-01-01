@@ -121,7 +121,7 @@ select is(
   (select string_agg(attname::text, ',' order by attnum) from pg_attribute
     where attrelid = 'public.tenant_integrations'::regclass and attnum > 0 and not attisdropped
       and has_column_privilege('dashboard_service', attrelid, attnum, 'SELECT')),
-  'id,tenant_id,integration_type,professional_id,created_at',
+  'id,tenant_id,integration_type,professional_id,created_at,conectada_por',
   'dashboard_service: SELECT de tenant_integrations sin secret_id ni config');
 select is(
   (select string_agg(attname::text, ',' order by attnum) from pg_attribute

@@ -29,11 +29,13 @@ Lo único que se rechaza es volver a sumar a quien en ESTE negocio está desacti
 cuenta: si no, invitar un email nuevo confirmaría que es de alguien de su equipo que lo cambió desde otro negocio.
   - El email pedido figura en una fila desactivada (retirada o dada de baja), sea de la cuenta que sea o de ninguna:
     409, se reactiva desde la lista. El email queda ocupado aunque hoy lo use otra persona.
-  - Figura en una fila activa de otra cuenta, o en una invitación sin cuenta: se responde por esa fila, sin llamar a la
-    API.
+  - Figura en una fila activa de otra cuenta: se responde por esa fila, sin llamar a la API.
+  - Figura en una invitación sin cuenta: se responde por esa fila y se avisa como en una común (la API manda la
+    invitación, o el aviso es por email si la cuenta ya está confirmada).
   - La cuenta del email ya tiene una fila en el negocio, pero con otro email: se crea una invitación sin cuenta (solo el
     email y el nombre, con los permisos pedidos), que responde y se lista como la de cualquier email nuevo. El aviso
-    lleva a esa, y la cuenta con ese email la acepta como cualquier otra: la fila anterior queda sin cuenta.
+    lleva a esa, y la cuenta con ese email la acepta como cualquier otra: la fila anterior queda como invitación al
+    email que ya se veía.
 """
 
 import re
@@ -168,12 +170,12 @@ async def _lo_conocido(conn: Any, tenant_id: uuid.UUID, email: str, cuenta: uuid
     return next((f for f in filas if f["auth_user_id"] is not None or not f["is_owner"]), None)
 
 
-def _por_la_fila_conocida(fila: Any, cuenta: uuid.UUID | None) -> ResultadoInvitacion:
+def _por_la_fila_conocida(fila: Any, cuenta: uuid.UUID | None, confirmada: bool = False) -> ResultadoInvitacion:
     """La respuesta a un email que el negocio ya ve en una fila que no es la de la cuenta de ese email."""
     if not fila["is_active"] or fila["aceptada"]:
         raise StaffYaEnEsteNegocio()
     # a una invitación sin cuenta la puede aceptar la cuenta de ese email; a la de otra cuenta, no
-    avisar = cuenta is not None and fila["auth_user_id"] is None
+    avisar = confirmada and fila["auth_user_id"] is None
     return ResultadoInvitacion(fila["id"], cuenta or fila["auth_user_id"], creado=False, avisar_por_email=avisar)
 
 
@@ -211,7 +213,7 @@ async def invitar_staff(
             if not conocida["is_active"]:
                 raise StaffYaEnEsteNegocio()
             propia = cuenta is not None and conocida["auth_user_id"] == cuenta
-            if not propia and set(claves) <= existentes:
+            if not propia and conocida["auth_user_id"] is not None and set(claves) <= existentes:
                 return _por_la_fila_conocida(conocida, cuenta)
     desconocidos = [c for c in claves if c not in existentes]
     if desconocidos:
@@ -240,7 +242,7 @@ async def invitar_staff(
         conocida = await _lo_conocido(conn, sesion.tenant_id, email, auth_user_id)
         es_de_la_cuenta = conocida is not None and conocida["auth_user_id"] == auth_user_id
         if conocida is not None and not es_de_la_cuenta:
-            return _por_la_fila_conocida(conocida, auth_user_id)
+            return _por_la_fila_conocida(conocida, auth_user_id, cuenta_confirmada is not None)
         fila = await conn.fetchrow(_SQL_ALTA, sesion.tenant_id, auth_user_id, nombre)
         if fila is None and not es_de_la_cuenta:
             fila = await conn.fetchrow(_SQL_ALTA_SIN_CUENTA, sesion.tenant_id, nombre, email)

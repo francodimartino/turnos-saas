@@ -145,6 +145,7 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `podar_reservas_web_ip_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
 | `calendar_retiros_borrar_secret` | Disparador al borrar un retiro: borra el secret de esa fila. |
 | `professionals_baja_retira_calendar` | Disparador sobre un profesional: retira la conexión de esa fila en su negocio. |
+| `professionals_cambio_de_cuenta_retira_calendar` | Disparador sobre un profesional: lee cuentas y retira la conexión solo en su negocio. |
 | `bookings_evento_tras_retiro` | Disparador sobre un turno: toca solo el retiro y la conexión de su negocio. |
 | `pseudonymize_channel_user` | No lee tablas de negocios: solo calcula un hash con la clave de Vault. |
 | `revoke_user_sessions` | Cierra las sesiones de una sola cuenta de owner (schema auth): no recorre negocios. |

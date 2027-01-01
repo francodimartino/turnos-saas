@@ -86,7 +86,7 @@ from public.tenant_users where tenant_id = $1 and id = $2 for update
 """
 # A quién avisarle que la reactivaron: solo si sigue activa y sin aceptar.
 SQL_INVITADA = """
-select auth_user_id, display_name from public.tenant_users
+select auth_user_id, display_name, is_owner from public.tenant_users
 where tenant_id = $1 and id = $2 and is_active and aceptada_at is null
 """
 SQL_NOMBRE_NEGOCIO = "select name from public.tenants where id = $1"
@@ -295,7 +295,9 @@ async def invitar_de_nuevo(
     """Le avisa a quien se reactivó por el mismo camino que una invitación nueva: a una cuenta sin confirmar, la
     invitación de la Auth Admin API; a una confirmada, el email con el enlace para aceptar.
 
-    El email es el actual de la cuenta y el negocio no lo ve. Nunca lanza: la reactivación ya está hecha, y el owner
+    El email es el actual de la cuenta y el negocio no lo ve; de una invitación sin cuenta, el que muestra el listado.
+    Los dos avisan igual: quien tiene ese buzón no distingue una de otra. Nunca lanza: la reactivación ya está
+    hecha, y el owner
     puede reenviar la invitación. No retiene una conexión mientras habla con la API."""
     if cliente is None:
         _log.warning("invitacion_al_reactivar_sin_auth_admin")
@@ -303,9 +305,16 @@ async def invitar_de_nuevo(
     try:
         async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
             fila = await conn.fetchrow(SQL_INVITADA, sesion.tenant_id, staff_id)
-        if fila is None or fila["auth_user_id"] is None:
-            return
-        email = await cliente.email_de_usuario(fila["auth_user_id"])
+            if fila is None:
+                return
+            cuenta, listado = fila["auth_user_id"], None
+            if cuenta is None:
+                # el owner sin cuenta de un alta fallida lo reintenta administración
+                if fila["is_owner"]:
+                    return
+                identidades = await conn.fetch(SQL_IDENTIDAD, sesion.tenant_id)
+                listado = next((i["email"] for i in identidades if i["tenant_user_id"] == staff_id), None)
+        email = listado if cuenta is None else await cliente.email_de_usuario(cuenta)
         if email is None:
             _log.warning("invitacion_al_reactivar_sin_email")
             return

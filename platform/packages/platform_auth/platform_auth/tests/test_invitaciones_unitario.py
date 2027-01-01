@@ -483,13 +483,19 @@ async def test_un_email_que_el_negocio_ya_conoce_responde_por_su_fila_aunque_la_
     assert cliente.llamadas == [] and base.tenant_users == {}
 
 
-async def test_reinvitar_el_email_conocido_de_una_pendiente_devuelve_su_fila_sin_crear_cuentas():
+@pytest.mark.parametrize("confirmada", [False, True])
+async def test_reinvitar_una_pendiente_sin_cuenta_avisa_como_una_comun_y_no_suma_filas(confirmada):
     base, cliente = _BaseFalsa(), _ClienteFalso()
     fila = {"id": uuid.uuid4(), "auth_user_id": None, "is_owner": False, "is_active": True, "aceptada": False}
     base.conocidas_ajenas = [fila]
+    if confirmada:
+        cliente.confirmadas.add("viejo@ejemplo.invalid")
+        base.cuentas["viejo@ejemplo.invalid"] = uuid.uuid4()
     r = await _invitar(base, cliente, email="viejo@ejemplo.invalid")
-    assert (r.tenant_user_id, r.creado, r.avisar_por_email) == (fila["id"], False, False)
-    assert cliente.llamadas == [] and base.tenant_users == {} and base.sin_cuenta == []
+    # sin confirmar manda la API; confirmada, el aviso va por email
+    assert (r.tenant_user_id, r.creado, r.avisar_por_email) == (fila["id"], False, confirmada)
+    assert cliente.llamadas == ["viejo@ejemplo.invalid"]
+    assert base.tenant_users == {} and base.sin_cuenta == []
 
 
 async def test_el_alta_de_owner_sin_cuenta_del_admin_no_impide_invitar_ese_email():
