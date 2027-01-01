@@ -31,3 +31,8 @@ def test_nadie_mas_lo_renueva_al_guardar_la_conexion():
 
 def test_el_retiro_no_suma_despues_los_ids_nuevos():
     assert "b.calendar_id_traspaso" not in _vigente("calendar_retiro_toma_limpiezas")
+
+
+def test_los_ids_que_un_retiro_no_pudo_borrar_se_guardan_y_anonimizar_los_alcanza():
+    assert "delete from public.calendar_retiro_eventos" not in _vigente("cerrar_retiro_calendar")
+    assert "from public.calendar_retiro_eventos" in _vigente("calendar_scrub_targets_core")

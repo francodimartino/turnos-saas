@@ -7,9 +7,11 @@
 --   * `calendar_retiro_toma_limpiezas` deja de sumar los ids de traspaso: corre al confirmar la transacción y anotaría
 --     los nuevos.
 --   * `store_professional_integration` ya no los renueva: el cambio de cuenta pasa por el retiro.
+--   * `cerrar_retiro_calendar` conserva los ids de los eventos que no pudo borrar (antes los borraba) y
+--     `calendar_scrub_targets_core` los suma, así anonimizar a un cliente los alcanza al volver a conectar esa cuenta.
 --
 -- Conectar sigue sin cargar lo ya agendado. No es destructiva ni cambia permisos. Volver atrás: recrear las funciones
--- como en 20260103005750, 20260103005720 y 20260103005830.
+-- como en 20260103005750, 20260103005720, 20260103005820 y 20260103005830.
 
 -- Como en 20260103005750, renovando el id de lo que entra al retiro.
 create or replace function public.iniciar_retiro_calendar(p_tenant_id uuid, p_professional_id uuid, p_cuenta uuid default null)
@@ -260,5 +262,119 @@ begin
     jsonb_build_object('professional_id', p_professional_id));
 
   return v_id;
+end
+$$;
+
+-- Como en 20260103005820, sin borrar los ids que quedan.
+create or replace function public.cerrar_retiro_calendar(p_id uuid, p_intentos integer, p_sin_revocar boolean default false)
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_retiro public.calendar_retiros;
+  v_quedan integer;
+begin
+  select r.* into v_retiro from public.calendar_retiros r
+   where r.id = p_id and r.intentos = p_intentos and r.estado = 'pendiente' and r.tenant_id = v_ctx
+     for update;
+  if not found then
+    return null;
+  end if;
+  -- Un turno puede tener varios ids anotados (los que su evento puede tener): se cuenta una vez. Los que no se pudieron
+  -- borrar quedan anotados: su evento sigue en Google, y anonimizar al cliente tiene que alcanzarlo si vuelven a
+  -- conectar esa cuenta (`calendar_scrub_targets_core`).
+  select count(distinct q.booking_id)::integer into v_quedan
+    from public.calendar_retiro_eventos q where q.retiro_id = p_id and q.tenant_id = v_ctx;
+  delete from vault.secrets s where s.id = v_retiro.secret_id;
+  update public.calendar_retiros r
+     set estado = case when p_sin_revocar then 'sin_revocar' when v_quedan = 0 then 'completo' else 'vencido' end,
+         eventos_sin_borrar = v_quedan, secret_id = null, cerrado_at = now()
+   where r.id = p_id;
+  perform public.audit_log_append(
+    v_ctx, 'system', null, 'calendar_retiro_cerrado', 'professionals', v_retiro.professional_id,
+    jsonb_build_object('eventos_sin_borrar', v_quedan));
+  if p_sin_revocar then
+    perform public.audit_log_append(
+      v_ctx, 'system', null, 'google_calendar_revocation_failed', 'professionals', v_retiro.professional_id,
+      jsonb_build_object('motivo', 'retiro'));
+  end if;
+  return v_quedan;
+end
+$$;
+
+-- Como en 20260103005720, más los ids de los retiros.
+create or replace function public.calendar_scrub_targets_core(p_tenant_id uuid, p_end_customer_id uuid, p_actor_type text)
+returns table (integration_id uuid, google_calendar_event_id text)
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_caller_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+begin
+  if p_actor_type is null or p_actor_type not in ('bot', 'staff', 'platform_admin', 'system') then
+    raise exception 'actor_type no autorizado para calendar_scrub_targets'
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  if p_tenant_id is null then
+    raise exception 'tenant_id requerido' using errcode = 'invalid_parameter_value';
+  end if;
+
+  if p_actor_type in ('bot', 'staff') then
+    if v_caller_tenant is null or v_caller_tenant <> p_tenant_id then
+      raise exception 'tenant mismatch: el tenant pedido no es el del contexto'
+        using errcode = 'insufficient_privilege';
+    end if;
+  elsif p_actor_type = 'system' then
+    if not exists (select 1 from public.list_tenants_due_for_purge() l where l.tenant_id = p_tenant_id) then
+      raise exception 'purga rechazada: el tenant no está inactive con el período de gracia vencido'
+        using errcode = 'check_violation';
+    end if;
+  end if;
+
+  -- Eventos de los turnos del negocio (o solo los de la ficha): el id guardado, o el determinístico si no se guardó.
+  -- Sin conexión actual del profesional (integration_id nulo) el evento solo sale si hubo conexión: la registra
+  -- calendar_conexiones, o la prueba un id de evento guardado en el turno.
+  return query
+    select distinct x.integ, x.evento
+      from (
+        select (select ti.id
+                  from public.tenant_integrations ti
+                 where ti.tenant_id = b.tenant_id
+                   and ti.integration_type = 'google_calendar'
+                   and ti.professional_id = b.professional_id) as integ,
+               coalesce(b.google_calendar_event_id, b.calendar_id_traspaso, replace(b.id::text, '-', '')) as evento,
+               b.professional_id as profesional,
+               b.google_calendar_event_id as guardado
+          from public.bookings b
+         where b.tenant_id = p_tenant_id
+           and (b.google_calendar_event_id is not null or b.status <> 'pending')
+           and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
+        union all
+        -- Los ids que un retiro todavía no borró, o no pudo borrar: el turno ya se crea con otro.
+        select (select ti.id
+                  from public.tenant_integrations ti
+                 where ti.tenant_id = r.tenant_id
+                   and ti.integration_type = 'google_calendar'
+                   and ti.professional_id = r.professional_id),
+               e.event_id,
+               r.professional_id,
+               e.event_id
+          from public.calendar_retiro_eventos e
+          join public.calendar_retiros r on r.id = e.retiro_id and r.tenant_id = e.tenant_id
+          join public.bookings b on b.tenant_id = e.tenant_id and b.id = e.booking_id
+         where e.tenant_id = p_tenant_id
+           and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
+      ) x
+     where x.integ is not null
+        or x.guardado is not null
+        or exists (select 1
+                     from public.calendar_conexiones c
+                    where c.tenant_id = p_tenant_id and c.professional_id = x.profesional)
+     order by 2, 1;
 end
 $$;

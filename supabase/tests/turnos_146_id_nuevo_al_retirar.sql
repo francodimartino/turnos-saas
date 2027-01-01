@@ -2,9 +2,9 @@
 --
 -- Qué prueba: los turnos que entran al retiro cambian `calendar_id_traspaso` y el retiro se lleva los ids anteriores, no
 -- los nuevos; los pasados, sin confirmar, cancelados sin evento, de otro perfil y de otro negocio no cambian; y volver a
--- conectar no encola nada.
+-- conectar no encola nada. Lo que el retiro no pudo borrar queda anotado y anonimizar lo alcanza por la conexión nueva.
 begin;
-select plan(6);
+select plan(9);
 
 insert into public.tenants (id, name, slug, status) values
   ('00000000-0000-0000-0000-0000014600a1', 'A', 'id-al-retirar-a', 'active'),
@@ -88,5 +88,19 @@ select is(
   (select count(*) from public.bookings b join antes a using (id)
     where b.calendar_id_traspaso is distinct from a.calendar_id_traspaso), 2::bigint,
   'ni vuelve a cambiar ids');
+-- El retiro se cierra sin haber podido borrar nada, con la cuenta ya vuelta a conectar.
+update public.calendar_retiros set proximo_intento_at = now() - interval '1 second'
+ where tenant_id = '00000000-0000-0000-0000-0000014600a1';
+select is((select public.cerrar_retiro_calendar(c.id, c.intentos) from public.reclamar_retiro_calendar(600) c), 2,
+  'quedan dos turnos con su evento sin borrar');
+select is((select count(*) from public.calendar_retiro_eventos
+            where tenant_id = '00000000-0000-0000-0000-0000014600a1'), 4::bigint, 'y sus ids siguen anotados');
+select ok((select count(*) = 4 from public.calendar_scrub_targets_core(
+             '00000000-0000-0000-0000-0000014600a1', '00000000-0000-0000-0000-0000014600f1', 'staff') t
+            join public.tenant_integrations ti on ti.id = t.integration_id
+           where ti.professional_id = '00000000-0000-0000-0000-0000014600b1'
+             and t.google_calendar_event_id in ('guardado146', 'tr146-uno', '00000000000000000000000001460052',
+               substr(encode(sha256(convert_to(replace('00000000-0000-0000-0000-000001460051', '-', '') || ':guardado146', 'UTF8')), 'hex'), 1, 32))),
+  'anonimizar al cliente alcanza los eventos viejos por la conexion nueva');
 select * from finish();
 rollback;

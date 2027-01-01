@@ -114,3 +114,42 @@ async def test_tras_una_baja_mover_cancelar_y_reservar_deja_cada_evento_una_sola
     await _sincronizar(enviador, cuentas)
     assert list(cuentas.anterior.eventos) == [ids[1]]
     assert await _pedidos_pendientes(db_superuser, d) == 0
+
+
+async def test_un_retiro_todavia_pendiente_no_borra_lo_creado_despues_de_reconectar(
+    atendiendo, conectar_como, db_superuser
+):
+    d, cuentas, enviador = atendiendo
+    await db_superuser.execute("update public.tenant_users set is_active = false where id = $1", d["staff"])
+    await db_superuser.execute("update public.tenant_users set is_active = true where id = $1", d["staff"])
+    await _conectar(conectar_como, d, "anterior")
+    await _mover(db_superuser, d, d["movido"], 10)
+    await _sincronizar(enviador, cuentas)
+    nuevo = (await _ids_de_evento(db_superuser, d, d["movido"]))[0]
+    await _retirar(db_superuser, enviador, cuentas, d)
+    await _sincronizar(enviador, cuentas)
+    assert list(cuentas.anterior.eventos) == [nuevo]
+
+
+async def test_lo_que_el_retiro_no_pudo_borrar_lo_alcanza_anonimizar_al_volver_la_cuenta(
+    atendiendo, conectar_como, db_superuser
+):
+    d, cuentas, enviador = atendiendo
+    viejos = await _ids_de_evento(db_superuser, d)
+    await db_superuser.execute("update public.tenant_users set is_active = false where id = $1", d["staff"])
+    await db_superuser.execute("update public.calendar_retiros set vence_at = now() where tenant_id = $1", d["tenant"])
+    cuentas.anterior.errores = [503] * 20
+    await _retirar(db_superuser, enviador, cuentas, d)
+    cuentas.anterior.errores = []
+    assert len(cuentas.anterior.eventos) == 3
+    await db_superuser.execute("update public.tenant_users set is_active = true where id = $1", d["staff"])
+    await _conectar(conectar_como, d, "anterior")
+    integracion = await db_superuser.fetchval(
+        "select id from public.tenant_integrations where tenant_id = $1", d["tenant"]
+    )
+    async with db_superuser.transaction():
+        await db_superuser.execute("select set_config('app.current_tenant_id', $1, true)", str(d["tenant"]))
+        filas = await db_superuser.fetch(
+            "select * from public.calendar_scrub_targets_core($1, $2, 'staff')", d["tenant"], d["cliente"]
+        )
+    assert {(integracion, viejo) for viejo in viejos} <= {tuple(f) for f in filas}
