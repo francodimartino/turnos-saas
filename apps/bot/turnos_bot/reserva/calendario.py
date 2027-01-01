@@ -53,15 +53,14 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
         except ErrorConfiguracionCalendar:
             logger.warning("calendario_no_configurado")
             return
+        propio = id_para_crear(booking_id, fila["calendar_id_traspaso"])  # el mismo que usan el dashboard y el enviador
         evento = evento_de_turno(
             servicio=fila["servicio"],
             cliente_nombre=fila["cliente"],
             cliente_anonimizado=False,
             inicio=fila["inicio"],
             fin=fila["fin"],
-            id_a_crear=id_para_crear(
-                booking_id, fila["calendar_id_traspaso"]
-            ),  # el mismo id que usan el dashboard y el enviador
+            id_a_crear=propio,
         )
         persona = fila["professional_id"]
         try:
@@ -69,7 +68,7 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
         except ErrorCalendar as error:
             # Google pudo crearlo aunque la respuesta no haya llegado.
             if await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona):
-                await retirar_del_anterior(conn, servicio, tenant_id, booking_id, persona, evento.id_a_crear)
+                await retirar_del_anterior(conn, servicio, tenant_id, booking_id, persona, propio)
             fallo = error
         else:
             if resultado.accion is AccionSync.CREADO and resultado.event_id:
