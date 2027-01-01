@@ -466,9 +466,7 @@ async def mover(conn: Any, sesion: SesionDashboard, turno_id: uuid.UUID, datos: 
         nonlocal quien
         quien = await _bloquear_quien_atiende(conn, sesion.tenant_id, turno_id)
 
-    fila = await autorizar_y_cargar(
-        conn, sesion, turno_id, profesional_vinculado=False, antes_de_bloquear=retener
-    )
+    fila = await autorizar_y_cargar(conn, sesion, turno_id, profesional_vinculado=False, antes_de_bloquear=retener)
     _exigir_estado(fila, ("confirmed",), "mover")
     await _exigir_que_atienda(conn, sesion.tenant_id, fila, quien)
     inicio = datos.start_at
