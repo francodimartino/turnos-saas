@@ -9,7 +9,8 @@ publica lo que subió la persona sino una copia nueva:
   no sobrevive ningún bloque que no sea de píxeles: EXIF (con la ubicación GPS de una foto de celular), XMP,
   comentarios, perfil de color ni datos pegados al final. La orientación del EXIF se aplica antes de descartarlo.
 
-La decodificación es CPU pura y bloqueante: `reencodificar_logo` es sincrónica y el cliente la corre en un hilo.
+La decodificación es CPU pura y bloqueante: `reencodificar_logo` es sincrónica y el cliente la corre en un hilo, de a
+una por proceso porque una imagen grande ocupa mucha memoria al abrirla.
 """
 
 import io
@@ -158,11 +159,15 @@ def reencodificar_logo(contenido: bytes, formato: str, max_bytes: int | None = N
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(contenido)) as origen:
-                _verificar_lado(*origen.size)
-                origen.load()
-                imagen = ImageOps.exif_transpose(origen)
-                imagen.load()
+            imagen: Image.Image = Image.open(io.BytesIO(contenido))
+            _verificar_lado(*imagen.size)
+            imagen.load()
+            # En el mismo objeto: si no, Pillow arma una segunda copia de los píxeles aunque no haya nada que girar.
+            ImageOps.exif_transpose(imagen, in_place=True)
+            if formato == "webp":
+                # El decodificador de WebP retiene sus búferes mientras viva la imagen abierta: con una copia de los
+                # píxeles se sueltan antes de codificar.
+                imagen = imagen.copy()
         _verificar_lado(*imagen.size)
         if imagen.mode.startswith("I"):
             # Gris de 16 bits (`I;16`, `I`): convert("RGB") recortaría cada valor a 255 y la imagen quedaría casi

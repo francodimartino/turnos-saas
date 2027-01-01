@@ -317,6 +317,7 @@ describe("logo: subir y quitar", () => {
     ["cuerpo_demasiado_grande", 413, /por pesar más de 1 MB/],
     ["almacenamiento_no_disponible", 503, /almacenamiento de imágenes no responde/],
     ["settings_demasiado_grandes", 422, /No hay lugar para guardar el logo/],
+    ["logo_ocupado", 429, /El servicio está ocupado/],
     ["no_encontrado", 404, /No se encontró el negocio al subir el logo/],
     ["permiso_denegado", 403, /no tiene permiso para cambiar el logo/],
     ["otro_codigo", 403, /no tiene permiso para cambiar el logo/],

@@ -615,6 +615,8 @@ class ProcesadorOutbox:
             return SalidaFila("enviada" if cerrada else "cerrada", None, [exito])
         try:
             resultado = await self._sincronizador.sincronizar(fila)
+        except ParametrosDeAvisoInvalidos as invalido:
+            return await self._descartar_por_payload(fila, invalido)
         except FalloCalendario as fallo:
             return await self._fallo_de_calendario(fila, fallo)
         except Exception as error:  # noqa: BLE001 - un error inesperado se trata como un fallo transitorio de Calendar
