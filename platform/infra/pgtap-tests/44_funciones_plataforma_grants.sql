@@ -48,7 +48,8 @@ insert into definer_esperadas values
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
   ('listar_negocios_de_cuenta'), ('buscar_cuenta_por_email'), ('aceptar_pertenencia'),
   ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email'),
-  ('aceptar_pertenencias_al_confirmar_email');
+  ('aceptar_pertenencias_al_confirmar_email'),
+  ('reasignacion_de_outbox');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -116,6 +117,7 @@ insert into esperado values
   ('prune_notification_outbox', 'scheduler_job'),
   ('resolve_outbox_delivery', 'enviador'),
   ('registrar_entrega_outbox', 'enviador'), ('registrar_entrega_reclamada', 'enviador'),
+  ('reasignacion_de_outbox', 'enviador'),
   ('encolar_aviso_negocio', 'bot_service'), ('encolar_aviso_negocio', 'dashboard_service'),
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),
