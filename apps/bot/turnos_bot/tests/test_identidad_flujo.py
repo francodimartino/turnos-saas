@@ -309,3 +309,50 @@ async def test_obtener_o_crear_devuelve_el_cliente_completo_o_none_pidiendo_el_d
     ctx = ContextoMensaje(SimpleNamespace(), TENANT, mensaje)
     cliente = await obtener_o_crear_end_customer(ctx)
     assert cliente is not None and cliente.id == id_ and ctx.respuestas == []
+
+
+@pytest.mark.parametrize(
+    "escrito",
+    [
+        "\u200b\u200b",
+        "\u3164",
+        "An\u200ba",
+        "\u202eanA",
+        "Ana\u2066 Prueba\u2069",
+        "Ana\ufeff",
+        "\U0001f600\U0001f600",
+        "12345",
+        "a" * 90 + "\u202e",
+    ],
+)
+async def test_un_nombre_invisible_enganoso_o_sin_letras_se_vuelve_a_pedir_y_no_se_guarda(repo, escrito):
+    t = Turno()
+    await t.decir("hola")
+    await t.decir(telefono=TEL_CRUDO)
+    (fila,) = repo.filas.values()
+    ctx = await t.decir(escrito)
+    assert fila["name"] is None
+    assert [r.texto for r in ctx.respuestas] == [flujo.TEXTO_PEDIR_NOMBRE]
+    assert t.sesion.identidad.paso == "nombre"
+
+
+@pytest.mark.parametrize(
+    ("escrito", "guardado"),
+    [
+        ("  María   de los\nÁngeles ", "María de los Ángeles"),
+        ("Sinéad O'Connor", "Sinéad O'Connor"),
+        ("Jose\u0301", "José"),
+        ("محمد", "محمد"),
+        ("דוד", "דוד"),
+        ("王伟", "王伟"),
+        ("Владимир", "Владимир"),
+    ],
+)
+async def test_un_nombre_legitimo_se_guarda_limpio(repo, escrito, guardado):
+    t = Turno()
+    await t.decir("hola")
+    await t.decir(telefono=TEL_CRUDO)
+    await t.decir(escrito)
+    (fila,) = repo.filas.values()
+    assert fila["name"] == guardado
+    assert t.sesion.identidad is None

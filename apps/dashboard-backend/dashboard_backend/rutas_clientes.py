@@ -8,7 +8,9 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
                                            (cada ficha entregada, en el listado o el detalle, cuenta para la alerta
                                            de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
-  POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
+  GET   /clientes/{id}/unir                `view_bookings`     (con qué email quedaría la ficha al unirla con otra)
+  POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona; con
+                                           `view_bookings`, 409 si queda otro email que el que se mostró)
   POST  /clientes/{id}/telefono/confirmar  `manage_customers`  (dar por comprobado un teléfono escrito en la web; el
                                            409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`)
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
@@ -68,6 +70,7 @@ from dashboard_backend.respuestas_clientes import (
     ClienteFichaOut,
     ClienteOut,
     ListaClientesOut,
+    UnionAnticipadaOut,
     UnionClientesOut,
 )
 
@@ -146,6 +149,8 @@ def _traducir(e: Exception) -> HTTPException:
             "canal_en_conflicto",
             "Las fichas tienen el mismo canal con identificadores distintos y no se pueden unir",
         )
+    if isinstance(e, g.ErrorEmailCambiado):
+        return error_http(409, "email_cambiado", "El email cambió mientras lo mirabas. Revisalo antes de unir.")
     if isinstance(e, g.ErrorTelefonoCambiado):
         return error_http(409, "telefono_cambiado", "El teléfono de esta ficha cambió. Revisalo antes de confirmarlo.")
     if isinstance(e, g.ErrorClienteDuplicado):
@@ -231,10 +236,28 @@ async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) ->
     return await _ficha_segun_permiso(tx, ficha)
 
 
+@router.get("/{cliente_id}/unir", response_model=UnionAnticipadaOut)
+async def anticipar_union(cliente_id: uuid.UUID, absorber_id: uuid.UUID, tx: Ver) -> Any:
+    try:
+        anticipo = await g.anticipar_union(tx.conn, tx.sesion.tenant_id, cliente_id, absorber_id)
+    except _ERRORES as e:
+        raise _traducir(e) from None
+    # Entrega el email de una de las dos: las dos fichas cuentan como leídas.
+    eventos.lectura_clientes(tx.sesion, [str(cliente_id), str(absorber_id)])
+    return anticipo
+
+
 @router.post("/{cliente_id}/unir", response_model=UnionClientesOut)
 async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> Any:
     try:
-        union = await g.unir(tx.conn, tx.sesion.tenant_id, cliente_id, datos.absorber_id)
+        union = await g.unir(
+            tx.conn,
+            tx.sesion.tenant_id,
+            cliente_id,
+            datos.absorber_id,
+            datos.email_mostrado,
+            puede_ver=await _puede_ver(tx),
+        )
     except _ERRORES as e:
         raise _traducir(e) from None
     return {**union, "cliente": await _ficha_segun_permiso(tx, union["cliente"])}

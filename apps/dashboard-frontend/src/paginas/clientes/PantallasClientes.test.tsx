@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sesionDe, type RespuestaFalsa } from "../../test/falsoBackend";
 import { montarConSesion, montarPantalla } from "../../test/montar";
-import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
+import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA, ANTICIPO, elegirFicha } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 import { mirarComoQuedo } from "../../test/sinSaber";
 import { calculado, escribirHoja, pixeles } from "../../test/estilos";
@@ -50,6 +50,8 @@ const RUTAS = {
   "GET /clientes": [LISTA(ANA, BETO)],
   "GET /clientes/c-1": [{ cuerpo: FICHA_ANA }],
   "GET /clientes/c-2": [{ cuerpo: FICHA_BETO }],
+  "GET /clientes/c-1/unir": [ANTICIPO("ana@ejemplo.test")],
+  "GET /clientes/c-2/unir": [ANTICIPO("beto@ejemplo.test")],
   "GET /servicios": [{ cuerpo: [SERVICIO] }],
 };
 
@@ -375,7 +377,7 @@ describe("unir fichas", () => {
     cuerpo: { cliente, absorbida_id: "x", turnos: 1, packs: 0, canales: 0, avisos: 0, registros_envio: 0 },
   });
 
-  it("compara visitas y packs, con la ficha abierta preseleccionada", async () => {
+  it("compara email, visitas y packs, sin nada marcado y con «Unir fichas» apagado", async () => {
     const { u } = montar({
       "GET /clientes/c-1": [{ cuerpo: { ...FICHA_ANA, visitas: 7 } }],
       "GET /clientes/c-2": [{ cuerpo: { ...FICHA_BETO, visitas: 1 } }],
@@ -384,8 +386,13 @@ describe("unir fichas", () => {
     const hoja = await llegarAElegir(u);
     expect(hoja).toContainElement(document.activeElement as HTMLElement);
     await waitFor(() => expect(within(hoja).getByRole("radio", { name: /Ana/ })).toHaveAccessibleName(/7 visitas · 1 pack$/));
-    expect(within(hoja).getByRole("radio", { name: /Beto/ })).toHaveAccessibleName(/1 visita · 0 packs$/);
-    expect(within(hoja).getByRole("radio", { name: /Ana/ })).toBeChecked();
+    expect(within(hoja).getByRole("radio", { name: /Beto/ })).toHaveAccessibleName(/Sin email · 1 visita$/);
+    for (const opcion of within(hoja).getAllByRole("radio")) expect(opcion).not.toBeChecked();
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    expect(hoja).toHaveTextContent("No se puede deshacer.");
+    // Una sola salida, y es la resaltada.
+    expect(within(hoja).getByRole("button", { name: "Volver" })).toHaveClass("clientes-primario");
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toHaveClass("clientes-contorno");
   });
 
   it("si no se pueden leer las visitas o los packs lo dice", async () => {
@@ -397,14 +404,16 @@ describe("unir fichas", () => {
   it("se puede dejar la otra: se une hacia ella y se abre su ficha", async () => {
     const { backend, u } = montar({ "POST /clientes/c-2/unir": [UNIDAS(FICHA_BETO)] });
     const hoja = await llegarAElegir(u);
-    await u.click(within(hoja).getByRole("radio", { name: /Beto/ }));
-    expect(hoja).toHaveTextContent(/pasan a «Beto Gómez»/);
+    await elegirFicha(u, hoja, /Beto/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     // El título toma el foco un instante después de dibujarse.
     const titulo = await screen.findByRole("heading", { name: "Beto Gómez" });
     await waitFor(() => expect(titulo).toHaveFocus());
     expect(screen.getByText(/Las fichas se unieron/)).toBeInTheDocument();
-    expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-2/unir")?.cuerpo).toEqual({ absorber_id: "c-1" });
+    expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-2/unir")?.cuerpo).toEqual({
+      absorber_id: "c-1",
+      email_mostrado: "beto@ejemplo.test",
+    });
     expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(0);
     // El aviso es de esa ficha: no aparece en otra.
     await u.click(screen.getByRole("button", { name: "Ver Ana Pérez" }));
@@ -412,12 +421,120 @@ describe("unir fichas", () => {
     expect(screen.queryByText(/Las fichas se unieron/)).not.toBeInTheDocument();
   });
 
+  it("el email que muestra es el que anticipa el servidor para la ficha elegida, no el de su renglón", async () => {
+    const { backend, u } = montar({
+      "GET /clientes/c-1/unir": [ANTICIPO("otra@ejemplo.test")],
+      "GET /clientes/c-2/unir": [ANTICIPO(null)],
+    });
+    const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
+    expect(within(hoja).getByText("otra@ejemplo.test")).toBeInTheDocument();
+    expect(backend.llamadas.find((l) => l.clave === "GET /clientes/c-1/unir")?.url).toContain("absorber_id=c-2");
+    await elegirFicha(u, hoja, /Beto/);
+    // Sin ningún email no se muestra el recuadro, ni queda el de la elección anterior.
+    expect(hoja).not.toHaveTextContent("Con este email");
+    expect(backend.llamadas.find((l) => l.clave === "GET /clientes/c-2/unir")?.url).toContain("absorber_id=c-1");
+  });
+
+  it("hasta saber el email no deja unir, ni muestra el de otra elección", async () => {
+    const envio = retenida(ANTICIPO("tarde@ejemplo.test"));
+    const { u } = montar({ "GET /clientes/c-2/unir": envio.manejador });
+    const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
+    await u.click(within(hoja).getByRole("radio", { name: /Beto/ }));
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    expect(hoja).not.toHaveTextContent("Con este email");
+    // La respuesta de Beto llega cuando ya se volvió a Ana: no pisa nada.
+    await elegirFicha(u, hoja, /Ana/);
+    await act(async () => envio.soltar());
+    expect(hoja).not.toHaveTextContent("tarde@ejemplo.test");
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeEnabled();
+  });
+
+  it("si no se pueden unir lo explica, sin mostrar ningún email", async () => {
+    const { u } = montar({ "GET /clientes/c-1/unir": [ANTICIPO(null, true)] });
+    const hoja = await llegarAElegir(u);
+    await u.click(within(hoja).getByRole("radio", { name: /Ana/ }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent(/dos emails verificados\). No se pueden unir/);
+    expect(hoja).not.toHaveTextContent("Con este email");
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+  });
+
+  it("si no se puede saber el email, no deja unir y permite reintentar", async () => {
+    const { u } = montar({ "GET /clientes/c-1/unir": [FALLO, ANTICIPO("ana@ejemplo.test")] });
+    const hoja = await llegarAElegir(u);
+    await u.click(within(hoja).getByRole("radio", { name: /Ana/ }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent(
+      "No pudimos ver con qué email se va a entrar. Probá de nuevo.",
+    );
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    await u.click(within(hoja).getByRole("button", { name: "Reintentar" }));
+    expect(await within(hoja).findByText("ana@ejemplo.test")).toBeInTheDocument();
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeEnabled();
+  });
+
+  const EMAIL_CAMBIADO = { status: 409, cuerpo: { detail: { codigo: "email_cambiado", mensaje: "x" } } };
+
+  it.each([
+    ["ana@ejemplo.test", "nuevo@ejemplo.test"],
+    [null, "recien@ejemplo.test"],
+  ])("si el email cambió (había %s) no une: avisa, muestra %s y pide confirmar de nuevo", async (antes, despues) => {
+    const nuevo = retenida(ANTICIPO(despues));
+    let pedidos = 0;
+    const { backend, u } = montar({
+      "GET /clientes/c-1/unir": () => (pedidos++ === 0 ? ANTICIPO(antes) : nuevo.manejador()),
+      "POST /clientes/c-1/unir": [EMAIL_CAMBIADO, UNIDAS(FICHA_ANA)],
+    });
+    const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await within(hoja).findByRole("alert")).toHaveTextContent(
+      "El email cambió mientras lo mirabas. Revisalo antes de unir.",
+    );
+    // Hasta que llegue el email nuevo no se puede confirmar ni queda el viejo a la vista.
+    expect(within(hoja).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    expect(hoja).not.toHaveTextContent("Con este email");
+    await act(async () => nuevo.soltar());
+    expect(await within(hoja).findByText(despues)).toBeInTheDocument();
+    expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(1);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    expect(await screen.findByText(/Las fichas se unieron/)).toBeInTheDocument();
+    const envios = backend.llamadas.filter((l) => l.clave === "POST /clientes/c-1/unir").map((l) => l.cuerpo);
+    expect(envios).toEqual([
+      { absorber_id: "c-2", email_mostrado: antes },
+      { absorber_id: "c-2", email_mostrado: despues },
+    ]);
+  });
+
+  it.each([
+    ["nuevo@ejemplo.test", /Ana Pérez.*nuevo@ejemplo\.test/],
+    [null, /Ana Pérez.*Sin email/],
+  ])("tras el aviso, los renglones se vuelven a pedir y no queda el email viejo (ahora %s)", async (despues, renglon) => {
+    let cambiado = false;
+    const { u } = montar({
+      "GET /clientes/c-1": () => ({ cuerpo: { ...FICHA_ANA, email: cambiado ? despues : FICHA_ANA.email } }),
+      "POST /clientes/c-1/unir": () => {
+        cambiado = true;
+        return EMAIL_CAMBIADO;
+      },
+    });
+    const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
+    expect(within(hoja).getByRole("radio", { name: /Ana/ })).toHaveAccessibleName(/ana@ejemplo\.com/);
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    await waitFor(() => expect(within(hoja).getByRole("radio", { name: /Ana/ })).toHaveAccessibleName(renglon));
+    expect(within(hoja).getByRole("radio", { name: /Ana/ })).not.toHaveAccessibleName(/ana@ejemplo\.com/);
+    expect(within(hoja).getByRole("radio", { name: /Beto/ })).toHaveAccessibleName(/Sin email/);
+  });
+
   it("con la unión en curso avisa y no deja salir; el error no queda para la próxima", async () => {
     const envio = retenida({ status: 409, cuerpo: { detail: { codigo: "canal_en_conflicto", mensaje: "x" } } });
     const { u } = montar({ "POST /clientes/c-1/unir": envio.manejador });
     const hoja = await llegarAElegir(u);
+    await elegirFicha(u, hoja, /Ana/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     expect(within(hoja).getByRole("button", { name: "Uniendo…" })).toBeDisabled();
+    expect(within(hoja).getByRole("button", { name: "Volver" })).toBeDisabled();
     await u.keyboard("{Escape}");
     expect(hoja).toBeInTheDocument();
     envio.soltar();
@@ -526,7 +643,7 @@ describe("sin conexión o con el servidor caído al guardar", () => {
     const hoja = screen.getByRole("dialog");
     await u.click(within(hoja).getByRole("button", { name: "Buscar ficha" }));
     await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
-    await u.click(within(hoja).getByRole("radio", { name: /Beto/ }));
+    await elegirFicha(u, hoja, /Beto/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     return () => expect(within(hoja).getByRole("radio", { name: /Beto/ })).toBeChecked();
   }
@@ -707,6 +824,7 @@ describe("el foco después de guardar", () => {
     const hoja = screen.getByRole("dialog");
     await u.click(within(hoja).getByRole("button", { name: "Buscar ficha" }));
     await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    await elegirFicha(u, hoja, /Ana/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     expect(await screen.findByText(/Las fichas se unieron/)).toHaveFocus();
   });
@@ -859,6 +977,7 @@ describe("esperas, vacíos y avisos que faltaban", () => {
     const fila = await within(hoja).findByRole("button", { name: "Elegir a Sin nombre" });
     expect(fila).toHaveAccessibleDescription("sin teléfono ni email");
     await u.click(fila);
+    await elegirFicha(u, hoja, /Ana/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     expect(await within(hoja).findByRole("alert")).toHaveTextContent("No se pudo unir las fichas. Probá de nuevo.");
   });
@@ -868,6 +987,7 @@ describe("esperas, vacíos y avisos que faltaban", () => {
     const hoja = await abrirBusqueda(u);
     await buscar(u, hoja);
     await u.click(await within(hoja).findByRole("button", { name: "Elegir a Beto Gómez" }));
+    await elegirFicha(u, hoja, /Ana/);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     expect(await within(hoja).findByRole("alert")).toHaveTextContent("No tenés permiso para unir fichas.");
   });

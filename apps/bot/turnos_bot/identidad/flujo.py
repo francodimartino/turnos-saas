@@ -19,6 +19,7 @@ import json
 import uuid
 
 from platform_notifications import Boton
+from turnos_dominio.nombres import NombreNoValido, limpiar_nombre
 from turnos_telefonos import TelefonoInvalido, normalizar_e164
 
 from turnos_bot import eventos
@@ -179,13 +180,23 @@ async def _paso_telefono(ctx: ContextoMensaje) -> None:
         ctx.responder(TEXTO_PEDIR_NOMBRE)
 
 
+def _nombre_escrito(texto: str | None) -> str | None:
+    """El nombre listo para guardar, o `None` si no sirve (la misma limpieza que la web de reservas)."""
+    try:
+        entero = limpiar_nombre(" ".join((texto or "").split()))
+        # El recorte puede dejar afuera las únicas letras: se comprueba otra vez lo que se guarda.
+        return limpiar_nombre(entero[:LARGO_MAXIMO_NOMBRE]) if entero else None
+    except NombreNoValido:
+        return None
+
+
 async def _paso_nombre(ctx: ContextoMensaje) -> None:
-    nombre = " ".join((ctx.mensaje.texto or "").split())
+    nombre = _nombre_escrito(ctx.mensaje.texto)
     cliente = await _cliente_activo(ctx)
-    if not nombre or cliente is None:
+    if nombre is None or cliente is None:
         ctx.responder(TEXTO_PEDIR_NOMBRE)
         return
-    await repositorio.guardar_nombre(ctx.conn, ctx.tenant_id, cliente.id, nombre[:LARGO_MAXIMO_NOMBRE])
+    await repositorio.guardar_nombre(ctx.conn, ctx.tenant_id, cliente.id, nombre)
     _cerrar_paso(ctx)
     ctx.responder(TEXTO_REGISTRADO)
 

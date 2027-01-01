@@ -10,8 +10,8 @@ import { UnirCliente } from "./UnirCliente";
 type Paso =
   | { que: "cerrado" }
   | { que: "pregunta" }
-  /** El número ya está en otra ficha. Sin nombre cuando quien mira no puede ver clientes. */
-  | { que: "repetido"; otraId: string | null; otraNombre: string | null };
+  /** El número ya está en otra ficha. Sin nombre cuando quien mira no puede ver clientes; `otra`, si se pudo leer. */
+  | { que: "repetido"; otraNombre: string | null; otra: ClienteFicha | null };
 
 const texto = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
 
@@ -34,6 +34,17 @@ interface Props {
   /** El número de la ficha ya no es el que se vio, o no se sabe cómo quedó: hay que volver a pedirla. */
   alRevisar: () => void;
   alUnir: (resultado: ResultadoUnion) => void;
+}
+
+/** Una de las dos fichas con el mismo número. `email` sin definir: no se pudo leer y no se afirma nada. */
+function Recuadro({ titulo, nombre, email }: { titulo: string; nombre: string | null; email?: string | null | undefined }) {
+  return (
+    <div className="clientes-recuadro">
+      <span>{titulo}</span>
+      <strong>{nombre ?? "Sin nombre"}</strong>
+      {email !== undefined && <span>{email || "Sin email"}</span>}
+    </div>
+  );
 }
 
 /** Dar por bueno un teléfono que la persona escribió sola, con pregunta previa. Nunca une fichas por su cuenta. */
@@ -78,7 +89,11 @@ export function ConfirmarTelefono({ cliente, puedeUnir, alConfirmar, alRevisar, 
         cerrar();
         setSinSaber(true);
       } else if (codigo === "cliente_duplicado" && e instanceof ErrorApi) {
-        setPaso({ que: "repetido", otraId: texto(e.detalle.cliente_id), otraNombre: texto(e.detalle.cliente_nombre) });
+        const otraId = texto(e.detalle.cliente_id);
+        const otraNombre = texto(e.detalle.cliente_nombre);
+        // Sin nombre es que no puede ver clientes: tampoco se pide la ficha.
+        const otra = otraId && otraNombre ? await detalleCliente(otraId).catch(() => null) : null;
+        setPaso({ que: "repetido", otraNombre, otra });
       } else if (codigo === "telefono_cambiado") {
         cerrar();
         setResultado("cambiado");
@@ -89,14 +104,8 @@ export function ConfirmarTelefono({ cliente, puedeUnir, alConfirmar, alRevisar, 
     setTrabajando(false);
   }
 
-  /** Con la otra ficha a la vista se elige cuál queda; si no se puede leer, se la busca. */
-  async function irAUnir(otraId: string | null, conNombre: boolean) {
-    if (ocupado.current) return;
-    ocupado.current = true;
-    setTrabajando(true);
-    const otra = otraId && conNombre ? await detalleCliente(otraId).catch(() => null) : null;
-    ocupado.current = false;
-    setTrabajando(false);
+  /** Con la otra ficha a la vista se elige cuál queda; si no se pudo leer, se la busca. */
+  function irAUnir(otra: ClienteFicha | null) {
     cerrar();
     setUnion({ otra });
   }
@@ -144,17 +153,23 @@ export function ConfirmarTelefono({ cliente, puedeUnir, alConfirmar, alRevisar, 
       {paso.que === "repetido" && (
         <HojaDePregunta
           key="repetido"
-          titulo="Ese teléfono ya está en otra ficha."
+          titulo="Ese número ya está en otra ficha."
           confirmar={puedeUnir ? "Unir fichas" : "Volver"}
           volver="Volver"
-          ocupado={trabajando}
+          prudente
           seguir={puedeUnir ? cerrar : undefined}
-          salir={puedeUnir ? () => void irAUnir(paso.otraId, paso.otraNombre !== null) : cerrar}
+          salir={puedeUnir ? () => irAUnir(paso.otra) : cerrar}
         >
-          <p className="clientes-repetido">
-            {formatearTelefono(numero)} figura en {paso.otraNombre ? `la ficha de ${paso.otraNombre}` : "otra ficha"}.
+          <p>
+            <strong>{formatearTelefono(numero)}</strong> lo escribió quien reservó. Nadie lo comprobó.
           </p>
-          {puedeUnir && <p>Si son la misma persona, uní las dos fichas.</p>}
+          <Recuadro titulo="Quien reservó" nombre={cliente.name} email={cliente.email} />
+          {paso.otraNombre !== null && (
+            <Recuadro titulo="Ficha que ya tiene ese número" nombre={paso.otraNombre} email={paso.otra?.email} />
+          )}
+          <p className="clientes-repetido">
+            Que coincida el número no prueba que sea la misma persona. Confirmalo antes de unir.
+          </p>
         </HojaDePregunta>
       )}
       {union && (

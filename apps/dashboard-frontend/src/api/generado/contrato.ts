@@ -376,7 +376,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Anticipar Union */
+        get: operations["anticipar_union_clientes__cliente_id__unir_get"];
         put?: never;
         /** Unir */
         post: operations["unir_clientes__cliente_id__unir_post"];
@@ -2835,6 +2836,13 @@ export interface components {
              */
             start_at: string;
         };
+        /** UnionAnticipadaOut */
+        UnionAnticipadaOut: {
+            /** Email */
+            email: string | null;
+            /** En Conflicto */
+            en_conflicto: boolean;
+        };
         /** UnionClientes */
         UnionClientes: {
             /**
@@ -2842,6 +2850,8 @@ export interface components {
              * Format: uuid
              */
             absorber_id: string;
+            /** Email Mostrado */
+            email_mostrado: string | null;
         };
         /** UnionClientesOut */
         UnionClientesOut: {
@@ -3666,6 +3676,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClienteOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    anticipar_union_clientes__cliente_id__unir_get: {
+        parameters: {
+            query: {
+                absorber_id: string;
+            };
+            header?: never;
+            path: {
+                cliente_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnionAnticipadaOut"];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */

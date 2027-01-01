@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
-import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA } from "./datosDePrueba";
+import { instalarClientes, VISITAS_DE_FICHA, VISITAS_DE_FILA, ANTICIPO, elegirFicha } from "./datosDePrueba";
 import { PaginaClientes } from "./PaginaClientes";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -147,30 +147,51 @@ describe("teléfono sin comprobar", () => {
 
 describe("el número ya está en otra ficha", () => {
   const duplicado = (extra: object) => rechazo(409, "cliente_duplicado", extra);
+  const REPETIDA = { cliente_id: ID_OTRA, cliente_nombre: "Beto Inventado" };
+  const TITULO = "Ese número ya está en otra ficha.";
+  const RUTAS_OTRA = {
+    [CONFIRMAR]: duplicado(REPETIDA),
+    [`GET /clientes/${ID_OTRA}`]: [ficha({ ...OTRA, email: "beto@ejemplo.test" })],
+    "GET /clientes/c-1/unir": [ANTICIPO("beto@ejemplo.test")],
+  };
+  const repetido = () => screen.findByRole("alertdialog", { name: TITULO });
+  const recuadro = (hoja: HTMLElement, titulo: string) => within(hoja).getByText(titulo).parentElement as HTMLElement;
 
-  it("dice en cuál y al pedir unir abre «¿Cuál ficha queda?» con las dos puestas, sin unir solo", async () => {
-    const { backend, u } = await abrirFicha({
-      [CONFIRMAR]: duplicado({ cliente_id: ID_OTRA, cliente_nombre: "Beto Inventado" }),
-      [`GET /clientes/${ID_OTRA}`]: [ficha(OTRA)],
-    });
+  it("avisa que nadie comprobó el número, muestra las dos fichas y propone volver", async () => {
+    const { u } = await abrirFicha(RUTAS_OTRA);
     await confirmar(u);
-    const hoja = await screen.findByRole("alertdialog", { name: "Ese teléfono ya está en otra ficha." });
-    expect(hoja).toHaveTextContent("+54 9 11 0000-0001 figura en la ficha de Beto Inventado.");
-    expect(hoja).toHaveTextContent("Si son la misma persona, uní las dos fichas.");
-    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
+    const hoja = await repetido();
+    expect(hoja).toHaveTextContent("+54 9 11 0000-0001 lo escribió quien reservó. Nadie lo comprobó.");
+    expect(recuadro(hoja, "Quien reservó")).toHaveTextContent("Ana InventadaSin email");
+    expect(recuadro(hoja, "Ficha que ya tiene ese número")).toHaveTextContent("Beto Inventadobeto@ejemplo.test");
+    expect(hoja).toHaveTextContent(
+      "Que coincida el número no prueba que sea la misma persona. Confirmalo antes de unir.",
+    );
+    const [volver, unir] = within(hoja).getAllByRole("button");
+    expect(volver).toHaveTextContent("Volver");
+    expect(volver).toHaveClass("ui-boton-primario");
+    expect(volver).toHaveFocus();
+    expect(unir).toHaveTextContent("Unir fichas");
+    expect(unir).toHaveClass("ui-boton-secundario");
+  });
+
+  it("al pedir unir abre «¿Cuál ficha queda?» sin nada marcado y sin unir solo", async () => {
+    const { backend, u } = await abrirFicha(RUTAS_OTRA);
+    await confirmar(u);
+    await u.click(within(await repetido()).getByRole("button", { name: "Unir fichas" }));
     const union = await screen.findByRole("dialog", { name: "¿Cuál ficha queda?" });
-    expect(within(union).getByRole("radio", { name: /Ana Inventada/ })).toBeChecked();
-    expect(within(union).getByRole("radio", { name: /Beto Inventado/ })).toBeInTheDocument();
+    for (const opcion of within(union).getAllByRole("radio")) expect(opcion).not.toBeChecked();
+    expect(within(union).getByRole("button", { name: "Unir fichas" })).toBeDisabled();
+    expect(union).not.toHaveTextContent("Con este email");
     expect(backend.cuantas("POST /clientes/c-1/unir")).toBe(0);
     await u.click(within(union).getByRole("button", { name: "Volver" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(boton()).toHaveFocus();
   });
 
   it("al unir, si queda la ficha abierta y sigue sin comprobar, el botón sigue ahí", async () => {
     const { backend, u } = await abrirFicha({
-      [CONFIRMAR]: duplicado({ cliente_id: ID_OTRA, cliente_nombre: "Beto Inventado" }),
-      [`GET /clientes/${ID_OTRA}`]: [ficha(OTRA)],
+      ...RUTAS_OTRA,
       "POST /clientes/c-1/unir": () => ({
         cuerpo: { cliente: { ...ANA, extra_data: {} }, movidos: { turnos: 0, packs: 0, canales: 0, avisos: 0 } },
       }),
@@ -178,39 +199,45 @@ describe("el número ya está en otra ficha", () => {
     await confirmar(u);
     await u.click(await screen.findByRole("button", { name: "Unir fichas" }));
     const union = await screen.findByRole("dialog", { name: "¿Cuál ficha queda?" });
+    await elegirFicha(u, union, /Ana/);
     await u.click(within(union).getByRole("button", { name: "Unir fichas" }));
     await screen.findByText("Las fichas se unieron. La otra ficha quedó anonimizada.");
     expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-1/unir")?.cuerpo).toEqual({
       absorber_id: ID_OTRA,
+      email_mostrado: "beto@ejemplo.test",
     });
     await waitFor(() => expect(boton()).toBeInTheDocument());
   });
 
-  it("sin el nombre (no puede ver clientes) no lo inventa y unir abre el buscador", async () => {
-    const { u } = await abrirFicha({ [CONFIRMAR]: duplicado({ cliente_id: ID_OTRA }) });
+  it("sin el nombre (no puede ver clientes) no muestra nada de la otra ficha y unir abre el buscador", async () => {
+    const { backend, u } = await abrirFicha({ [CONFIRMAR]: duplicado({ cliente_id: ID_OTRA }) });
     await confirmar(u);
-    const hoja = await screen.findByRole("alertdialog", { name: "Ese teléfono ya está en otra ficha." });
-    expect(hoja).toHaveTextContent("+54 9 11 0000-0001 figura en otra ficha.");
+    const hoja = await repetido();
+    expect(within(hoja).queryByText("Ficha que ya tiene ese número")).not.toBeInTheDocument();
+    expect(backend.cuantas(`GET /clientes/${ID_OTRA}`)).toBe(0);
     await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     const union = await screen.findByRole("dialog", { name: "¿Con cuál la unís?" });
     expect(within(union).getByRole("search")).toBeInTheDocument();
   });
 
-  it("si la otra ficha no se puede leer, abre el buscador", async () => {
+  it("si la otra ficha no se puede leer, no afirma que no tiene email y unir abre el buscador", async () => {
     const { u } = await abrirFicha({
-      [CONFIRMAR]: duplicado({ cliente_id: ID_OTRA, cliente_nombre: "Beto Inventado" }),
+      [CONFIRMAR]: duplicado(REPETIDA),
       [`GET /clientes/${ID_OTRA}`]: rechazo(404, "cliente_no_encontrado"),
     });
     await confirmar(u);
-    await u.click(await screen.findByRole("button", { name: "Unir fichas" }));
+    const hoja = await repetido();
+    expect(recuadro(hoja, "Ficha que ya tiene ese número").textContent).toBe(
+      "Ficha que ya tiene ese númeroBeto Inventado",
+    );
+    await u.click(within(hoja).getByRole("button", { name: "Unir fichas" }));
     await screen.findByRole("dialog", { name: "¿Con cuál la unís?" });
   });
 
   it("Volver deja todo como estaba", async () => {
     const { u } = await abrirFicha({ [CONFIRMAR]: duplicado({ cliente_id: ID_OTRA }) });
     await confirmar(u);
-    const hoja = await screen.findByRole("alertdialog", { name: "Ese teléfono ya está en otra ficha." });
-    await u.click(within(hoja).getByRole("button", { name: "Volver" }));
+    await u.click(within(await repetido()).getByRole("button", { name: "Volver" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByText("Sin comprobar")).toBeInTheDocument();
     expect(boton()).toHaveFocus();

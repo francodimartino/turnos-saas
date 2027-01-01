@@ -76,7 +76,7 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   amarillo con "{n} en lista de espera". En el panel queda elegido el primero de esos; si no hay ninguno, nada. "Ofrecer este hueco" (con `approve_bookings`, si el servidor lo marca ofrecible) abre la hoja de mensajes; a
   quién escribirle lo decide el servidor. "Lista de espera avisada" se recuerda solo mientras se está en ese día: la API
   no lista los avisos enviados. Si `/agenda` falla, los turnos se ven igual y se puede reintentar.
-- "Mandar recordatorio" en un turno confirmado que no empezó usa la misma hoja de Hoy (`compartido/mensajes/`); con
+- "Mandar recordatorio" en un turno confirmado que no empezó y sin pedido de cambio sin resolver usa la misma hoja de Hoy (`compartido/mensajes/`); con
   `recordatorio_enviado` dice "Recordatorio enviado".
 - El estado `confirmed` se lee "Agendado". Si el cliente confirmó desde su enlace (`cliente_confirmo`), la grilla y la
   semana en columnas muestran "✓" antes del nombre y el talón "✓ Viene", con el recordatorio como botón secundario. La
@@ -165,11 +165,14 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
     (`compartido/ui/Hoja.tsx`): se cierran con Escape, con su botón o tocando el velo (no con un pedido en curso) y
     devuelven el foco a lo que las abrió. En alta, edición y asignar pack, salir con algo cambiado (también con Atrás,
     cerrando la pestaña o siguiendo "Ver el cliente existente") pregunta antes.
-  - Unir con otra ficha (`manage_customers`): se busca la otra, se elige cuál queda (la abierta viene marcada) y se
-    confirma. La otra ficha queda anonimizada.
+  - Unir con otra ficha (`manage_customers`): se busca la otra y se elige cuál queda (ninguna viene marcada). Antes
+    de confirmar se ve con qué email se va a entrar a los turnos de las dos (`GET /clientes/{id}/unir`); sin ese dato,
+    o si no se pueden unir, "Unir fichas" queda apagado. El email mostrado viaja con la confirmación: si cambió
+    mientras tanto no se une, se avisa y se vuelven a pedir el email y las dos fichas. La otra ficha queda anonimizada.
   - Teléfono sin comprobar (`telefono_sin_comprobar`, lo escribió la persona en la web): se ve la etiqueta "Sin
     comprobar" y, con `manage_customers`, "Es su teléfono" (`ConfirmarTelefono.tsx`), que pregunta antes y manda el
-    número que se vio. Si ese número ya está en otra ficha, ofrece unirlas; nunca las une solo.
+    número que se vio. Si ese número ya está en otra ficha, avisa que nadie lo comprobó, muestra las dos y propone
+    volver; unirlas se puede, pero nunca solo.
   - Anonimizar (`delete_customers`): irreversible; se confirma escribiendo ANONIMIZAR (y, según la cuenta, con la
     contraseña actual o un código TOTP). Después se vuelve a la lista.
   - Cargas: bloques a los 300 ms. Errores de lectura: "Algo se trabó." con "Reintentar". Sin conexión o con una falla del

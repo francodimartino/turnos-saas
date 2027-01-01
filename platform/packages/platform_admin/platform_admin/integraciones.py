@@ -22,6 +22,7 @@ from platform_tenancy import admin_tx
 from platform_admin._json import decodificar
 from platform_admin.auditoria import validar_paginacion
 from platform_admin.errores import BotYaConectado, DatosInvalidos, IntegracionNoSoportada, TenantNoEncontrado
+from platform_admin.tenants import exigir_sin_purga
 
 TIPO_TELEGRAM = "telegram_bot"
 _POR_PROFESIONAL = frozenset({"google_calendar"})
@@ -167,6 +168,7 @@ async def cargar_integracion_tenant(
     el cliente se pisa). El mismo bot en otro tenant se rechaza con `BotYaConectado`, sin identificar al otro
     negocio. El `webhook_secret` del bot debe tener de 64 a 256 caracteres.
     La auditoría la escribe `store_tenant_integration` en la misma transacción.
+    Un negocio en `purging` (`PurgaEnCurso`) o `purged` (`TransicionInvalida`) se rechaza sin guardar nada.
     """
     _validar_tipo(integration_type)
     configuracion = _validar_config(config)
@@ -199,6 +201,7 @@ async def _guardar(
     async with admin_tx(pool, actor_id) as conn:
         if await conn.fetchval("select id from public.tenants where id = $1", tenant_id) is None:
             raise TenantNoEncontrado("El tenant no existe")
+        await exigir_sin_purga(conn, tenant_id, "cargar una integración en")
         if bot_id is not None and await conn.fetchval(
             "select 1 from public.tenant_integrations "
             "where integration_type = $1 and config ->> 'bot_id' = $2 and tenant_id <> $3 limit 1",
