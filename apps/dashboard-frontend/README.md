@@ -188,6 +188,13 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`. Si la persona se fue de la pantalla antes de la
   respuesta, no se la mueve.
 
+## Baja de quien atiende
+
+- **Desactivar una cuenta** (`paginas/staff/HojaDesactivar.tsx`) y **dar de baja o eliminar un perfil** (`paginas/catalogo/HojaBajaProfesional.tsx`) dicen cuántos turnos futuros hay antes de confirmar. La baja va siempre antes de pasar turnos y ningún turno se cancela solo.
+- Con turnos futuros, "Eliminar profesional" no borra: deja el perfil inactivo. Sin turnos futuros pide el borrado y, si la API responde `en_uso`, lo deja inactivo y lo dice.
+- `/profesionales/:id/turnos` (`paginas/traspaso/`) pasa los turnos a otra persona, de a uno o todos, en pedidos de 20 con su propia clave cada uno; lo que no se pudo queda en la lista. Ahí no se ofrece mover: sin nadie libre, se cancela (o se rechaza, si estaba por aprobar). Pide `view_bookings` y `approve_bookings`; quien no los tiene hace la baja sin ver la cantidad.
+- Lo que queda sin resolver se ve en Profesionales, como primera tarea de Hoy (no cuenta para las tres) y en la Agenda, con borde de guiones. Esos turnos no ofrecen aprobar, mover ni recordatorio.
+
 ## Secciones con lista y formulario
 
 Servicios, Profesionales y Equipo comparten el mismo modelo (`src/compartido/listas.css` sobre `ajustes.css`): la

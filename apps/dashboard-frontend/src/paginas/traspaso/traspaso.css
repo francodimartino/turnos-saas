@@ -1,7 +1,5 @@
 /* Pasar los turnos de quien ya no atiende. Colores y medidas salen de `compartido/ui/tokens.css`. */
 
-@import "../../compartido/turnos/turnos.css";
-
 .traspaso {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

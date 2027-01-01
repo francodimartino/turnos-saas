@@ -1,8 +1,9 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
+import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes/HojaDeMensajes";
 import { conAncho } from "../../test/medios";
 import { montarConSesion } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
@@ -110,5 +111,32 @@ describe("agenda de quien ya no atiende", () => {
     expect(within(hoja).getByRole("button", { name: "Rechazar" })).toBeInTheDocument();
     expect(within(hoja).getByRole("button", { name: "Pasar a otra persona" })).toBeInTheDocument();
     expect(within(hoja).queryByRole("button", { name: "Aprobar" })).toBeNull();
+  });
+});
+
+describe("recordar un turno que ya no se puede recordar", () => {
+  it.each([
+    ["turno_sin_quien_lo_atienda", "Quien atendía este turno ya no atiende: pasalo a otra persona."],
+    ["turno_con_cambio_pendiente", "Este turno tiene un pedido de cambio sin resolver."],
+  ])("el rechazo %s se dice tal cual, sin ofrecer reintentar", async (codigo, mensaje) => {
+    instalarBackend({
+      "POST /mensajes/borradores/recordatorio": [{ status: 409, cuerpo: { detail: { codigo, mensaje } } }],
+    });
+    const tarea: TareaConMensajes = {
+      tipo: "confirmar",
+      cantidad: 1,
+      destinatarios: [
+        { booking_id: "t-1", customer_name: "Marina López", service_name: "Corte", professional_name: "Juanita", start_at: `${DIA}T13:00:00+00:00`, enviado: false },
+      ],
+    } as TareaConMensajes;
+    const alCambiar = vi.fn();
+    render(
+      <MemoryRouter>
+        <HojaDeMensajes tarea={tarea} hueco={null} alCerrar={() => {}} alCambiar={alCambiar} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    expect(alCambiar).toHaveBeenCalled();
   });
 });

@@ -24,6 +24,7 @@ import { diaLargo, diaMesYHora } from "./fechas";
 import { asignacionesDe, candidatos, pasarEnTandas, sinAviso, type Elegidos } from "./traspaso";
 import "../../compartido/ajustes.css";
 import "../../compartido/bajas/bajas.css";
+import "../../compartido/turnos/turnos.css";
 import "./traspaso.css";
 
 const SIN_CONEXION = "Sin conexión. Para pasar turnos necesitás internet.";

@@ -92,7 +92,7 @@ function Pregunta({ titulo, cargado, fallo, reintentar, confirmar, alCerrar }: P
   }
 
   const opcion = (valor: boolean, texto: string, detalle: string | null) => (
-    <label className="bajas-opcion">
+    <label className="opcion bajas-opcion">
       <input type="radio" name={nombreDelGrupo} checked={deja === valor} disabled={enviando} onChange={() => setDeja(valor)} />
       <span>
         <strong>{texto}</strong>
