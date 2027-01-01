@@ -12,6 +12,8 @@ import { useFocoEnError } from "../../compartido/useFocoEnError";
 import "../../compartido/bajas/bajas.css";
 
 const TEXTO = "No va a poder entrar al panel. Lo que hizo queda guardado.";
+// El mismo texto haya o no otra invitación: si cambiara, diría que dos emails son de la misma persona.
+const RECORDATORIO = "Revisá si quedan invitaciones pendientes en Equipo.";
 
 interface Props {
   /** La cuenta que se desactiva. */
@@ -109,6 +111,7 @@ function Pregunta({ titulo, cargado, fallo, reintentar, confirmar, alCerrar }: P
     <Hoja titulo={titulo} textoCerrar="Volver" bloqueada={enviando} alCerrar={alCerrar}>
       <div ref={contenido} className="bajas-hoja">
         <p>{TEXTO}</p>
+        <p className="bajas-nota">{RECORDATORIO}</p>
         {fallo && <EstadoError mensaje="No pudimos cargar los turnos." alReintentar={reintentar} />}
         {!fallo && cargado === null && <EstadoCargando />}
         {antes !== null && (

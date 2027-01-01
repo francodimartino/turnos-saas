@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,7 @@ const BETO = {
   permission_keys: [],
 };
 const PROFESIONAL = { id: "p-1", name: "Juanita", is_active: true, tenant_user_id: "u-2" };
+const RECORDATORIO = "Revisá si quedan invitaciones pendientes en Equipo.";
 const DESACTIVAR = "POST /staff/u-2/desactivar";
 const FUTUROS = "GET /profesionales/p-1/turnos-futuros";
 const total = (n: number): RespuestaFalsa => ({ cuerpo: { total: n, tope: 20, turnos: [] } });
@@ -129,5 +130,31 @@ describe("desactivar a quien además atiende", () => {
     await u.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("group", { name: "¿Sigue atendiendo?" })).toBeInTheDocument();
     expect(backend.cuantas(DESACTIVAR)).toBe(0);
+  });
+});
+
+describe("recordatorio de las invitaciones al quitar el acceso", () => {
+  it("está antes de confirmar, siga o no atendiendo", async () => {
+    const { u } = await abrir();
+    const hoja = screen.getByRole("dialog", { name: "¿Desactivar a Beto?" });
+    for (const opcion of [/Sí, sigue atendiendo/, /No, deja de atender/]) {
+      await u.click(await screen.findByRole("radio", { name: opcion }));
+      expect(within(hoja).getByText(RECORDATORIO)).toBeInTheDocument();
+    }
+  });
+
+  it("es idéntico haya o no invitaciones pendientes, sin consultar nada más", async () => {
+    const verHoja = async (otras: object[]) => {
+      const { backend } = await abrir({ "GET /staff": [{ cuerpo: { staff: [BETO, ...otras] } }] });
+      await screen.findByRole("group", { name: "¿Sigue atendiendo?" });
+      const hoja = screen.getByRole("dialog");
+      // Los `id` de React cambian entre montajes: se compara lo que se lee.
+      return { texto: hoja.textContent, consultas: backend.llamadas.map((l) => l.clave).sort() };
+    };
+    const sin = await verHoja([]);
+    cleanup();
+    const con = await verHoja([{ ...BETO, id: "u-3", nombre: null, email: "otro@negocio.com", invitacion_pendiente: true }]);
+    expect(sin.texto).toContain(RECORDATORIO);
+    expect(con).toEqual(sin);
   });
 });
