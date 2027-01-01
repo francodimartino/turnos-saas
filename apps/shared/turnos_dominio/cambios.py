@@ -312,6 +312,11 @@ async def _cargar_bloqueado(
     fila = await conn.fetchrow(SQL_CARGAR_TURNO_BLOQUEANDO, tenant_id, booking_id, end_customer_id)
     if fila is None:
         raise TurnoNoEncontrado(str(booking_id))
+    if fila["professional_id"] != previa["professional_id"]:
+        # El negocio lo pasó a otra persona mientras se esperaba: se toma el candado de la vigente y se relee, porque
+        # la modalidad de la primera lectura se unió contra la anterior.
+        await bloquear_profesional(conn, tenant_id=tenant_id, profesional_id=fila["professional_id"])
+        fila = await conn.fetchrow(SQL_CARGAR_TURNO_BLOQUEANDO, tenant_id, booking_id, end_customer_id)
     return fila
 
 

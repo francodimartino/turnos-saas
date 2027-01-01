@@ -126,6 +126,8 @@ async def mover_revalidando(
         ahora=ahora,
     )
     minutos = await anticipacion_minima_minutos(conn, tenant_id)
+    # Con el turno ya bloqueado se relee quién lo atiende: el negocio lo pudo pasar a otra persona mientras se esperaba.
+    fila = await _turno_para_mover(conn, tenant_id, end_customer_id, booking_id, ahora)
     libre = await horario_libre(
         conn,
         profesional_id=fila["professional_id"],
