@@ -1,6 +1,7 @@
 """`calendar_scrub_debe_limpiarse` contra Postgres real: decide con el turno como está hoy, y coincide caso por caso
 con el modelo en Python que usa la prueba de traspasos encadenados."""
 
+import asyncio
 import itertools
 import json
 import uuid
@@ -157,3 +158,37 @@ async def test_la_regla_de_la_base_coincide_con_el_modelo_en_todos_los_casos(db_
             distintos.append((estado, guardado, traspaso, anonimizada, evento, conexion, real, esperado))
 
     assert distintos == [], f"{len(distintos)} casos distintos, por ejemplo {distintos[:3]}"
+
+
+async def test_si_espero_a_una_union_de_fichas_decide_con_el_turno_y_la_ficha_nuevos(
+    db_superuser, conectar_como, datos
+):
+    """La unión cambia el cliente del turno: el evento sigue vigente y no se le quita el nombre."""
+    purga = await conectar_como("purge_job")
+    evento, ficha = datos["turno"].hex, uuid.uuid4()
+    await _anotar(db_superuser, datos, evento, "calendar_scrub_failed", "reclamo_perdido", datos["con_a"])
+    pid = await purga.fetchval("select pg_backend_pid()")
+
+    union = db_superuser.transaction()
+    await union.start()
+    try:
+        await db_superuser.execute("set local session_replication_role = replica")
+        await db_superuser.execute(
+            "insert into public.end_customers (id, tenant_id, name) values ($1, $2, 'Unida')", ficha, datos["tenant"]
+        )
+        await db_superuser.execute(
+            "update public.bookings set end_customer_id = $2 where id = $1", datos["turno"], ficha
+        )
+        decision = asyncio.create_task(purga.fetchval(_SQL_ACCION, datos["tenant"], evento, datos["con_a"]))
+        for _ in range(200):
+            if await db_superuser.fetchval("select cardinality(pg_blocking_pids($1)) > 0", pid):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("la limpieza no esperó a la unión")
+    except BaseException:
+        await union.rollback()
+        raise
+    await union.commit()
+
+    assert await decision == "vigente"

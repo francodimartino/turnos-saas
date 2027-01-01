@@ -4,7 +4,7 @@
 -- ninguno, el del turno); y el retiro de una conexión se lleva los de los turnos futuros confirmados de ese perfil, que
 -- pueden estar creándose, y no los de turnos pasados, sin confirmar, cancelados o de otro perfil.
 begin;
-select plan(5);
+select plan(8);
 
 insert into public.tenants (id, name, slug, status)
 values ('00000000-0000-0000-0000-0000013300a1', 'T', 'traspaso-133', 'active');
@@ -37,6 +37,7 @@ do $$ begin
   perform pg_temp.turno(5, 5, 'pending', 'tr133-pendiente');
   perform pg_temp.turno(6, 6, 'cancelled', 'tr133-cancelado');
   perform pg_temp.turno(7, 7, 'confirmed', 'tr133-de-otro', null, 2);
+  perform pg_temp.turno(8, 8, 'confirmed', null, 'comun133');
 end $$;
 insert into public.tenant_integrations (tenant_id, integration_type, professional_id, secret_id)
 select '00000000-0000-0000-0000-0000013300a1', 'google_calendar', '00000000-0000-0000-0000-0000013300b1', s.id
@@ -67,6 +68,19 @@ select is(
 select ok(exists (select 1 from public.calendar_retiro_eventos
                    where tenant_id = '00000000-0000-0000-0000-0000013300a1' and event_id = 'guardado133'),
   'además del id guardado');
+select set_eq(
+  $$select event_id from public.calendar_retiro_eventos where booking_id = '00000000-0000-0000-0000-000001330058'$$,
+  array['comun133', substr(encode(sha256(convert_to(replace('00000000-0000-0000-0000-000001330058', '-', '') || ':comun133', 'UTF8')), 'hex'), 1, 32)],
+  'de un turno común, el guardado y el que lo reemplaza si se borró a mano');
+select ok(exists (select 1 from public.calendar_retiro_eventos
+                   where booking_id = '00000000-0000-0000-0000-000001330052'
+                     and event_id = substr(encode(sha256(convert_to(replace('00000000-0000-0000-0000-000001330052', '-', '') || ':guardado133', 'UTF8')), 'hex'), 1, 32)),
+  'y de uno traspasado, también el derivado del guardado');
+
+-- Al cerrar sin haber borrado nada se cuentan los turnos (1, 2, 3 y 8), no los ids anotados.
+update public.calendar_retiros set proximo_intento_at = now() - interval '1 second';
+select is((select public.cerrar_retiro_calendar(c.id, c.intentos) from public.reclamar_retiro_calendar(600) c), 4,
+  'quedan cuatro turnos con un evento posible');
 
 select * from finish();
 rollback;

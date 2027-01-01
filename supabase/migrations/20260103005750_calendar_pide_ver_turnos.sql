@@ -99,15 +99,18 @@ begin
             now() + interval '2 minutes', now() + interval '24 hours')
     returning id into v_retiro;
 
-    -- Los turnos futuros que tienen o pueden tener evento: sin id guardado, el determinístico (el id del turno sin
-    -- guiones, `id_evento_de_turno`).
+    -- Los turnos futuros que tienen o pueden tener evento, con todos los ids que puede tener hoy: el guardado y el que
+    -- lo reemplaza si se borró a mano o, sin ninguno guardado, el id con el que se crearía. Antes de vaciar el guardado.
     insert into public.calendar_retiro_eventos (retiro_id, tenant_id, booking_id, event_id)
-    select v_retiro, b.tenant_id, b.id, coalesce(b.google_calendar_event_id, pg_catalog.replace(b.id::text, '-', ''))
+    select v_retiro, b.tenant_id, b.id, ids.id
       from public.bookings b
+     cross join lateral pg_catalog.unnest(
+             public.calendar_ids_vigentes(b.id, b.google_calendar_event_id, b.calendar_id_traspaso)) as ids (id)
      where b.tenant_id = p_tenant_id
        and b.professional_id = p_professional_id
        and pg_catalog.lower(b.time_range) > now()
-       and (b.google_calendar_event_id is not null or b.status = 'confirmed');
+       and (b.google_calendar_event_id is not null or b.status = 'confirmed')
+    on conflict do nothing;
 
     -- Sin conexión, el turno ya no tiene evento que sincronizar: el id queda en el retiro.
     update public.bookings b

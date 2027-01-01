@@ -121,16 +121,18 @@ update public.bookings set google_calendar_event_id = 'evento-129'
 do $$ begin perform pg_temp.conectar(4, 4, 'google-dos'); end $$;
 select is((select config ->> 'cuenta_google' from public.tenant_integrations
             where professional_id = '00000000-0000-0000-0000-0000012900b4'), 'google-dos', 'queda la cuenta nueva');
-select results_eq(
+select set_eq(
   $$select r.cuenta_google, e.event_id from public.calendar_retiros r
       join public.calendar_retiro_eventos e on e.retiro_id = r.id
      where r.professional_id = '00000000-0000-0000-0000-0000012900b4'$$,
-  $$values ('google-uno', 'evento-129')$$, 'la anterior se retira con sus eventos futuros');
+  $$values ('google-uno', 'evento-129'),
+           ('google-uno', substr(encode(sha256(convert_to(replace('00000000-0000-0000-0000-000001290051', '-', '') || ':evento-129', 'UTF8')), 'hex'), 1, 32))$$,
+  'la anterior se retira con sus eventos futuros');
 -- La conexión nueva sincroniza el mismo turno: el evento de la cuenta anterior igual se borra.
 update public.bookings set google_calendar_event_id = 'evento-129'
  where id = '00000000-0000-0000-0000-000001290051';
 select is((select count(*) from public.calendar_retiro_eventos e join public.calendar_retiros r on r.id = e.retiro_id
-            where r.professional_id = '00000000-0000-0000-0000-0000012900b4'), 1::bigint,
+            where r.professional_id = '00000000-0000-0000-0000-0000012900b4'), 2::bigint,
   'sincronizar en la cuenta nueva no saca el evento del retiro de la anterior');
 select is(pg_temp.permiso_en_uso(4), false,
   'el permiso de la cuenta anterior se revoca aunque quien la conectó tenga otra conexión');

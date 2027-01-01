@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 from platform_calendar import ConfigGoogle
+from turnos_negocio.calendario import id_evento_de_turno
 
 from enviador_app.retiro_calendario import RetiradorCalendario
 
@@ -119,7 +120,8 @@ async def test_borra_revoca_y_cierra_con_el_rol_del_enviador(baja, conectar_como
     conn = await conectar_como("enviador")
     google = Google()
     assert await _atender(conn, google) is True
-    assert sorted(google.pedidos[:-1]) == sorted(["evento-guardado", baja["sin_id"].hex])
+    reemplazo = id_evento_de_turno(baja["con_id"], "evento-guardado")  # por si ese se borró a mano
+    assert sorted(google.pedidos[:-1]) == sorted(["evento-guardado", reemplazo, baja["sin_id"].hex])
     assert google.pedidos[-1] == "revocar"
     fila = await db_superuser.fetchrow(
         "select estado, eventos_sin_borrar, secret_id from public.calendar_retiros where tenant_id = $1", baja["tenant"]
