@@ -13,7 +13,7 @@ from typing import Any
 from platform_audit import registrar
 from platform_calendar import AccionSync
 
-log = logging.getLogger("turnos_negocio.calendario_traspaso")
+_log = logging.getLogger("turnos_negocio.calendario_traspaso")
 
 SQL_PERSONA = "select professional_id from public.bookings where tenant_id = $1 and id = $2"
 SQL_INTEGRACION = "select public.find_integration('google_calendar', $1)"
@@ -46,10 +46,10 @@ async def retirar_del_anterior(conn: Any, servicio: Any, turno_id: uuid.UUID, an
         try:
             retiro = await servicio.retirar_evento(anterior, evento)
             if retiro.accion is not AccionSync.SIN_CONEXION:
-                log.warning("evento_sobrante_retirado")
+                _log.warning("evento_sobrante_retirado")
                 return
         except Exception as error:  # noqa: BLE001 - Google o la conexión: queda anotado
-            log.warning("evento_sobrante_sin_retirar", extra={"error": type(error).__name__})
+            _log.warning("evento_sobrante_sin_retirar", extra={"error": type(error).__name__})
     await registrar(
         conn,
         "calendar_scrub_pending",
