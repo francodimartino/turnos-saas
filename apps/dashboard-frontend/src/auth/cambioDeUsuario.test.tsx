@@ -992,6 +992,18 @@ describe("la invitación de una cuenta ingresada que todavía no tiene negocio",
     expect(invitacionPendiente()).toBeNull();
   });
 
+  it("con sesión pero sin poder leer los negocios: al vencer se olvida", async () => {
+    recordarInvitacion(ID);
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [{ cuerpo: { user_id: "u-9", tenant_id: "", aal: "aal1", permisos: [] } }],
+      "GET /auth/negocios": [{ status: 429, cuerpo: { detail: { codigo: "demasiados_pedidos" } } }],
+    });
+    await montar("limitada");
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
   it("vence y después se recarga la página: se olvida", async () => {
     recordarInvitacion(ID);
     let vencida = false;

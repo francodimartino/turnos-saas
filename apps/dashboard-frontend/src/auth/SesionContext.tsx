@@ -152,7 +152,7 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     return resultado({ estado: "sin_acceso" });
   if (sesion.tenantId === "") {
     // Sin negocio elegido y sin la lista no hay nada que ofrecer.
-    if (limite !== null) return limite;
+    if (limite !== null) return { ...(limite as Resultado), conCuenta: true };
     if (unico === undefined) return resultado({ estado: "eligiendo" });
     fijarNegocio(unico.id);
     try {
