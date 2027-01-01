@@ -6,10 +6,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarPantalla } from "../../test/montar";
 import { PaginaDisponibilidad } from "./PaginaDisponibilidad";
+import { escribirHoja, pixeles } from "../../test/estilos";
 
 // Con las hojas de estilo reales, todo lo que se toca en Disponibilidad mide al menos 44 px.
 
 const HOJAS = [
+  "compartido/ui/tokens.css",
   "compartido/ui/base.css",
   "compartido/ui/componentes.css",
   "estilos.css",
@@ -19,15 +21,13 @@ const HOJAS = [
 ];
 const estilo = document.createElement("style");
 beforeAll(() => {
-  estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+  escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());
 afterEach(() => vi.unstubAllGlobals());
 
-/** Las medidas de `tokens.css` que usan las hojas, en píxeles. */
-const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "2.75rem": 44, "4rem": 64 };
-const mide = (e: Element, propiedad: "minHeight" | "minWidth") => (PIXELES[getComputedStyle(e)[propiedad]] ?? 0) >= 44;
+const mide = (e: Element, propiedad: "min-height" | "min-width") => pixeles(e, propiedad) >= 44;
 
 /** Los botones miden 44 de alto y de ancho (o son a lo ancho); los campos, de alto. */
 function chicos() {
@@ -36,8 +36,8 @@ function chicos() {
   return controles
     .filter((e) => {
       const aLoAncho = getComputedStyle(e).width === "100%";
-      const angosto = e.matches("button, a") && !aLoAncho && !mide(e, "minWidth");
-      return !mide(e, "minHeight") || angosto;
+      const angosto = e.matches("button, a") && !aLoAncho && !mide(e, "min-width");
+      return !mide(e, "min-height") || angosto;
     })
     .map((e) => `${e.tagName} ${e.className} ${e.textContent}`);
 }

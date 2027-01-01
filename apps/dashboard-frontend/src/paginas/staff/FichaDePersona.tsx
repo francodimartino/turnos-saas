@@ -121,7 +121,7 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
       <AvisoDeCambios hayCambios={hayCambios} />
       <div ref={contenido} className="ajustes-pila">
         <div className="ajustes-tarjeta">
-          <h2>Datos</h2>
+          <h2 tabIndex={-1}>Datos</h2>
           {miembro.es_yo && <p>Sos vos.</p>}
           {miembro.invitacion_pendiente && <p>Invitación pendiente.</p>}
           <dl className="lista-datos">

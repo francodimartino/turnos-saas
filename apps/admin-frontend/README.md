@@ -40,7 +40,7 @@ npm run api:generar   # regenera src/api/generado/contrato.ts desde contratos/ad
 npm run api:verificar # falla si ese archivo no coincide con el contrato
 ```
 
-Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`). Las pruebas piden 22.22.2 o más (en la línea 24, 24.15 o más): es el mínimo de jsdom.
 
 
 ## Tipos de la API

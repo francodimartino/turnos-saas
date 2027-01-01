@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Hoja } from "./compartido/ui/Hoja";
 import { Talon } from "./compartido/ui/Talon";
+import { calculado, escribirHoja } from "./test/estilos";
 
 const leer = (ruta: string) => readFileSync(join(import.meta.dirname, ruta), "utf8").replace(/\r\n/g, "\n");
 const tokens = leer("compartido/ui/tokens.css");
@@ -11,13 +12,10 @@ const componentes = leer("compartido/ui/componentes.css");
 const estilo = document.createElement("style");
 
 beforeAll(() => {
-  estilo.textContent = componentes;
+  escribirHoja(estilo, tokens + componentes);
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());
-
-/** El valor que fija tokens.css para un `var(--x)`. */
-const token = (valor: string) => valor.replace(/var\((--[\w-]+)\)/, (_, nombre: string) => new RegExp(`${nombre}: ([^;]+);`).exec(tokens)![1]!);
 
 describe("medidas de las hojas y el talón, sobre el CSS aplicado", () => {
   it("la hoja mide como mucho 88vh y desplaza por dentro", () => {
@@ -27,7 +25,8 @@ describe("medidas de las hojas y el talón, sobre el CSS aplicado", () => {
       </Hoja>,
     );
     const estilos = getComputedStyle(screen.getByRole("dialog"));
-    expect(estilos.maxHeight).toMatch(/^88d?vh$/);
+    // Declarado en `vh` o ya calculado en píxeles sobre el alto de la ventana.
+    expect(["88vh", "88dvh", `${(88 * window.innerHeight) / 100}px`]).toContain(estilos.maxHeight);
     expect(estilos.overflowY).toBe("auto");
   });
 
@@ -47,7 +46,7 @@ describe("medidas de las hojas y el talón, sobre el CSS aplicado", () => {
     );
     const talon = screen.getByRole("article");
     const pie = talon.querySelector(".ui-talon-pie")!;
-    expect(token(getComputedStyle(talon).borderRadius)).toBe(radio);
+    expect(calculado(talon, "border-radius")).toBe(radio);
     expect(getComputedStyle(talon.querySelector(".ui-talon-cuerpo")!).padding).toBe("20px");
     expect(getComputedStyle(pie).padding).toBe("14px 20px");
     expect(getComputedStyle(pie).getPropertyValue("--ui-muesca")).toBe(muesca);

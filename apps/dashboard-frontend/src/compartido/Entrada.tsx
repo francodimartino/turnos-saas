@@ -1,4 +1,5 @@
 import { useId, useRef, type ReactNode } from "react";
+import { Esqueleto } from "./ui/Estados";
 import { Logo } from "./ui/Logo";
 import { useTituloAjustado } from "./ui/useTituloAjustado";
 import "./entrada.css";
@@ -43,14 +44,11 @@ export function CargandoEntrada() {
   return (
     <main className="entrada">
       <Logo />
-      <p role="status" className="ui-solo-lectores">
-        Cargando…
-      </p>
-      <div className="entrada-tarjeta entrada-esqueleto" aria-busy="true">
+      <Esqueleto className="entrada-tarjeta entrada-esqueleto" demoraEnCss>
         <span aria-hidden="true" />
         <span aria-hidden="true" />
         <span aria-hidden="true" />
-      </div>
+      </Esqueleto>
     </main>
   );
 }

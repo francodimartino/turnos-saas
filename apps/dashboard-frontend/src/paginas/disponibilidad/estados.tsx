@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Boton } from "../../compartido/ui/Boton";
+import { AlgoSeTrabo, Esqueleto } from "../../compartido/ui/Estados";
 import { useCarga } from "../../compartido/useCarga";
 
 interface Props<T> {
@@ -11,30 +12,15 @@ interface Props<T> {
   children: (datos: T) => ReactNode;
 }
 
-/** Cargando: bloques con la forma de la lista, sin giradores, que recién aparecen a los 300 ms. */
-function Esqueleto({ tomarFoco }: { tomarFoco: boolean }) {
-  const caja = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    if (tomarFoco) caja.current?.focus();
-    const espera = window.setTimeout(() => setVisible(true), 300);
-    return () => window.clearTimeout(espera);
-  }, [tomarFoco]);
-  return (
-    <div ref={caja} className="disp-esqueleto" role="status" aria-busy="true" tabIndex={-1}>
-      <span className="ui-solo-lectores">Cargando…</span>
-      {visible && [0, 1, 2].map((i) => <span key={i} className="disp-esqueleto-fila" aria-hidden="true" />)}
-    </div>
-  );
-}
-
 function Intento<T>({ cargar, que, antes, children, repetido, alReintentar }: Props<T> & { repetido: boolean; alReintentar: () => void }) {
   const { carga } = useCarga(cargar);
   if (carga.estado === "cargando") {
     return (
       <>
         {antes}
-        <Esqueleto tomarFoco={repetido} />
+        <Esqueleto className="disp-esqueleto" enfocable tomarFoco={repetido}>
+          {[0, 1, 2].map((i) => <span key={i} className="disp-esqueleto-fila" aria-hidden="true" />)}
+        </Esqueleto>
       </>
     );
   }
@@ -42,15 +28,14 @@ function Intento<T>({ cargar, que, antes, children, repetido, alReintentar }: Pr
     return (
       <>
         {antes}
-        <div className="ui-estado ui-estado-error">
-          <div role="alert">
-            <p className="ui-estado-titulo">Algo se trabó.</p>
-            <p>No pudimos cargar {que}. Tus turnos siguen guardados.</p>
-          </div>
-          <Boton variante="contorno" onClick={alReintentar}>
-            Reintentar
-          </Boton>
-        </div>
+        <AlgoSeTrabo
+          mensaje={<>No pudimos cargar {que}. Tus turnos siguen guardados.</>}
+          accion={
+            <Boton variante="contorno" onClick={alReintentar}>
+              Reintentar
+            </Boton>
+          }
+        />
       </>
     );
   }

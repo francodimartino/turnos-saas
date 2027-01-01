@@ -6,23 +6,23 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { montarConSesion } from "../../test/montar";
 import { PaginaHoy } from "./PaginaHoy";
+import { calculado, escribirHoja, pixeles } from "../../test/estilos";
 
 // Con las hojas de estilo de verdad, todo lo que se toca en Hoy y en sus hojas mide al menos 44 px.
 
-const HOJAS = ["compartido/ui/base.css", "compartido/ui/componentes.css", "compartido/turnos/turnos.css", "paginas/hoy/hoy.css", "compartido/mensajes/mensajes.css"];
+const HOJAS = ["compartido/ui/tokens.css", "compartido/ui/base.css", "compartido/ui/componentes.css", "compartido/turnos/turnos.css", "paginas/hoy/hoy.css", "compartido/mensajes/mensajes.css"];
 const estilo = document.createElement("style");
 beforeAll(() => {
-  estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+  escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());
 afterEach(() => vi.unstubAllGlobals());
 
-const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "2.75rem": 44, "3rem": 48, "3.5rem": 56, "4rem": 64, "6rem": 96 };
-const chicos = (propiedad: "minHeight" | "minWidth", elementos: Element[]) =>
+const chicos = (propiedad: "min-height" | "min-width", elementos: Element[]) =>
   elementos
-    .filter((e) => !((PIXELES[getComputedStyle(e)[propiedad]] ?? 0) >= 44))
-    .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${getComputedStyle(e)[propiedad]}`);
+    .filter((e) => !(pixeles(e, propiedad) >= 44))
+    .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${calculado(e, propiedad)}`);
 
 const resumen = {
   dia: "2030-03-06",
@@ -57,14 +57,14 @@ describe("área táctil de Hoy", () => {
     await usuario.click(await within(dialogo).findByRole("button", { name: "Abrir WhatsApp" }));
     const controles = [...document.querySelectorAll("button, textarea, a[href]")];
     expect(controles.length).toBeGreaterThanOrEqual(8);
-    expect(chicos("minHeight", controles)).toEqual([]);
-    expect(chicos("minWidth", [...document.querySelectorAll("button")])).toEqual([]);
+    expect(chicos("min-height", controles)).toEqual([]);
+    expect(chicos("min-width", [...document.querySelectorAll("button")])).toEqual([]);
   });
 
   it("'Reintentar'", async () => {
     instalarBackend({ "GET /auth/sesion": [sesionDe({ is_owner: true, aal: "aal2" })], "GET /hoy": [{ status: 503 }] });
     montarConSesion(<PaginaHoy />);
     const boton = await screen.findByRole("button", { name: "Reintentar" });
-    expect(chicos("minHeight", [boton])).toEqual([]);
+    expect(chicos("min-height", [boton])).toEqual([]);
   });
 });
