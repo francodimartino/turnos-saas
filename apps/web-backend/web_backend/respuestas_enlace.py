@@ -24,6 +24,9 @@ class EnlaceTurnoOut(BaseModel):
     en_plazo: bool  # todavía se puede cancelar o cambiar de horario desde el enlace
     horas_plazo: int
     contacto: str | None  # el del local, solo cuando ya no está en plazo
+    # quién lo atendía, solo si el turno se pasó, esa persona ya no atiende y el turno no empezó
+    atendia_antes: str | None
+    profesional_atiende: bool  # falso: quien figura en el turno ya no atiende
 
 
 class DetalleFueraDePlazoEnlaceOut(DetalleFueraDePlazoOut):

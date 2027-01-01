@@ -421,3 +421,24 @@ async def test_el_borde_del_tope_entra_en_un_solo_aviso():
     assert r.status_code == 200 and r.json()["canceladas"] == g.TOPE_CANCELACION_EN_BLOQUE, r.text
     ((*_, params),) = [(*e[:3], json.loads(e[3])) for e in _enqueues(conn)]
     assert len(params["turnos"]) == g.TOPE_CANCELACION_EN_BLOQUE and len(bot.mensajes) == 1
+
+
+def _repasos(conn):
+    """Las sincronizaciones de Calendar encoladas: turno y demora."""
+    return [
+        (json.loads(a[1])["booking_id"], a[2])
+        for s, a in conn.ejecutado
+        if "encolar_aviso_negocio" in s and a[0] == "sincronizacion_calendar"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("estado", "evento", "se_repasa"),
+    [("confirmed", None, True), ("confirmed", "evt-1", False), ("pending", None, False)],
+)
+async def test_en_bloque_el_confirmado_sin_id_de_evento_se_repasa_despues(estado, evento, se_repasa):
+    app, conn, _, _, turnos = _escenario(2, status=estado, google_calendar_event_id=evento)
+    r = await http(app).post(RUTA, headers=_h(), json=_cuerpo())
+    assert r.status_code == 200, r.text
+    esperados = sorted((str(t["id"]), 60) for t in turnos) if se_repasa else []
+    assert sorted(_repasos(conn)) == esperados

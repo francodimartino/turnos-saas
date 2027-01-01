@@ -201,6 +201,20 @@ async def encolar_sincronizacion_calendario(
     )
 
 
+# Margen para que termine una creación de evento que ya estaba en camino cuando se canceló el turno.
+DEMORA_TRAS_CANCELAR_EN_SEGUNDOS = 60
+
+
+async def repasar_evento_sin_guardar(conn: Any, *, booking_id: uuid.UUID, evento_id: str | None) -> None:
+    """Al cancelar un turno que estaba confirmado: si no guarda el id de su evento, quien canceló no tiene qué borrar,
+    pero el evento puede existir (la creación sigue en camino, o murió antes de guardar el id). Encola, en la
+    transacción de la cancelación, la sincronización que lo borra por el id con el que se crea."""
+    if not evento_id:
+        await encolar_sincronizacion_calendario(
+            conn, booking_id=booking_id, primer_intento_en_segundos=DEMORA_TRAS_CANCELAR_EN_SEGUNDOS
+        )
+
+
 async def encolar_aviso_cliente(
     conn: Any,
     *,

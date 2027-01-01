@@ -9,7 +9,8 @@ export type ModoConfirmacion = Esquemas["ServicioDeProfesionalIn"]["confirmation
 export type Servicio = Esquemas["ServicioOut"];
 // El artículo es opcional: el formulario no lo edita, y sin enviarlo el alta queda en "un" y el PATCH no lo cambia.
 export type DatosServicio = Omit<Esquemas["ServicioIn"], "article"> & Partial<Pick<Esquemas["ServicioIn"], "article">>;
-export type Profesional = Esquemas["ProfesionalOut"];
+/** `turnos_sin_resolver`: los turnos futuros de quien ya no atiende (`null` o ausente si no se puede saber). */
+export type Profesional = Esquemas["ProfesionalOut"] & Partial<Pick<Esquemas["ProfesionalListadoOut"], "turnos_sin_resolver">>;
 export type DatosProfesional = Esquemas["ProfesionalIn"];
 export type ServicioDeProfesional = Esquemas["AsignacionOut"];
 /** `day_of_week`: 0 = domingo ... 6 = sábado. `start_time`/`end_time`: hora local del local, "HH:MM:SS". */

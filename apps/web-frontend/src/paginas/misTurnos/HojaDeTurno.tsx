@@ -5,6 +5,7 @@ import { Boton } from "../../compartido/ui/Boton";
 import { Hoja } from "../../compartido/ui/Hoja";
 import { Talon } from "../../compartido/ui/Talon";
 import { cuandoEs } from "../../compartido/turnos";
+import { CambioDeQuienAtiende, YaNoAtiende } from "../../compartido/QuienAtiende";
 import { MoverTurno } from "./MoverTurno";
 import { estadoDelTurno, NotasDelTurno } from "./TarjetaDeTurno";
 
@@ -60,6 +61,7 @@ export function HojaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, sinSal
               </>
             )}
           </Talon>
+          <CambioDeQuienAtiende antes={turno.atendia_antes} ahora={turno.profesional} />
           <NotasDelTurno turno={turno} zona={zona} />
           {turno.inicio_propuesto === null && (
             <Boton disabled={ocupado} onClick={() => onAbrir("mover")}>
@@ -86,7 +88,9 @@ export function HojaDeTurno({ slug, turno, zona, panel, ocupado, mensaje, sinSal
         </>
       )}
 
-      {panel.tipo === "mover" && (
+      {panel.tipo === "mover" && !turno.profesional_atiende && <YaNoAtiende nombre={turno.profesional} />}
+
+      {panel.tipo === "mover" && turno.profesional_atiende && (
         <MoverTurno
           key={panel.version}
           slug={slug}

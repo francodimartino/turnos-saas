@@ -11,6 +11,7 @@ import { motivoDeNoVer, NoSabemos, useVerEnMisTurnos } from "../../../compartido
 import { Boton } from "../../../compartido/ui/Boton";
 import { Hoja } from "../../../compartido/ui/Hoja";
 import { cuandoEs, descripcion, resultadoIncierto, textoDemasiadosCambios } from "../../../compartido/turnos";
+import { CambioDeQuienAtiende, YaNoAtiende } from "../../../compartido/QuienAtiende";
 import { CambioDeHorario } from "./CambioDeHorario";
 import { EncabezadoDelEnlace } from "./EncabezadoDelEnlace";
 import { CargandoEnlace, NoSePudoCargar, SinSalidaPorElEnlace } from "./Estados";
@@ -344,6 +345,7 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
               profesional={listo.profesional}
               sello={porAprobar ? "EN ESPERA" : listo.confirmado ? "CONFIRMADO" : "AGENDADO"}
             />
+            <CambioDeQuienAtiende antes={listo.atendia_antes} ahora={listo.profesional} />
             <h2 ref={titulo} tabIndex={-1} className="reserva-titulo" data-foco-de-respaldo>
               {!listo.en_plazo ? "Ya no se puede cambiar online." : porAprobar ? "Falta el OK del local." : listo.confirmado ? "Genial. Te esperamos." : "¿Venís?"}
             </h2>
@@ -434,34 +436,40 @@ export function PanelDelEnlace({ negocio, token }: { negocio: Negocio; token: st
                 setError(null);
                 cerrarHoja();
               }}>
-                <p>
-                  {listo.servicio} con {listo.profesional}
-                </p>
-                {error !== null && (
-                  <p role="alert" className="mensaje-error">
-                    {error}
+                {!listo.profesional_atiende ? (
+                  <YaNoAtiende nombre={listo.profesional} />
+                ) : (
+                  <>
+                  <p>
+                    {listo.servicio} con {listo.profesional}
                   </p>
+                  {error !== null && (
+                    <p role="alert" className="mensaje-error">
+                      {error}
+                    </p>
+                  )}
+                  {alternativas.length > 0 && (
+                    <div className="enlace-alternativas">
+                      {alternativas.map((a) => (
+                        <button key={a.inicio} type="button" className="ui-chip" disabled={ocupado !== null} onClick={() => void cambiar(listo, a.inicio)}>
+                          {descripcion(a.inicio, zona)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <CambioDeHorario
+                    key={version}
+                    slug={slug}
+                    token={token}
+                    zona={zona}
+                    elegido={elegido}
+                    ocupado={ocupado !== null}
+                    onElegir={setElegido}
+                    onGuardar={(nuevoInicio) => void cambiar(listo, nuevoInicio)}
+                    onFalloDelTurno={falloAlPedirHorarios}
+                  />
+                  </>
                 )}
-                {alternativas.length > 0 && (
-                  <div className="enlace-alternativas">
-                    {alternativas.map((a) => (
-                      <button key={a.inicio} type="button" className="ui-chip" disabled={ocupado !== null} onClick={() => void cambiar(listo, a.inicio)}>
-                        {descripcion(a.inicio, zona)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <CambioDeHorario
-                  key={version}
-                  slug={slug}
-                  token={token}
-                  zona={zona}
-                  elegido={elegido}
-                  ocupado={ocupado !== null}
-                  onElegir={setElegido}
-                  onGuardar={(nuevoInicio) => void cambiar(listo, nuevoInicio)}
-                  onFalloDelTurno={falloAlPedirHorarios}
-                />
               </Hoja>
             )}
           </section>

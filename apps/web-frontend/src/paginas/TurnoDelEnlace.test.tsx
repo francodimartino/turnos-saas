@@ -33,6 +33,8 @@ function turno(cambios: Partial<Esquemas["EnlaceTurnoOut"]> = {}): Esquemas["Enl
     inicio_propuesto: null,
     fin_propuesto: null,
     cambio_vence_en: null,
+    atendia_antes: null,
+    profesional_atiende: true,
     en_plazo: true,
     horas_plazo: 2,
     contacto: null,
@@ -648,5 +650,23 @@ describe("/<slug>/turno: otros rechazos", () => {
     expect(hoja().getByText("Si el negocio tiene que aprobar el cambio, tu turno sigue en su horario original hasta que responda.")).toBeInTheDocument();
     await userEvent.click(hoja().getByRole("button", { name: "Guardar cambio" }));
     expect(await hoja().findByRole("alert")).toHaveTextContent(mensaje);
+  });
+});
+
+describe("cuando cambió quién atiende", () => {
+  it("debajo del talón dice quién atendía antes y quién ahora", async () => {
+    backend({ [VER]: [{ cuerpo: { ...turno({ profesional: "Pedro" }), atendia_antes: "Juanita" } }] });
+    abrir();
+    const franja = await screen.findByText("Juanita ya no atiende. Ahora es con Pedro.");
+    expect(franja.parentElement).toHaveTextContent("Cambió quién te atiende.");
+  });
+
+  it("sin resolver: 'Cambiar' dice que escriba al local y no pide horarios", async () => {
+    const servidor = backend({ [VER]: [{ cuerpo: { ...turno(), profesional_atiende: false } }] });
+    const u = userEvent.setup();
+    abrir();
+    await u.click(await screen.findByRole("button", { name: "Cambiar" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Ana ya no atiende. Para cambiarlo, escribile al local.");
+    expect(servidor.cuantas(HORARIOS)).toBe(0);
   });
 });

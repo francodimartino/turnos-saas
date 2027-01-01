@@ -42,6 +42,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from turnos_dominio import (
+    DEMORA_TRAS_CANCELAR_EN_SEGUNDOS,
     CambioYaPendiente,
     ErrorDeTurno,
     HorarioPasado,
@@ -307,7 +308,10 @@ async def cancelar(
         conn, plantilla=PLANTILLA_AVISO_NEGOCIO_CANCELACION, booking_id=turno_id, inicio=cancelado.inicio
     )
     if cancelado.estado_previo == "confirmed":  # un pendiente nunca estuvo en el calendario
-        await encolar_sincronizacion_calendario(conn, booking_id=turno_id)
+        # Con margen: si la creación del evento seguía en camino, se lo borra igual.
+        await encolar_sincronizacion_calendario(
+            conn, booking_id=turno_id, primer_intento_en_segundos=DEMORA_TRAS_CANCELAR_EN_SEGUNDOS
+        )
     return TurnoCanceladoPropio(
         turno_id,
         cancelado.inicio.astimezone(ZONA_HORARIA),

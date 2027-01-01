@@ -1,5 +1,5 @@
-import type { Hueco, TareaDeHoy } from "../../api/tiposDeHoy";
-import { cuando, horaDe } from "../../compartido/turnos/fechas";
+import type { Hueco, SinAtencion, TareaDeHoy } from "../../api/tiposDeHoy";
+import { cuando, diaCorto, diaDe, horaDe } from "../../compartido/turnos/fechas";
 
 export interface TextosDeTarea {
   cifra: string;
@@ -11,7 +11,7 @@ export interface TextosDeTarea {
 const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
 /** Lo que dice el talón de cada tarea; `null` si a la tarea le falta el dato del que habla. */
-export function textosDeTarea(tarea: TareaDeHoy, hueco: Hueco | null, ahora: string): TextosDeTarea | null {
+export function textosDeTarea(tarea: Exclude<TareaDeHoy, SinAtencion>, hueco: Hueco | null, ahora: string): TextosDeTarea | null {
   switch (tarea.tipo) {
     case "aprobar": {
       const partes = [
@@ -55,4 +55,16 @@ export function textosDeTarea(tarea: TareaDeHoy, hueco: Hueco | null, ahora: str
       };
     }
   }
+}
+
+/** La tarea de los turnos que quedaron sin quién los atienda. */
+export function textosSinAtencion({ cantidad, profesionales, primero_at }: SinAtencion): { cifra: string; titulo: string; detalle: string } {
+  const nombres = profesionales.map((p) => p.name);
+  const deQuien = nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : (nombres[0] ?? "");
+  const primero = nombres.length > 1 ? "" : ` El primero es el ${diaCorto(diaDe(primero_at))} a las ${horaDe(primero_at)}.`;
+  return {
+    cifra: String(cantidad),
+    titulo: cantidad === 1 ? "turno sin quién lo atienda" : "turnos sin quién los atienda",
+    detalle: `De ${deQuien}.${primero}`,
+  };
 }
