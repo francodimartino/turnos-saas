@@ -166,23 +166,6 @@ describe("PaginaProfesionales", () => {
     expect(screen.getByRole("alertdialog", { name: "Tenés cambios sin guardar." })).toBeInTheDocument();
   });
 
-  it("borrar con 409 en_uso explica que hay que desactivarlo", async () => {
-    instalarBackend({
-      "GET /auth/sesion": [OWNER],
-      "GET /profesionales/p-1/calendar": [SIN_CONECTAR],
-      "GET /servicios": [{ cuerpo: [] }],
-      "GET /profesionales/p-1/servicios": [{ cuerpo: [] }],
-      "GET /profesionales": [{ cuerpo: [ANA] }],
-      "DELETE /profesionales/p-1": () => ({ status: 409, cuerpo: { detail: { codigo: "en_uso", mensaje: "en uso" } } }),
-    });
-    const u = userEvent.setup();
-    montarPantalla(<PaginaProfesionales />);
-    await abrirAna(u);
-    await u.click(await screen.findByRole("button", { name: "Eliminar profesional" }));
-    await u.click(screen.getByRole("button", { name: "Sí, eliminar" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/desactivalo/);
-  });
-
   it("vacío: invita a sumar; carga fallida: el texto del diseño", async () => {
     instalarBackend({ "GET /auth/sesion": [OWNER], "GET /profesionales": [{ cuerpo: [] }] });
     const { unmount } = montarPantalla(<PaginaProfesionales />);

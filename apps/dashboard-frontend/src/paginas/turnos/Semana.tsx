@@ -22,6 +22,8 @@ interface Props {
   enColumnas: boolean;
   alElegirTurno: (turno: Turno) => void;
   alElegirDia: (dia: string) => void;
+  /** Turnos de quien ya no atiende. */
+  sinAtencion?: (turno: Turno) => boolean;
 }
 
 const vacio = (d: DiaDeSemana) => (d.cerrado ? "Cerrado" : "Sin turnos");
@@ -34,7 +36,7 @@ function estado(t: Turno): string {
 }
 
 /** Vista semanal: 7 columnas desde 768 px y 7 filas en el celular. */
-export function Semana({ dias, hoy, color, enColumnas, alElegirTurno, alElegirDia }: Props) {
+export function Semana({ dias, hoy, color, enColumnas, alElegirTurno, alElegirDia, sinAtencion = () => false }: Props) {
   if (enColumnas) {
     return (
       <ul className="semana-columnas">
@@ -59,6 +61,7 @@ export function Semana({ dias, hoy, color, enColumnas, alElegirTurno, alElegirDi
                         `bloque-${t.status}`,
                         t.status === "pending" && "rayado-por-aprobar",
                         pideCambio(t) && "bloque-cambio",
+                        sinAtencion(t) && "bloque-sin-atencion",
                       )}
                       onClick={() => alElegirTurno(t)}
                     >
@@ -67,6 +70,7 @@ export function Semana({ dias, hoy, color, enColumnas, alElegirTurno, alElegirDi
                         {t.status === "confirmed" && t.cliente_confirmo && <MarcaViene />}
                         {nombreDePila(t) ?? nombreCompleto(t)}
                       </span>
+                      {sinAtencion(t) && <span>Sin quién lo atienda · {t.service_name}</span>}
                       <span className="ui-solo-lectores"> con {t.professional_name}</span>
                       {estado(t) && <span className="ui-solo-lectores">, {estado(t)}</span>}
                     </button>

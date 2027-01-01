@@ -34,6 +34,8 @@ function turno(cambios: Partial<Esquemas["TurnoPropioOut"]> = {}): Esquemas["Tur
     inicio_propuesto: null,
     fin_propuesto: null,
     cambio_vence_en: null,
+    atendia_antes: null,
+    profesional_atiende: true,
     resultado_cambio: null,
     ...cambios,
   };
@@ -1093,5 +1095,31 @@ describe("Mis turnos: qué pasó con el pedido de cambio", () => {
     abrir();
     const tarjeta = await screen.findByRole("article", { name: "Color" });
     expect(tarjeta.querySelector(".resultado-cambio")).toBeNull();
+  });
+});
+
+describe("cuando cambió quién atiende", () => {
+  it("la tarjeta dice quién atendía antes y quién ahora", async () => {
+    backend({ [MIS_TURNOS]: [lista({ ...T_COLOR, atendia_antes: "Juanita" })] });
+    abrir();
+    const tarjeta = await screen.findByRole("article", { name: "Color" });
+    expect(tarjeta).toHaveTextContent("Color con Lucía Fernández");
+    expect(tarjeta).toHaveTextContent("Cambió quién te atiende.Juanita ya no atiende. Ahora es con Lucía Fernández.");
+  });
+
+  it("sin cambio no se dice nada", async () => {
+    backend({ [MIS_TURNOS]: [lista({ ...T_COLOR, atendia_antes: null })] });
+    abrir();
+    expect(await screen.findByRole("article", { name: "Color" })).not.toHaveTextContent("Cambió quién te atiende");
+  });
+
+  it("sin resolver: al querer cambiarlo dice que escriba al local y no pide horarios", async () => {
+    const servidor = backend({ [MIS_TURNOS]: [lista({ ...T_COLOR, profesional_atiende: false })] });
+    const u = userEvent.setup();
+    abrir();
+    await u.click(await screen.findByRole("button", { name: /Ver talón de Color/ }));
+    await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambiar" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Lucía Fernández ya no atiende. Para cambiarlo, escribile al local.");
+    expect(servidor.cuantas(HUECOS(ID_COLOR))).toBe(0);
   });
 });

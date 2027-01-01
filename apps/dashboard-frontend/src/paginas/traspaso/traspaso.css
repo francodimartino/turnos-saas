@@ -1,0 +1,119 @@
+/* Pasar los turnos de quien ya no atiende. Colores y medidas salen de `compartido/ui/tokens.css`. */
+
+@import "../../compartido/turnos/turnos.css";
+
+.traspaso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-e4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ajustes .traspaso p {
+  margin: 0;
+}
+
+.traspaso-resultado {
+  display: grid;
+  gap: var(--ui-e3);
+}
+
+.traspaso-resultado:empty {
+  position: absolute;
+}
+
+.traspaso-todos {
+  display: grid;
+  gap: var(--ui-e3);
+  padding: var(--ui-e5);
+  border-radius: var(--r-talon);
+  background: var(--ui-superficie);
+}
+
+.traspaso-pastillas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-e2);
+}
+
+.traspaso .ui-chip {
+  max-width: 100%;
+}
+
+.traspaso .ui-chip[aria-pressed="true"] {
+  border-color: var(--tinta);
+  background: var(--tinta);
+  box-shadow: none;
+  color: var(--blanco);
+}
+
+.ajustes .traspaso h2.traspaso-dia {
+  margin-bottom: var(--ui-e3);
+}
+
+.traspaso-lista {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-talon);
+  background: var(--ui-superficie);
+  list-style: none;
+}
+
+.traspaso-fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--ui-e1);
+  padding: var(--ui-e3) var(--ui-e4);
+}
+
+.traspaso-fila + .traspaso-fila {
+  border-top: 1px solid var(--ui-linea);
+}
+
+.traspaso-cuando {
+  font-weight: 700;
+}
+
+.traspaso-motivo {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+.traspaso-a {
+  display: grid;
+  justify-self: stretch;
+  gap: 0.375rem;
+  margin-top: var(--ui-e2);
+  font-size: 0.875rem;
+}
+
+.traspaso-a select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--ui-alto-boton);
+  font-size: 1rem;
+}
+
+.ajustes .traspaso .traspaso-nadie {
+  padding: 0 var(--ui-e3);
+  border: 2px dashed var(--tinta);
+  border-radius: var(--ui-radio-pastilla);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.traspaso .traspaso-quitar {
+  padding-left: 0;
+}
+
+.traspaso-pie {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  padding: var(--ui-e3) 0 calc(var(--ui-e3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ui-linea);
+  background: var(--papel);
+}

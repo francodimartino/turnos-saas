@@ -18,7 +18,7 @@ import { DetalleTurno } from "./DetalleTurno";
 import { ErrorDeAgenda, EsqueletoAgenda } from "./estadosAgenda";
 import { diaDe, horaDe, hoy, numeroDeDia, rango, sumarDias, tituloDia } from "../../compartido/turnos/fechas";
 import { GrillaDia, type Columna } from "./GrillaDia";
-import { bloquesDelDia, limites, pxPorHora } from "./grilla";
+import { bloquesDelDia, limites, pxPorHora, quedoSinAtencion } from "./grilla";
 import { huecosDelDia, type HuecoDeAgenda } from "./huecos";
 import { ListaDeEspera } from "./ListaDeEspera";
 import { atencion, estaCerrado, ocupacion, type Horarios } from "./horarios";
@@ -146,11 +146,13 @@ export function Agenda(props: Props) {
   const elegibles = profesionales.filter((p) => !profesionalId || p.id === profesionalId);
   const activos = elegibles.filter((p) => p.is_active);
   const idsActivos = activos.map((p) => p.id);
+  const noAtienden = new Set(profesionales.filter((p) => !p.is_active).map((p) => p.id));
+  const sinAtencion = (t: Turno) => quedoSinAtencion(t, noAtienden, ahora);
 
   const bloques = turnos ? bloquesDelDia(dia, turnos, cambiosMarcados, ahora) : [];
   const libres = turnos && carga.estado === "lista" ? carga.datos.libres : undefined;
   const huecos = libres
-    ? huecosDelDia(dia, libres, ahora).filter((h) => !profesionalId || h.professional_id === profesionalId)
+    ? huecosDelDia(dia, libres, ahora).filter((h) => !noAtienden.has(h.professional_id) && (!profesionalId || h.professional_id === profesionalId))
     : [];
   // Un día sin turnos muestra la grilla solo si hay un hueco que alguien espera.
   const hayGrilla = bloques.length > 0 || huecos.some((h) => h.personas_en_espera > 0);
@@ -162,6 +164,7 @@ export function Agenda(props: Props) {
     .map((p) => ({
       id: p.id,
       nombre: p.name,
+      noAtiende: !p.is_active,
       color: color(p.id),
       bloques: bloques.filter((b) => b.turno.professional_id === p.id),
       huecos: huecos.filter((h) => h.professional_id === p.id),
@@ -293,6 +296,7 @@ export function Agenda(props: Props) {
       alCambiar={alCambiar}
       alHacer={alHacer}
       mensajeAbierto={envio !== null}
+      sinAtencion={sinAtencion(detalle)}
     />
   ) : (
     talonDeHueco
@@ -336,6 +340,7 @@ export function Agenda(props: Props) {
           color={color}
           enColumnas={enColumnas}
           alElegirTurno={elegir}
+          sinAtencion={sinAtencion}
           alElegirDia={(d) =>
             pedirCierre(() => {
               verDia(d);
@@ -375,6 +380,7 @@ export function Agenda(props: Props) {
           elegido={huecoVisto?.clave ?? detalle?.id ?? null}
           alElegir={elegir}
           alElegirHueco={elegirHueco}
+          sinAtencion={sinAtencion}
         />
       </>
     );

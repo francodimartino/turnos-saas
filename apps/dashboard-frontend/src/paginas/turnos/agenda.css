@@ -325,6 +325,16 @@
   background-color: var(--amarillo);
 }
 
+/* Turno de quien ya no atiende: manda sobre los colores del estado. */
+.bloque.bloque-sin-atencion {
+  border: 3px dashed var(--tinta);
+  background: var(--blanco);
+}
+
+.bloque.bloque-sin-atencion[aria-current="true"] {
+  border-style: solid;
+}
+
 /* Lista de espera */
 @media (min-width: 768px) {
   .agenda-barra .agenda-espera {

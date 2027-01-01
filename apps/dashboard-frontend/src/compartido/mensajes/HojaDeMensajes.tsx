@@ -13,7 +13,7 @@ import { EstadoCargando } from "../ui/Estados";
 import { Hoja } from "../ui/Hoja"
 import "./mensajes.css";
 
-export type TareaConMensajes = Exclude<TareaDeHoy, { tipo: "aprobar" }>;
+export type TareaConMensajes = Exclude<TareaDeHoy, { tipo: "aprobar" | "sin_atencion" }>;
 
 interface Persona {
   /** El turno (recordatorios) o la ficha: es la clave de todo lo que se dice de esa persona. */
