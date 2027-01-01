@@ -7,7 +7,8 @@
 El logo llega como cuerpo binario (no multipart) y su tipo se decide por los bytes, nunca por el `Content-Type` ni el
 nombre del archivo. El tope de 1 MB lo cumple el middleware de límite de body (413) y, por defensa, el cliente de
 Storage (413). Un tipo inválido es 422 `logo_tipo_invalido`; una imagen corrupta, con datos después de su fin o
-de más de 4096 x 4096 px, 422 `logo_invalido` (el logo que se publica es una copia re-codificada, sin EXIF);
+de más de 2048 x 2048 px (el panel achica
+antes lo que mide hasta 4096), 422 `logo_invalido` (el logo que se publica es una copia re-codificada, sin EXIF);
 settings que superarían el tope, 422 `settings_demasiado_grandes`;
 otro logo convirtiéndose en el proceso (de a uno, ver `turnos_almacenamiento`) que no termina a tiempo, 429
 `logo_ocupado` con `Retry-After`;

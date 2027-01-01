@@ -2,7 +2,7 @@
 
 - Solo PNG, JPG o WebP, detectados por los bytes iniciales (nunca por la extensión ni el Content-Type que mande el
   cliente), hasta 1 MB. El SVG queda afuera porque puede llevar scripts.
-- Lo que se publica no es lo que llegó sino una copia re-codificada (`imagen.py`): se rechaza más de 4096 x 4096 px o
+- Lo que se publica no es lo que llegó sino una copia re-codificada (`imagen.py`): se rechaza más de 2048 x 2048 px o
   cualquier dato después del fin de la imagen, y se descartan EXIF (incluida la ubicación), XMP y comentarios.
 - La ruta del objeto es `<tenant_id>/logo-<id>.<ext>`, con un id aleatorio por subida: el tenant se normaliza a UUID,
   la extensión sale del formato detectado y el id lo genera el cliente, así que ningún dato del usuario puede salir de
@@ -80,7 +80,7 @@ class LogoNoEntra(LogoInvalido):
 
 
 class LogoDemasiadoGrandeEnPixeles(LogoInvalido):
-    mensaje = "El logo no puede superar 4096 x 4096 píxeles."
+    mensaje = ImagenDemasiadoGrande.mensaje
 
 
 class LogoOcupado(ErrorAlmacenamiento):
