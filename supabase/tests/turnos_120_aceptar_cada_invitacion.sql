@@ -3,7 +3,7 @@
 -- demás las encuentra y acepta la propia cuenta. Un negocio con la invitación pendiente sigue viendo solo el email con
 -- el que invitó.
 begin;
-select plan(44);
+select plan(52);
 
 -- d1: invitada por A y B sin confirmar. d2: invitada solo por A. d3: con A ya aceptada y B pendiente.
 insert into auth.users (id, email) values
@@ -200,6 +200,33 @@ select is(pg_temp.pendientes('c9'), '', 'la anterior ya no se le ofrece');  -- 3
 select is((select pending_invite_email from public.tenant_users
             where id = '00000000-0000-0000-0000-0000000120f1'),
   'vieja9-120@ejemplo.invalid', 'la anterior queda como invitación al email que el negocio veía');  -- 34
+
+-- Quien tiene una fila de owner vuelve por ella: la invitación a su email nuevo no se acepta mientras la tenga
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-0000-0000-0000000120ce', 'ex-duena-120@ejemplo.invalid', now());
+insert into public.tenants (id, name, slug) values ('00000000-0000-0000-0000-0000000120a5', 'E', 'cada-invitacion-e');
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, aceptada_at) values
+  (gen_random_uuid(), '00000000-0000-0000-0000-0000000120a5', '00000000-0000-0000-0000-0000000120c3', true, now()),
+  ('00000000-0000-0000-0000-0000000120e1', '00000000-0000-0000-0000-0000000120a5',
+   '00000000-0000-0000-0000-0000000120ce', true, now());
+update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000120e1';
+update auth.users set email = 'nueva-ex-120@ejemplo.invalid' where id = '00000000-0000-0000-0000-0000000120ce';
+insert into public.tenant_users (id, tenant_id, pending_invite_email) values
+  ('00000000-0000-0000-0000-0000000120e2', '00000000-0000-0000-0000-0000000120a5', 'nueva-ex-120@ejemplo.invalid');
+select is(pg_temp.pendientes('ce'), '', 'owner de baja: no se le ofrece nada de ese negocio');
+select is(pg_temp.aceptar('ce', 'e2'), 0, 'ni acepta la invitación a su email nuevo');
+update public.tenant_users set is_active = true where id = '00000000-0000-0000-0000-0000000120e1';
+update public.tenant_users set invitada_at = now() where id = '00000000-0000-0000-0000-0000000120e2';
+select is(pg_temp.pendientes('ce'), 'E', 'reactivado: el negocio aparece una vez');
+select is(pg_temp.aceptar('ce', 'e2'), 0, 'la invitación nueva sigue sin aceptarse, aunque sea la última mandada');
+select set_config('app.current_actor_id', '00000000-0000-0000-0000-0000000120ce', true);
+select is((select tenant_user_id from public.listar_invitaciones_de_cuenta()),
+  '00000000-0000-0000-0000-0000000120e1'::uuid, 'la que se ofrece es la fila de owner');
+update public.tenant_users set is_owner = false where id = '00000000-0000-0000-0000-0000000120e1';
+select is(pg_temp.aceptar('ce', 'e1'), 0, 'sin el rol de owner vuelve a valer la última mandada');
+select is(pg_temp.aceptar('ce', 'e2'), 1, 'y la invitación nueva se acepta');
+select ok((select auth_user_id is null and not is_owner from public.tenant_users
+            where id = '00000000-0000-0000-0000-0000000120e1'), 'la fila anterior queda sin cuenta');
 
 select * from finish();
 rollback;

@@ -294,3 +294,34 @@ async def test_invitar_a_quien_ya_acepto_con_otro_email_no_dice_mas_que_el_lista
     assert persona["email"] == EMAIL and persona["invitacion_pendiente"] is False
     assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "staff_ya_en_este_negocio")
     assert app.state.cliente_email.enviados == [] and len(conn.staff) == 1
+
+
+async def test_el_recorrido_de_correos_de_quien_esta_activo_con_otro_email_va_solo_a_su_fila():
+    """El listado ya muestra su email actual: mientras está activo no sale nada, y los avisos de reactivar y reinvitar
+    llevan a la invitación de su propia fila, sin sumar otra."""
+    app, conn, cuenta = _app("existente")
+    correo = app.state.cliente_email
+    app.state.cliente_admin.emails_de_cuentas[cuenta] = EMAIL
+    activa, aceptada = PREVIAS["activo"]
+    fila = conn.agregar(pendiente=not aceptada, is_active=activa)
+    conn.identidades[fila] = {"email": _email_que_muestra("activo"), "nombre": "Ana"}
+    conn.pertenencias[cuenta] = {"id": fila, "is_active": activa, "aceptada": aceptada}
+    pasos = []
+
+    for accion in ("invitar", "desactivar", "invitar", "reactivar", "invitar"):
+        if accion == "invitar":
+            r = await _invitar(app)
+        else:
+            r = await http(app).post(f"/staff/{fila}/{accion}", headers=_h())
+        pasos.append((accion, r.status_code, len(correo.enviados)))
+
+    assert pasos == [
+        ("invitar", 409, 0),
+        ("desactivar", 200, 0),
+        ("invitar", 409, 0),
+        ("reactivar", 200, 1),
+        ("invitar", 200, 2),
+    ]
+    for aviso in correo.enviados:
+        assert aviso["destino"] == EMAIL and f"/invitaciones/{fila}" in aviso["texto"]
+    assert len(conn.staff) == 1

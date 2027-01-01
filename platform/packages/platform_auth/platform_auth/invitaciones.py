@@ -35,7 +35,7 @@ cuenta: si no, invitar un email nuevo confirmaría que es de alguien de su equip
   - La cuenta del email ya tiene una fila en el negocio, pero con otro email: se crea una invitación sin cuenta (solo el
     email y el nombre, con los permisos pedidos), que responde y se lista como la de cualquier email nuevo. El aviso
     lleva a esa, y la cuenta con ese email la acepta como cualquier otra: la fila anterior queda como invitación al
-    email que ya se veía.
+    email que ya se veía. Con una fila de owner en el negocio (como esté) no la puede aceptar: vuelve por esa fila.
 """
 
 import re
