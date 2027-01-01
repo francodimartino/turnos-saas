@@ -297,6 +297,7 @@ export function Agenda(props: Props) {
       alHacer={alHacer}
       mensajeAbierto={envio !== null}
       sinAtencion={sinAtencion(detalle)}
+      noAtiende={noAtienden.has(detalle.professional_id)}
     />
   ) : (
     talonDeHueco

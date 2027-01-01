@@ -107,6 +107,11 @@
 }
 
 /* Hoja de pedidos */
+/* Lo que se puede hacer va separado de la franja. */
+.pedido p.turno-sin-atencion ~ * {
+  margin-top: var(--ui-e2);
+}
+
 .pedidos-grupo {
   margin: 0;
   font-size: 1.125rem;

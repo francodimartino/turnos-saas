@@ -31,10 +31,12 @@ interface Props {
   mensajeAbierto: boolean;
   /** Turno por venir de quien ya no atiende. */
   sinAtencion?: boolean;
+  /** Quien figura ya no atiende, sea cuando sea el turno: no se aprueba ni se mueve. */
+  noAtiende?: boolean;
 }
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
-export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto, sinAtencion = false }: Props) {
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto, sinAtencion = false, noAtiende = false }: Props) {
   const navegar = useNavigate();
   // Mientras no se elige qué nota queda, las acciones del turno no se ven (siguen montadas: no pierden lo suyo).
   const [notaEnChoque, setNotaEnChoque] = useState(false);
@@ -98,7 +100,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
         ahora={ahora}
         variante="talon"
         alCambiar={alCambiar}
-        sinAtencion={sinAtencion}
+        sinAtencion={noAtiende}
         {...(alHacer ? { alHacer } : {})}
       />
     </div>

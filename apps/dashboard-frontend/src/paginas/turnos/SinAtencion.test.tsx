@@ -115,6 +115,35 @@ describe("agenda de quien ya no atiende", () => {
   });
 });
 
+describe("turnos ya empezados o pasados de quien ya no atiende", () => {
+  // Con la hora fija a las 13:10: el de las 13 está en curso y el de las 9 ya terminó.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${DIA}T13:10:00+00:00`));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function detalleDe(hora: string) {
+    conAncho(1366);
+    const { u, agenda } = await montar([turno({}, hora)]);
+    // La columna lo dice recién con la lista de profesionales leída.
+    await within(agenda).findByRole("heading", { name: /ya no atiende/ });
+    await u.click(await within(agenda).findByRole("button", { name: /Marina L\./ }));
+    return screen.findByRole("complementary", { name: "El talón que tocaste" });
+  }
+
+  it.each([
+    ["en curso", "13"],
+    ["pasado", "09"],
+  ])("uno %s no ofrece mover: se completa o se cancela", async (_caso, hora) => {
+    const panel = await detalleDe(hora);
+    expect(await within(panel).findByRole("button", { name: "Marcar completado" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Cancelar turno" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Mover" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Pasar a otra persona" })).toBeNull();
+  });
+});
+
 describe("esperan tu OK con turnos de quien ya no atiende", () => {
   const CAMBIO = turno({ id: "t-3", customer_name: "Ema Ruiz", starts_at_propuesto: `${DIA}T18:00:00+00:00`, ends_at_propuesto: `${DIA}T18:30:00+00:00` }, "17");
 
