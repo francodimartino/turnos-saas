@@ -17,6 +17,8 @@ _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
 
 def pytest_make_parametrize_id(val: object) -> str | None:
-    """Un UUID al azar en un parámetro de texto (las rutas) no entra en el id de la prueba: con `pytest -n` cada proceso
-    recolectaría ids distintos."""
-    return _UUID.sub("uuid", val) if isinstance(val, str) and _UUID.search(val) else None
+    """Un UUID al azar dentro de un parámetro de texto no entra en el id de la prueba: con `pytest -n` cada proceso
+    recolectaría ids distintos. Solo para texto imprimible: lo que devuelve esta función pytest no lo escapa."""
+    if isinstance(val, str) and val.isascii() and val.isprintable() and _UUID.search(val):
+        return _UUID.sub("uuid", val)
+    return None
