@@ -28,11 +28,16 @@ class AltaCliente(BaseModel):
 
 
 class UnionClientes(BaseModel):
-    """La ficha de la ruta es la que queda; `absorber_id` es la que se absorbe y se anonimiza."""
+    """La ficha de la ruta es la que queda; `absorber_id` es la que se absorbe y se anonimiza.
+
+    `email_mostrado` es el que la persona vio antes de confirmar (`GET /clientes/{id}/unir`), null si no había. Es
+    obligatorio: sin él no se une.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     absorber_id: uuid.UUID
+    email_mostrado: str | None = Field(max_length=320)
 
 
 class ConfirmacionTelefono(BaseModel):

@@ -100,6 +100,10 @@ class ErrorUnionNotasLargas(ErrorCliente):
     """Las notas de las dos fichas no entran juntas: unirlas recortaría texto."""
 
 
+class ErrorEmailCambiado(ErrorCliente):
+    """La ficha quedaría con otro email que el que se vio al confirmar la unión."""
+
+
 class ErrorCanalEnConflicto(ErrorCliente):
     """Las dos fichas tienen el mismo tipo de canal con identificadores distintos: no se decide solo cuál queda."""
 
@@ -446,7 +450,15 @@ async def anticipar_union(
     return {"email": None if conflicto else email, "en_conflicto": conflicto}
 
 
-async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbida_id: uuid.UUID) -> dict[str, Any]:
+async def unir(
+    conn: Any,
+    tenant_id: uuid.UUID,
+    principal_id: uuid.UUID,
+    absorbida_id: uuid.UUID,
+    email_mostrado: str | None,
+    *,
+    puede_ver: bool,
+) -> dict[str, Any]:
     """Une dos fichas de la misma persona dentro de la transacción del endpoint (el permiso ya está verificado).
 
     La ficha `principal_id` queda; la `absorbida_id` se anonimiza. El trabajo es de la función de la base, que bloquea
@@ -455,6 +467,11 @@ async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbi
 
     La función junta las notas de las dos (una debajo de la otra, salvo que sean iguales) y recorta lo que pase del
     máximo. Para no perder texto en silencio, si no entran no se une: `ErrorUnionNotasLargas`, y el negocio las acorta.
+
+    El email con el que queda la ficha tiene que ser `email_mostrado` (null: ninguno), sin distinguir mayúsculas. Se
+    compara ya unidas, con las filas bloqueadas; si no coincide es `ErrorEmailCambiado` y el que llama revierte la
+    transacción. Solo se compara con `puede_ver`: sin ese permiso no se mostró ningún email, y el rechazo serviría para
+    adivinarlo.
     """
     if principal_id == absorbida_id:
         raise ErrorUnionMismaFicha
@@ -472,7 +489,10 @@ async def unir(conn: Any, tenant_id: uuid.UUID, principal_id: uuid.UUID, absorbi
         if sqlstate == c.UNION_MISMA_FICHA:
             raise ErrorUnionMismaFicha from None
         raise
-    return {"cliente": await detalle(conn, tenant_id, principal_id), "absorbida_id": str(absorbida_id), **movido}
+    ficha = await detalle(conn, tenant_id, principal_id)
+    if puede_ver and (ficha["email"] or "").lower() != (email_mostrado or "").lower():
+        raise ErrorEmailCambiado
+    return {"cliente": ficha, "absorbida_id": str(absorbida_id), **movido}
 
 
 async def limpiar_calendario(
