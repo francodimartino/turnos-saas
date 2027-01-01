@@ -63,10 +63,13 @@ async def negocio(db_superuser):
     finally:
         async with db_superuser.transaction():
             await db_superuser.execute("set local session_replication_role = replica")
-            for tabla in ("notification_outbox", "audit_log", "tenant_integrations", "bookings", "end_customers"):
-                await db_superuser.execute(f"delete from public.{tabla} where tenant_id = $1", d["tenant"])
-            for tabla in ("services", "professionals"):
-                await db_superuser.execute(f"delete from public.{tabla} where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.notification_outbox where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.audit_log where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.tenant_integrations where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.bookings where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.end_customers where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.services where tenant_id = $1", d["tenant"])
+            await db_superuser.execute("delete from public.professionals where tenant_id = $1", d["tenant"])
             await db_superuser.execute("delete from public.tenants where id = $1", d["tenant"])
             await db_superuser.execute("delete from vault.secrets where id = any($1::uuid[])", d["secretos"])
 
