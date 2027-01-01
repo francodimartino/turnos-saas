@@ -80,6 +80,8 @@ describe("guardar con 'Activo' destildado", () => {
     expect(hoja).toHaveTextContent("Tiene 12 turnos futuros. Ninguno se cancela: quedan a su nombre hasta que los resuelvas.");
     expect(hoja).toHaveTextContent("Se desconecta su Google Calendar y se borran de ahí los turnos futuros.");
     expect(hoja).toHaveTextContent("Su acceso al panel no cambia. Se saca desde Equipo.");
+    // Aquí solo deja de atender: el acceso sigue, así que no se recuerda nada sobre invitaciones.
+    expect(hoja).not.toHaveTextContent("invitaciones pendientes");
     expect(backend.cuantas(PATCH)).toBe(0);
     await u.click(boton);
     expect(await screen.findByRole("dialog", { name: "Listo. Ana ya no atiende." })).toHaveTextContent("12 turnos siguen a su nombre.");
