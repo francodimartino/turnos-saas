@@ -19,11 +19,11 @@ Tres escrituras, pensadas para el bot, la web de reservas y el panel del dueño 
   savepoint; es la otra escritura de `time_range`, por eso vive acá.
 
 Contrato común: `conn` viene de `platform_tenancy.tenant_tx` (la transacción la abre el canal, el dominio no
-la abre ni la cierra). Orden fijo: savepoint, lock por cliente (solo con `limites`), lock por (tenant,
-profesional), límites, liberación, escritura. Todo corre dentro de un savepoint: un choque con el exclusion
-constraint (23P01) o un deadlock/serialización residual (40P01/40001) no aborta la transacción del canal y se
-devuelve como resultado (`None` en el alta, `"choque"` al mover), no como excepción. Cualquier otro error se
-propaga tras volver al savepoint. Un límite excedido levanta `ReservaRechazada` sin insertar.
+la abre ni la cierra). Orden fijo: savepoint, locks por cuenta del canal (si llega) y por cliente (solo con
+`limites`), lock por (tenant, profesional), límites, liberación, escritura. Todo corre dentro de un savepoint: un
+choque con el exclusion constraint (23P01) o un deadlock/serialización residual (40P01/40001) no aborta la
+transacción del canal y se devuelve como resultado (`None` en el alta, `"choque"` al mover), no como excepción.
+Cualquier otro error se propaga tras volver al savepoint. Un límite excedido levanta `ReservaRechazada` sin insertar.
 
 Las sentencias filtran por `tenant_id` explícito además de la RLS. No hay lógica de canal acá: qué estado
 inicial, qué límites y qué se hace con los liberados lo decide quien llama. Los avisos (outbox, mensajes)
@@ -87,6 +87,19 @@ where b.tenant_id = $1 and e.tenant_id = $1
 SQL_BLOQUEAR_BUZON = (
     "select pg_advisory_xact_lock(hashtextextended('turnos_buzon:' || $1::uuid::text || ':' || "
     "(select email_alias from public.end_customers where tenant_id = $1 and id = $2), 0))"
+)
+
+# Lock por (tenant, cuenta del canal): quien borra sus datos y empieza de cero cambia de ficha, así que el lock por
+# cliente no alcanza. Va antes que el del cliente.
+SQL_BLOQUEAR_CUENTA = (
+    "select pg_advisory_xact_lock(hashtextextended('turnos_cuenta:' || $1::text || ':' || $2::text || ':' || "
+    "$3::text, 0))"
+)
+
+# Turnos de las fichas borradas de esa cuenta en el negocio del contexto: la base calcula el seudónimo y devuelve solo
+# las dos cantidades.
+SQL_CONTAR_RESERVAS_DE_FICHAS_BORRADAS = (
+    "select activos, por_hora from public.contar_reservas_de_fichas_borradas($1, $2, $3, $4)"
 )
 
 SQL_INSERTAR_TURNO = """
@@ -188,15 +201,20 @@ async def _exigir_limites(
     ahora: datetime,
     *,
     por_buzon: bool = False,
+    cuenta_de_canal: tuple[str, str] | None = None,
 ) -> None:
     if inicio < ahora + timedelta(minutes=limites.anticipacion_minutos):
         raise ReservaRechazada(lim.MOTIVO_ANTICIPACION)
     desde_hora = ahora - timedelta(minutes=lim.VENTANA_POR_HORA_MINUTOS)
     consulta = SQL_CONTAR_RESERVAS_POR_BUZON if por_buzon else SQL_CONTAR_RESERVAS
     fila = await conn.fetchrow(consulta, tenant_id, end_customer_id, ahora, desde_hora)
-    if fila[0] >= limites.max_activos_por_cliente:
+    activos, recientes = fila[0], fila[1]
+    if cuenta_de_canal is not None:
+        borradas = await conn.fetchrow(SQL_CONTAR_RESERVAS_DE_FICHAS_BORRADAS, *cuenta_de_canal, ahora, desde_hora)
+        activos, recientes = activos + borradas[0], recientes + borradas[1]
+    if activos >= limites.max_activos_por_cliente:
         raise ReservaRechazada(lim.MOTIVO_TOPE_ACTIVOS)
-    if fila[1] >= limites.max_por_hora:
+    if recientes >= limites.max_por_hora:
         raise ReservaRechazada(lim.MOTIVO_LIMITE_POR_HORA)
 
 
@@ -239,6 +257,7 @@ async def crear_turno(
     booking_pack_id: uuid.UUID | None = None,
     limites: LimitesReserva | None = None,
     limites_por_buzon: bool = False,
+    cuenta_de_canal: tuple[str, str] | None = None,
     liberar_vencidos: bool = False,
     ahora: datetime | None = None,
     concurrencia_como_choque: bool = True,
@@ -256,6 +275,9 @@ async def crear_turno(
     `limites_por_buzon`: los topes de activos y por hora suman los turnos de todas las fichas del negocio que comparten
     el buzón del email de este cliente (el canal que identifica por email, como la web: `ana.perez`, `anaperez` y
     `ana+1` de Gmail son una sola persona); sin esto cuentan solo los de esta ficha.
+    `cuenta_de_canal` (`(canal, identificador)` de quien escribe, lo pasa el bot): los dos topes suman además los
+    turnos de las fichas borradas de esa cuenta en este negocio, y la cuenta se bloquea hasta el commit. Borrar los
+    datos y empezar de cero no reinicia los topes.
     `liberar_vencidos` (regla opcional): con el lock ya tomado y justo antes del insert libera los `pending`
     vencidos que se solapan, porque para el exclusion constraint siguen ocupando hasta que el job los cancela;
     el rollback al savepoint deshace también esa liberación. Un pendiente vigente no se toca.
@@ -271,6 +293,8 @@ async def crear_turno(
     await conn.execute("savepoint crear_turno")
     try:
         if limites is not None:
+            if cuenta_de_canal is not None:
+                await conn.execute(SQL_BLOQUEAR_CUENTA, str(tenant_id), *cuenta_de_canal)
             await conn.execute(SQL_BLOQUEAR_CLIENTE, str(tenant_id), str(end_customer_id))
             if limites_por_buzon:
                 await conn.execute(SQL_BLOQUEAR_BUZON, tenant_id, end_customer_id)
@@ -288,6 +312,7 @@ async def crear_turno(
                 limites,
                 ahora or datetime.now(UTC),
                 por_buzon=limites_por_buzon,
+                cuenta_de_canal=cuenta_de_canal,
             )
         liberados: tuple[Liberado, ...] = ()
         if liberar_vencidos:

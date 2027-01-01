@@ -58,6 +58,26 @@ describe("notas internas en la ficha", () => {
     expect(b.llamadas.find((l) => l.clave === "PATCH /clientes/c-1")?.cuerpo).toEqual({ notas: null });
   });
 
+  it.each([
+    ["tocar un enlace a otra pantalla", () => userEvent.click(screen.getByRole("link", { name: "Otra pantalla" }))],
+    ["cerrar la pestaña", () => Promise.resolve(window.dispatchEvent(new Event("beforeunload", { cancelable: true })))],
+  ])("con una nota a medio escribir, %s no la pierde en silencio", async (salida, salir) => {
+    const enlace = document.body.appendChild(Object.assign(document.createElement("a"), { href: "/otra" }));
+    enlace.textContent = "Otra pantalla";
+    // El guardado al salir del campo no llega: lo escrito sigue sin guardar.
+    const { detalle } = await abrir({
+      "GET /clientes/c-1": [ficha("Prefiere la tarde")],
+      "PATCH /clientes/c-1": () => new Promise<never>(() => undefined),
+    });
+    const campo = await within(detalle).findByRole("textbox", { name: "Notas internas" });
+    await userEvent.type(campo, "!");
+    const resultado = await salir();
+    if (salida === "cerrar la pestaña") expect(resultado).toBe(false);
+    else expect(screen.getByRole("alertdialog", { name: "Tenés cambios sin guardar." })).toBeInTheDocument();
+    expect(campo).toHaveValue("Prefiere la tarde!");
+    enlace.remove();
+  });
+
   it("con un choque, '‹ Clientes' pregunta antes de descartar lo escrito", async () => {
     let lecturas = 0;
     const { b, usuario, detalle } = await abrir({

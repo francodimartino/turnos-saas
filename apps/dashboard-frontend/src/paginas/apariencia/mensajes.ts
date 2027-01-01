@@ -22,6 +22,8 @@ export function mensajeDeSubirLogo(e: unknown): string {
       return "El servidor rechazó el logo por pesar más de 1 MB.";
     case "almacenamiento_no_disponible":
       return "El almacenamiento de imágenes no responde ahora. Probá de nuevo en unos minutos.";
+    case "logo_ocupado":
+      return "El servicio está ocupado. Reintentá en unos segundos.";
     case "settings_demasiado_grandes":
       return "No hay lugar para guardar el logo entre los datos del negocio. Contactá a soporte.";
     case "no_encontrado":
