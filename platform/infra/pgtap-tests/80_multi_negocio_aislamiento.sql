@@ -350,7 +350,7 @@ insert into casos (descr, esperado, real) values
 -- Las que dashboard_service puede ejecutar. Si aparece una nueva, este caso falla hasta que se la pruebe acá.
 insert into casos (descr, esperado, real) values
   ('funciones cruza_negocios ejecutables por dashboard_service',
-   'aceptar\_pertenencia,buscar\_cuenta\_por\_email,calendar\_scrub\_targets,consume\_oauth\_state\_nonce,'
+   'aceptar\_pertenencia,buscar\_cuenta\_por\_email,calendar\_cuenta\_google\_en\_uso,calendar\_scrub\_targets,consume\_oauth\_state\_nonce,'
      || 'cuenta\_tiene\_calendar\_conectado,'
      || 'descartar\_solicitudes\_cambio\_email,listar\_negocios\_de\_cuenta',
    (select string_agg(distinct p.proname::text, ',' order by p.proname::text)

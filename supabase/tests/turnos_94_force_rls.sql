@@ -513,6 +513,9 @@ select is(pg_temp.como_valor('dashboard_service',
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-000000009412', true);
 update public.professionals set tenant_user_id = '00000000-0000-0000-0000-0000000094b2'
  where id = '00000000-0000-0000-0000-000000009422';
+-- Quien conecta es la cuenta del perfil, que no es owner: pide ver turnos.
+insert into public.tenant_user_permissions (tenant_user_id, permission_key)
+values ('00000000-0000-0000-0000-0000000094b2', 'view_bookings');
 insert into public.tenant_integrations (tenant_id, integration_type, professional_id) values
   ('00000000-0000-0000-0000-000000009412', 'google_calendar', '00000000-0000-0000-0000-000000009422');
 insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, expira_at) values
