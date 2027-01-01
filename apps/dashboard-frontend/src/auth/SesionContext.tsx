@@ -12,6 +12,7 @@ import {
 import {
   contarSesiones,
   escucharOtrasPestanas,
+  registrarAlDudar,
   ErrorApi,
   registrarAlCambiarDePersona,
   registrarAlIngresarOtra,
@@ -178,6 +179,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
   const [negocioTrasMfa, setNegocioTrasMfa] = useState<string | null>(null);
   const factorRef = useRef<string | null>(null);
+  /** Hay un segundo factor a medias: se sabe en el momento, antes de que React vuelva a pintar. */
+  const mfaAMedias = useRef(false);
   /** Desde la última limpieza, ¿hubo alguien ingresado en esta pestaña? */
   const huboSesion = useRef(false);
 
@@ -190,6 +193,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     (paso: PasoMfa | null) => {
       if (paso !== null) anotarSesion();
       if (paso?.paso === "verificar") recordarFactorMfa(paso.factorId);
+      mfaAMedias.current = paso !== null;
       definirPaso(paso);
     },
     [anotarSesion],
@@ -235,6 +239,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   /** Se terminó o se dejó de lado el segundo factor: no queda nada a medias. */
   const soltarPasoMfa = useCallback(() => {
+    mfaAMedias.current = false;
     definirPaso(null);
     setNegocioTrasMfa(null);
   }, []);
@@ -353,6 +358,18 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);
+
+  useEffect(
+    // Con el segundo factor a medias no queda a la vista nada de una cuenta que quizá ya no es la de las cookies: sin
+    // persona leída se vuelve al ingreso; con ella, si no se pudo confirmar, se suelta el paso (y con él la clave).
+    () =>
+      registrarAlDudar((sinPersona) => {
+        if (!mfaAMedias.current) return;
+        if (sinPersona) limpiarSesion(invitacionConSesion());
+        else soltarPasoMfa();
+      }),
+    [limpiarSesion, soltarPasoMfa],
+  );
 
   useEffect(() => escucharOtrasPestanas(), []);
 

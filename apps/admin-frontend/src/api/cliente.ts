@@ -239,11 +239,32 @@ export function cambiarDeSesion(): void {
   refreshEnCurso = null;
 }
 
+let alDudar: (() => void) | null = null;
+
+/**
+ * La app registra acá qué descartar cuando llega un aviso y la pestaña todavía no leyó de quién es la sesión: no hay
+ * con qué comparar.
+ */
+export function registrarAlDudar(callback: () => void): () => void {
+  alDudar = callback;
+  return () => {
+    if (alDudar === callback) alDudar = null;
+  };
+}
+
+/** Un paso del segundo factor de un ingreso propio que otra pestaña dejó atrás. */
+function segundoFactorSuperado(ruta: string): boolean {
+  return persona === null && ruta.startsWith("/auth/mfa/") && avisos !== avisosAlIngresar;
+}
+
 /** Otra pestaña ingresó o salió: hasta saber de quién es ahora la sesión, no sale ni se entrega nada de esta. */
 function anotarAviso(): void {
   avisos += 1;
   // Sin persona conocida no hay contra qué comparar: queda contado para quien la esté leyendo (`leyendoIdentidad`).
-  if (persona === null) return;
+  if (persona === null) {
+    alDudar?.();
+    return;
+  }
   sinComprobar = true;
   porAviso = true;
 }
@@ -369,7 +390,9 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<
   mirarMarca();
   // El segundo factor de un ingreso propio, sin persona leída todavía: si desde entonces otra pestaña ingresó o salió,
   // las cookies pueden ser de otra cuenta. No sale nada y se vuelve al ingreso.
-  if (persona === null && ruta.startsWith("/auth/mfa/") && avisos !== avisosAlIngresar) {
+  if (segundoFactorSuperado(ruta)) {
+    // Como ante un aviso: una invitación anotada sin sesión puede ser de quien está ingresando en la otra pestaña.
+    porAviso = true;
     darPorPerdida();
     throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
   }
@@ -394,6 +417,11 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<
         if (metodo === "GET" && sesion === sesiones) throw e;
       }
     }
+  }
+  // La clave del alta pedida antes de un aviso no llega a la pantalla.
+  if (ruta === "/auth/mfa/enrolar") {
+    mirarMarca();
+    if (segundoFactorSuperado(ruta)) throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
   }
   if (sesion !== sesiones && dispararRefresh(ruta)) {
     // Salió con una sesión que ya no está: no avisa nada a la app y su respuesta no llega a quien la pidió. El 401
@@ -433,6 +461,7 @@ export function reiniciarEstadoDeRefresh(): void {
   avisos = 0;
   avisosAlIngresar = 0;
   alCambiarDePersona = null;
+  alDudar = null;
   ultima = null;
   alIngresarOtra = null;
 }

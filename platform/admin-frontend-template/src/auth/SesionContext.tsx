@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { contarSesiones, escucharOtrasPestanas, ErrorApi, registrarAlCambiarDePersona, registrarAlIngresarOtra, olvidarUltimaPersona, registrarAlPerderSesion } from "../api/cliente";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { contarSesiones, escucharOtrasPestanas, registrarAlDudar, ErrorApi, registrarAlCambiarDePersona, registrarAlIngresarOtra, olvidarUltimaPersona, registrarAlPerderSesion } from "../api/cliente";
 import { cerrarSesion, esSinAcceso, obtenerSesion, type Sesion } from "../api/auth";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -43,9 +43,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoSesion>({ estado: "cargando" });
   const [pasoMfa, definirPaso] = useState<PasoMfa | null>(null);
   const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
+  /** Hay un segundo factor a medias: se sabe en el momento, antes de que React vuelva a pintar. */
+  const mfaAMedias = useRef(false);
 
   const definirPasoMfa = useCallback((paso: PasoMfa | null) => {
     if (paso?.paso === "verificar") recordarFactorMfa(paso.factorId);
+    mfaAMedias.current = paso !== null;
     definirPaso(paso);
   }, []);
 
@@ -86,6 +89,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
   const limpiarSesion = useCallback(() => {
     olvidarUltimaPersona();
+    mfaAMedias.current = false;
     definirPaso(null);
     recordarFactorMfa(null);
     setEstado({ estado: "anonima" });
@@ -107,6 +111,16 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   // Ingresó otra persona sin que la anterior saliera: su factor no es el de quien ingresa.
   useEffect(() => registrarAlIngresarOtra(() => recordarFactorMfa(null)), []);
+
+  useEffect(
+    // Con el segundo factor a medias no queda a la vista nada de una cuenta que quizá ya no es la de las cookies: se
+    // vuelve al ingreso (y con la pantalla se va la clave del alta).
+    () =>
+      registrarAlDudar(() => {
+        if (mfaAMedias.current) limpiarSesion();
+      }),
+    [limpiarSesion],
+  );
 
   useEffect(() => escucharOtrasPestanas(), []);
 
