@@ -66,12 +66,13 @@ class ConnAvisos(ConnFalsa):
 
     # --- reglas de la base -------------------------------------------------------------------------------------
 
-    def _recibe_por_email(self, i) -> bool:
+    def _puede_recibir(self, i) -> bool:
         p = self.staff[i]
+        return p["is_owner"] or {"approve_bookings", "view_bookings"} <= p["permisos"]
+
+    def _recibe_por_email(self, i) -> bool:
         c = self.config.get(i)
-        if c is None:
-            return p["is_owner"] or "approve_bookings" in p["permisos"]
-        return c["recibe_avisos"] and c["canal_email"]
+        return self._puede_recibir(i) and (c is None or (c["recibe_avisos"] and c["canal_email"]))
 
     def _destinatarios(self, tenant) -> int:
         return sum(
@@ -148,13 +149,14 @@ class ConnAvisos(ConnFalsa):
                 if p["tenant"] != tenant or not _miembro(p):
                     continue
                 c = self.config.get(i)
-                por_defecto = p["is_owner"] or "approve_bookings" in p["permisos"]
+                por_defecto = self._puede_recibir(i)
                 filas.append(
                     {
                         "id": i,
                         "is_owner": p["is_owner"],
                         "es_yo": p["auth_user_id"] is not None and p["auth_user_id"] == usuario,
                         "es_default": c is None,
+                        "puede_recibir": por_defecto,
                         "recibe_avisos": por_defecto if c is None else c["recibe_avisos"],
                         "canal_email": por_defecto if c is None else c["canal_email"],
                         "canal_whatsapp": False if c is None else c["canal_whatsapp"],

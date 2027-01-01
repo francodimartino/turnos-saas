@@ -222,6 +222,36 @@ describe("alta de tenant", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Esa dirección ya está en uso.");
     expect(screen.getByRole("button", { name: "Dar de alta e invitar" })).toBeEnabled();
   });
+
+  // Administración no manda `Idempotency-Key`: lo que impide el segundo alta es que la dirección web es única.
+  it("un alta dudosa, frenada por el tope y reintentada manda siempre lo mismo y no duplica el negocio", async () => {
+    const backend = instalarBackend({
+      ...SESION,
+      "POST /tenants": [
+        error(503, "no_disponible", "No disponible"),
+        error(429, "demasiados_pedidos", "Demasiados pedidos"),
+        error(409, "slug_en_uso", "Ya existe un tenant con ese slug"),
+      ],
+    });
+    const usuario = userEvent.setup();
+    montarEn("/tenants/nuevo");
+    await completar(usuario);
+    const enviar = () => screen.getByRole("button", { name: "Dar de alta e invitar" });
+    for (const envios of [2, 3]) {
+      await screen.findByRole("alert");
+      await waitFor(() => expect(enviar()).toBeEnabled());
+      await usuario.click(enviar());
+      await waitFor(() => expect(backend.cuantas("POST /tenants")).toBe(envios));
+    }
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Esa dirección ya está en uso."));
+    const cuerpos = backend.llamadas.filter((l) => l.clave === "POST /tenants").map((l) => l.cuerpo);
+    expect(cuerpos).toHaveLength(3);
+    expect(cuerpos[1]).toEqual(cuerpos[0]);
+    expect(cuerpos[2]).toEqual(cuerpos[0]);
+    expect(screen.queryByRole("heading", { name: "Negocio creado" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
 });
 
 describe("alta de tenant: errores pegados al campo", () => {

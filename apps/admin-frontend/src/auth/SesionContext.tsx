@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { registrarAlPerderSesion } from "../api/cliente";
+import { contarSesiones, ErrorApi, registrarAlCambiarDePersona, registrarAlIngresarOtra, olvidarUltimaPersona, registrarAlPerderSesion } from "../api/cliente";
 import { cerrarSesion, esSinAcceso, obtenerSesion, type Sesion } from "../api/auth";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -9,6 +9,8 @@ export type EstadoSesion =
   | { estado: "anonima" }
   /** Hay sesión de Supabase pero la cuenta no es admin de la plataforma: nunca ve el panel. */
   | { estado: "sin_acceso" }
+  /** El servidor respondió 429: no se sabe quién es, y no es lo mismo que no haber ingresado. */
+  | { estado: "limitada" }
   | { estado: "activa"; sesion: Sesion };
 
 interface ValorSesion {
@@ -25,6 +27,12 @@ interface ValorSesion {
 }
 
 const Contexto = createContext<ValorSesion | null>(null);
+
+/** Un 429 no cierra lo que está abierto; sin sesión cargada, se avisa y se deja reintentar. */
+function trasElError(e: unknown): (antes: EstadoSesion) => EstadoSesion {
+  if (e instanceof ErrorApi && e.estado === 429) return (antes) => (antes.estado === "activa" ? antes : { estado: "limitada" });
+  return () => estadoDeError(e);
+}
 
 function estadoDeError(e: unknown): EstadoSesion {
   // 401 (sin sesión o refresh vencido), 403 por falta de MFA (aal1) o red caída: no hay sesión utilizable.
@@ -48,12 +56,15 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   }, []);
 
   const recargar = useCallback(async (): Promise<Sesion | null> => {
+    const alEmpezar = contarSesiones();
     try {
       const sesion = await obtenerSesion();
+      if (contarSesiones() !== alEmpezar) return null;
       aplicarSesion(sesion);
       return sesion;
     } catch (e) {
-      setEstado(estadoDeError(e));
+      // Con otra sesión en el medio, este error no dice nada de la de ahora.
+      if (contarSesiones() === alEmpezar) setEstado(trasElError(e));
       return null;
     }
   }, [aplicarSesion]);
@@ -61,34 +72,49 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
     let vigente = true;
+    const alEmpezar = contarSesiones();
+    const sigue = () => vigente && contarSesiones() === alEmpezar;
     obtenerSesion().then(
-      (sesion) => vigente && aplicarSesion(sesion),
-      (e: unknown) => vigente && setEstado(estadoDeError(e)),
+      (sesion) => sigue() && aplicarSesion(sesion),
+      (e: unknown) => sigue() && setEstado(trasElError(e)),
     );
     return () => {
       vigente = false;
     };
   }, [aplicarSesion]);
 
+  /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
+  const limpiarSesion = useCallback(() => {
+    olvidarUltimaPersona();
+    definirPaso(null);
+    recordarFactorMfa(null);
+    setEstado({ estado: "anonima" });
+  }, []);
+
+  // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
+  useEffect(() => registrarAlPerderSesion(limpiarSesion), [limpiarSesion]);
+
+  // Ingresó otra persona en otra pestaña: no queda nada de la anterior y se carga la sesión que hay ahora.
   useEffect(
-    // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
     () =>
-      registrarAlPerderSesion(() => {
-        recordarFactorMfa(null);
-        setEstado({ estado: "anonima" });
+      registrarAlCambiarDePersona(() => {
+        limpiarSesion();
+        setEstado({ estado: "cargando" });
+        void recargar();
       }),
-    [],
+    [limpiarSesion, recargar],
   );
+
+  // Ingresó otra persona sin que la anterior saliera: su factor no es el de quien ingresa.
+  useEffect(() => registrarAlIngresarOtra(() => recordarFactorMfa(null)), []);
 
   const salir = useCallback(async () => {
     try {
       await cerrarSesion();
     } finally {
-      definirPaso(null);
-      recordarFactorMfa(null);
-      setEstado({ estado: "anonima" });
+      limpiarSesion();
     }
-  }, []);
+  }, [limpiarSesion]);
 
   const valor = useMemo(
     () => ({ estado, pasoMfa, definirPasoMfa, factorMfaId, recordarFactorMfa, recargar, salir }),

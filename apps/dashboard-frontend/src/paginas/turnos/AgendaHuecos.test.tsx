@@ -7,6 +7,7 @@ import { instalarBackend, sesionDe, type RespuestaFalsa } from "../../test/falso
 import { conAncho } from "../../test/medios";
 import { montarConSesion } from "../../test/montar";
 import { PaginaTurnos } from "./PaginaTurnos";
+import { calculado, escribirHoja, pixeles } from "../../test/estilos";
 
 /* Huecos libres, ofrecimiento, recordatorio, lista de espera y notas en la Agenda. Todos los datos son inventados. */
 
@@ -708,7 +709,7 @@ describe("lista de espera", () => {
   ])("con un %i lo explica y vuelve a pedir la lista", async (status, mensaje, texto) => {
     // Con los estilos de verdad: lo que recibe el foco tiene que estar a la vista.
     const estilos = document.head.appendChild(document.createElement("style"));
-    estilos.textContent = readFileSync(join(process.cwd(), "src/paginas/turnos/agenda.css"), "utf-8");
+    escribirHoja(estilos, readFileSync(join(process.cwd(), "src/paginas/turnos/agenda.css"), "utf-8"));
     const b = backend({
       "GET /lista-espera": [espera([PEDIDO]), espera([PEDIDO]), espera([])],
       "DELETE /lista-espera/w-1": [{ status, cuerpo: { detail: { codigo: "pedido_cerrado", mensaje } } }],
@@ -752,7 +753,7 @@ describe("notas en el talón", () => {
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await campo()).toHaveValue("Prefiere la mañana");
     expect(await campo()).toHaveFocus();
-    expect(await campo()).toHaveAccessibleDescription("Solo las ve tu negocio.");
+    expect(await campo()).toHaveAccessibleDescription("Solo las ve tu negocio. No deben cargarse datos de salud ni otros sensibles.");
     expect(await campo()).toHaveAttribute("maxLength", "1000");
   });
 
@@ -1108,6 +1109,7 @@ describe("respuesta perdida en una acción sobre el turno", () => {
 
 describe("área táctil, con las hojas de estilo de verdad", () => {
   const HOJAS = [
+    "compartido/ui/tokens.css",
     "compartido/ui/base.css",
     "compartido/ui/componentes.css",
     "compartido/turnos/turnos.css",
@@ -1115,17 +1117,15 @@ describe("área táctil, con las hojas de estilo de verdad", () => {
     "compartido/mensajes/mensajes.css",
     "paginas/turnos/agenda.css",
   ];
-  const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "var(--ui-alto-cliente)": 52, "2.75rem": 44, "3rem": 48, "3.5rem": 56, "4rem": 64, "6rem": 96 };
-
   it("lo nuevo mide al menos 44 px", async () => {
     conAncho(390);
     const estilo = document.createElement("style");
-    estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+    escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, "../..", h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
     document.head.append(estilo);
     const medir = (elementos: Element[]) =>
       elementos
-        .filter((e) => !((PIXELES[getComputedStyle(e).minHeight] ?? 0) >= 44))
-        .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${getComputedStyle(e).minHeight}`);
+        .filter((e) => !(pixeles(e, "min-height") >= 44))
+        .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${calculado(e, "min-height")}`);
     backend({ "GET /lista-espera": [espera([PEDIDO])] });
     const usuario = await montar();
     await usuario.click(await hueco());

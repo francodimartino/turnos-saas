@@ -56,8 +56,11 @@ create temp view consultas as select
 
 select is(pg_temp.como('00000000-0000-0000-0000-0000000115c1', '', (select calendar from consultas)), 'false',
   'sin integraciones no hay calendario conectado');  -- 1
+-- Una conexión en la ficha desactivada ya no se puede crear; la función igual tiene que contar la que hubiera.
+alter table public.tenant_integrations disable trigger tenant_integrations_exige_cuenta_activa;
 insert into public.tenant_integrations (tenant_id, integration_type, professional_id) values
   ('00000000-0000-0000-0000-0000000115a2', 'google_calendar', '00000000-0000-0000-0000-0000000115d2');
+alter table public.tenant_integrations enable trigger tenant_integrations_exige_cuenta_activa;
 select is(pg_temp.como('00000000-0000-0000-0000-0000000115c1', '', (select calendar from consultas)), 'true',
   'cuenta el de un negocio donde la persona está desactivada');  -- 2
 delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000000115d2';

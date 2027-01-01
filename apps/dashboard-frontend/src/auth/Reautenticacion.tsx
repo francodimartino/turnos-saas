@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { verificarMfa } from "../api/auth";
-import { contarPerdidasDeSesion, ErrorApi } from "../api/cliente";
+import { contarSesiones, ErrorApi } from "../api/cliente";
 import { contarCambiosDeNegocio } from "../api/negocioActivo";
 import { mensajeDeError } from "../compartido/WidgetTurnstile";
 import { useSesion } from "./SesionContext";
@@ -95,19 +95,19 @@ export function ProveedorReautenticacion({ children }: { children: ReactNode }) 
 
   const conReautenticacion = useCallback<ConReautenticacion>(
     async (accion) => {
-      const perdidasAlEmpezar = contarPerdidasDeSesion();
+      const sesionAlEmpezar = contarSesiones();
       const negocioAlEmpezar = contarCambiosDeNegocio();
       try {
         return await accion();
       } catch (e) {
         if (!pideReautenticacion(e)) throw e;
       }
-      // La pestaña pasó a otro negocio: la acción era del anterior y no se repite.
-      if (contarCambiosDeNegocio() !== negocioAlEmpezar) throw new AccionCancelada();
+      // La acción es de quien la pidió, en ese negocio: con otra sesión u otro negocio no se pide el código ni se repite.
+      const cambio = () => contarSesiones() !== sesionAlEmpezar || contarCambiosDeNegocio() !== negocioAlEmpezar;
+      if (cambio()) throw new AccionCancelada();
       await pedirCodigo();
-      // El refresh pudo fallar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
-      if (contarPerdidasDeSesion() !== perdidasAlEmpezar || contarCambiosDeNegocio() !== negocioAlEmpezar)
-        throw new AccionCancelada();
+      // La sesión pudo cambiar mientras se verificaba el código, antes de que la pantalla llegue a reflejarlo.
+      if (cambio()) throw new AccionCancelada();
       return await accion();
     },
     [pedirCodigo],

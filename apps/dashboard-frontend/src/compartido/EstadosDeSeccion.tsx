@@ -1,19 +1,14 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Boton } from "./ui/Boton";
+import { AlgoSeTrabo, Esqueleto } from "./ui/Estados";
 import type { Carga } from "./useCarga";
 
-/** Cargando: bloques con la forma de las filas, sin giradores, que recién aparecen a los 300 ms. */
+/** Cargando: bloques con la forma de las filas. */
 export function Cargando() {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const espera = window.setTimeout(() => setVisible(true), 300);
-    return () => window.clearTimeout(espera);
-  }, []);
   return (
-    <div className="lista-cargando" role="status" aria-busy="true">
-      <span className="ui-solo-lectores">Cargando…</span>
-      {visible && [0, 1, 2].map((i) => <span key={i} className="lista-bloque" aria-hidden="true" />)}
-    </div>
+    <Esqueleto className="lista-cargando">
+      {[0, 1, 2].map((i) => <span key={i} className="lista-bloque" aria-hidden="true" />)}
+    </Esqueleto>
   );
 }
 
@@ -35,15 +30,14 @@ export function CargaDeSeccion<T>({ carga, que, reintentar, children }: Props<T>
   if (carga.estado === "error") {
     if (carga.sinPermiso) return <SinPermiso />;
     return (
-      <div className="ui-estado ui-estado-error">
-        <div role="alert">
-          <p className="ui-estado-titulo">Algo se trabó.</p>
-          <p>No pudimos cargar {que}. Tus turnos siguen guardados.</p>
-        </div>
-        <Boton variante="contorno" onClick={reintentar}>
-          Reintentar
-        </Boton>
-      </div>
+      <AlgoSeTrabo
+        mensaje={<>No pudimos cargar {que}. Tus turnos siguen guardados.</>}
+        accion={
+          <Boton variante="contorno" onClick={reintentar}>
+            Reintentar
+          </Boton>
+        }
+      />
     );
   }
   return <>{children(carga.datos)}</>;

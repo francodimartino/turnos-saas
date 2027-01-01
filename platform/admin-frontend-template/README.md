@@ -21,7 +21,7 @@ el marco con cierre de sesión. Las pantallas de administración se registran en
 | `/tenants/:id` | Ficha del negocio: acciones permitidas según el estado (§2.2: `active`, `suspended`, `inactive`; `purged` es terminal y no ofrece ninguna), baja con confirmación fuerte (explica el período de gracia y la purga y pide escribir la dirección web), reenvío de la invitación pendiente (el email queda en el backend, no se vuelve a pedir; si el email tiene una cuenta ya confirmada, se le suma el negocio sin invitación nueva y la pantalla lo dice, igual que en el alta; si nunca la confirmó, recibe la invitación), facturación manual (`paid_until`, `billing_notes`; vaciar un campo lo borra) y carga de la credencial de Telegram (solo escritura: el campo se vacía y el valor nunca se muestra) y cambio de la dirección web del negocio, el `slug` (`POST /tenants/{id}/slug`, no disponible en `purging` ni `purged`): pide confirmación que avisa que el link viejo sigue redirigiendo al nuevo durante 180 días (ARCHITECTURE.md §2.12) y muestra un mensaje propio por cada error del backend (`slug_invalido`, `slug_reservado`, `slug_en_uso`, `slug_sin_cambio`, `cambio_slug_concurrente`, `purga_en_curso`, `transicion_invalida`, `tenant_no_encontrado`), sin repetir lo que se escribió; tras el éxito la ficha se recarga con el slug nuevo. |
 | `/tenants/:id/auditoria` | Visor de `audit_log` con filtros de acción, actor y rango de fechas. |
 | `/tenants/:id/impersonar` | Consulta de soporte de **solo lectura**: pide el motivo y muestra una franja fija "Solo lectura · {negocio}" con "Volver a la ficha" y "Cambiar el motivo", sin controles de escritura; las vistas se piden por POST porque cada una deja `audit_log`. |
-| `/avisos-con-fallas` | Avisos con fallas (`/notificaciones` redirige acá): notificaciones fallidas o atascadas, con filtro y columna de canal (`telegram`, `whatsapp`, `email`; un canal desconocido se muestra tal cual) y limpiezas de Google Calendar fallidas (estas no dependen del canal). |
+| `/avisos-con-fallas` | Avisos con fallas (`/notificaciones` redirige acá): notificaciones fallidas o atascadas, con filtro y columna de canal (`telegram`, `whatsapp`, `email`; un canal desconocido se muestra tal cual) y limpiezas de Google Calendar fallidas (estas no dependen del canal). Al cambiar de canal no quedan a la vista los datos del anterior. |
 | `/configuracion` | `platform_settings` (período de gracia de la baja). |
 
 Todas las fechas se muestran en hora de Buenos Aires (`src/formato.ts`). Los componentes que usan 2 o más pantallas viven
@@ -40,7 +40,7 @@ npm run api:generar   # regenera src/api/generado/contrato.ts desde contratos/ad
 npm run api:verificar # falla si ese archivo no coincide con el contrato
 ```
 
-Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`). Las pruebas piden 22.22.2 o más (en la línea 24, 24.15 o más): es el mínimo de jsdom.
 
 
 ## Tipos de la API
@@ -71,6 +71,15 @@ hace `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`) y nunca ve 
 del mismo sitio, y el backend valida el `Origin` (CSRF). "Quién soy" sale de `GET /auth/sesion` (en memoria): `user_id`, `aal` y
 `factor_mfa_id`, el factor TOTP verificado de la cuenta (o `null`). Si el access token venció se renueva con
 `POST /auth/refrescar` y se reintenta una vez.
+Que la sesión venza limpia lo mismo que cerrarla. Un pedido que salió antes de salir, de perder la sesión o de ingresar
+(`contarSesiones`, `src/api/cliente.ts`) no se renueva, no se reenvía ni se repite, y su respuesta se descarta.
+Mientras se ingresa o se sale ningún 401 lanza un refresco. Tras renovar, y antes de reenviar, se pregunta de quién es la
+sesión: si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva.
+Si no se puede averiguar (429, error del servidor, sin conexión o respuesta ilegible), la comprobación queda pendiente:
+no sale ningún pedido de la sesión hasta confirmarlo, y no se da la sesión por perdida.
+Si la pestaña no sabe de quién es la sesión, tras renovar repite las lecturas pero no lo que escribe.
+Un 429 (`demasiados_pedidos`) no cierra la sesión: al cargarla se avisa y se deja reintentar; con el panel abierto, la
+pantalla muestra el aviso.
 
 ## Flujo de autenticación (ARCHITECTURE.md §3.6)
 

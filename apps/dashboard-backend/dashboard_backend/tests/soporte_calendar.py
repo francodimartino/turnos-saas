@@ -85,6 +85,7 @@ class ConnCalendar(ConnFalsa):
         # professional_id -> {"tenant_id", "is_active", "vinculado_a": auth_user_id | None}
         self.profesionales: dict[uuid.UUID, dict] = {}
         self.integraciones: dict[uuid.UUID, dict] = {}  # professional_id -> {"id", "config", "secret"}
+        self.retiros: dict = {}  # (tenant_id, professional_id) -> fila de `calendar_retiros`
         self.auditoria: list[tuple[str, uuid.UUID]] = []
         self.nonces_consumidos: set[str] = set()  # lo que hace `consume_oauth_state_nonce` en la base
 
@@ -131,6 +132,9 @@ class ConnCalendar(ConnFalsa):
             if integracion is None:
                 return None
             return {"created_at": datetime(2030, 1, 1, tzinfo=timezone.utc)}  # noqa: UP017
+        if sql == rc.SQL_RETIRO:
+            self.ejecutado.append((sql, args))
+            return self.retiros.get((args[0], args[1]))
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):

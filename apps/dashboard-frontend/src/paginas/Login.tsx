@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { login } from "../api/auth";
-import { invitacionPendiente } from "../auth/invitacionPendiente";
+import { invitacionConSesion, invitacionPendiente } from "../auth/invitacionPendiente";
 import { useContinuarTrasLogin } from "../auth/useContinuarTrasLogin";
 import { ErrorApi } from "../api/cliente";
 import { Entrada } from "../compartido/Entrada";
@@ -25,7 +25,9 @@ export function Login() {
     setNoCoinciden(false);
     setEnviando(true);
     try {
-      await continuar(await login(email, password, turnstile.token ?? undefined, invitacionPendiente()));
+      // La que ya pasó por una sesión no viaja como propia: se retoma recién cuando se sabe que es la misma persona.
+      const invitacion = invitacionConSesion() ? null : invitacionPendiente();
+      await continuar(await login(email, password, turnstile.token ?? undefined, invitacion));
     } catch (err) {
       // El mismo texto exista o no la cuenta.
       if (err instanceof ErrorApi && err.codigo === "credenciales_invalidas") {

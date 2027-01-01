@@ -12,10 +12,12 @@ import { PaginaCuenta } from "./paginas/cuenta/PaginaCuenta";
 import { PaginaLocal } from "./paginas/local/PaginaLocal";
 import { instalarBackend, sesionDe } from "./test/falsoBackend";
 import { montarPantalla } from "./test/montar";
+import { calculado, escribirHoja, pixeles } from "./test/estilos";
 
 // Con las hojas de las pantallas puestas sobre la base, todo lo que se toca mide al menos 44 px.
 
 const HOJAS = [
+  "compartido/ui/tokens.css",
   "compartido/ui/base.css",
   "compartido/ui/componentes.css",
   "estilos.css",
@@ -27,19 +29,17 @@ const HOJAS = [
 ];
 const estilo = document.createElement("style");
 beforeAll(() => {
-  estilo.textContent = HOJAS.map((h) => readFileSync(join(import.meta.dirname, h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+  escribirHoja(estilo, HOJAS.map((h) => readFileSync(join(import.meta.dirname, h), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n"));
   document.head.append(estilo);
 });
 afterAll(() => estilo.remove());
 afterEach(() => vi.unstubAllGlobals());
 
-/** Las medidas de `tokens.css` que usan las hojas, en píxeles. */
-const PIXELES: Record<string, number> = { "var(--ui-alto)": 44, "var(--ui-alto-boton)": 48, "2.75rem": 44, "3rem": 48, "4rem": 64, "6rem": 96 };
 
-const chicos = (propiedad: "minHeight" | "minWidth", elementos: Element[]) =>
+const chicos = (propiedad: "min-height" | "min-width", elementos: Element[]) =>
   elementos
-    .filter((e) => !((PIXELES[getComputedStyle(e)[propiedad]] ?? 0) >= 44))
-    .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${getComputedStyle(e)[propiedad]}`);
+    .filter((e) => !(pixeles(e, propiedad) >= 44))
+    .map((e) => `${e.tagName} ${e.className} ${e.textContent} → ${calculado(e, propiedad)}`);
 
 function montar(pantalla: ReactElement) {
   instalarBackend({
@@ -61,8 +61,8 @@ describe("área táctil de las pantallas de ajustes", () => {
     await screen.findByRole("button", { name: boton });
     const controles = [...document.querySelectorAll('section button, section a[href], section textarea, section input:not([type="file"])')];
     expect(controles.length).toBeGreaterThan(2);
-    expect(chicos("minHeight", controles)).toEqual([]);
-    expect(chicos("minWidth", [...document.querySelectorAll("section a[href], section .ajustes-enlace")])).toEqual([]);
+    expect(chicos("min-height", controles)).toEqual([]);
+    expect(chicos("min-width", [...document.querySelectorAll("section a[href], section .ajustes-enlace")])).toEqual([]);
   });
 });
 
@@ -72,8 +72,8 @@ function medir() {
     e.matches('input[type="checkbox"]') ? (e.closest("label") as Element) : e,
   );
   expect(controles.length).toBeGreaterThan(1);
-  expect(chicos("minHeight", controles)).toEqual([]);
-  expect(chicos("minWidth", [...document.querySelectorAll("section .ajustes-enlace, .lista-opcion, section .ui-boton")])).toEqual([]);
+  expect(chicos("min-height", controles)).toEqual([]);
+  expect(chicos("min-width", [...document.querySelectorAll("section .ajustes-enlace, .lista-opcion, section .ui-boton")])).toEqual([]);
 }
 
 describe("área táctil de las secciones con lista y formulario", () => {

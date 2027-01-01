@@ -20,6 +20,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/cuenta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cuenta
+         * @description De quién es la sesión, tenga o no un negocio: el panel no repite un pedido sin saberlo.
+         */
+        get: operations["cuenta_auth_cuenta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/invitacion/aceptar": {
         parameters: {
             query?: never;
@@ -1644,6 +1664,11 @@ export interface components {
             /** Contrasena Actual */
             contrasena_actual: string;
         };
+        /** CuentaOut */
+        CuentaOut: {
+            /** User Id */
+            user_id: string;
+        };
         /** CuerpoCallback */
         CuerpoCallback: {
             /**
@@ -1703,6 +1728,8 @@ export interface components {
             is_owner: boolean;
             /** Nombre */
             nombre: string | null;
+            /** Puede Recibir */
+            puede_recibir: boolean;
             /** Recibe Avisos */
             recibe_avisos: boolean;
             /** Recibe Por Email */
@@ -1820,6 +1847,7 @@ export interface components {
             profesional_id: string;
             /** Puede Conectar */
             puede_conectar: boolean;
+            retiro: components["schemas"]["RetiroCalendarOut"] | null;
         };
         /** EstadoStaffOut */
         EstadoStaffOut: {
@@ -1923,6 +1951,8 @@ export interface components {
         InvitacionAceptadaOut: {
             /** Tenant Id */
             tenant_id: string;
+            /** Ya Era Parte */
+            ya_era_parte: boolean;
         };
         /** InvitacionOut */
         InvitacionOut: {
@@ -2277,6 +2307,23 @@ export interface components {
             profesional_id: string;
             /** Resultado */
             resultado: string;
+        };
+        /** RetiroCalendarOut */
+        RetiroCalendarOut: {
+            /** Cerrado */
+            cerrado: string | null;
+            /**
+             * Desde
+             * Format: date-time
+             */
+            desde: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "pendiente" | "completo" | "vencido";
+            /** Eventos Sin Borrar */
+            eventos_sin_borrar: number;
         };
         /** SaludOut */
         SaludOut: {
@@ -2863,6 +2910,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    cuenta_auth_cuenta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuentaOut"];
                 };
             };
         };

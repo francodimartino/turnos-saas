@@ -608,7 +608,7 @@ async def test_invitar_desde_a_una_cuenta_de_b_queda_pendiente_hasta_que_la_acep
     aceptar = f"/auth/invitaciones/{en_a}/aceptar"
     assert (await http(app).post(aceptar, headers=_h(escenario, "lectura"))).status_code == 404
     r = await http(app).post(aceptar, headers=_como_en(escenario, "b_staff", "b"))
-    assert r.status_code == 200 and r.json() == {"tenant_id": str(escenario["a"])}, r.text
+    assert r.status_code == 200 and r.json() == {"tenant_id": str(escenario["a"]), "ya_era_parte": False}, r.text
     assert (await http(app).post(aceptar, headers=_como_en(escenario, "b_staff", "b"))).status_code == 200
     assert (await http(app).post(entrar, headers=_como_en(escenario, "b_staff", "a"))).status_code == 200
     acciones = [a[0] for a in await _auditoria(db_superuser, escenario["a"])]

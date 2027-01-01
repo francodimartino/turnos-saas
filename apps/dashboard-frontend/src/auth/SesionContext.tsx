@@ -9,12 +9,22 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ErrorApi, registrarAlPerderNegocio, registrarAlPerderSesion, type NegocioPerdido } from "../api/cliente";
-import { cerrarSesion, entrarANegocio, listarNegocios, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
+import {
+  contarSesiones,
+  ErrorApi,
+  registrarAlCambiarDePersona,
+  registrarAlIngresarOtra,
+  olvidarUltimaPersona,
+  ultimaPersona,
+  registrarAlPerderNegocio,
+  registrarAlPerderSesion,
+  type NegocioPerdido,
+} from "../api/cliente";
+import { cerrarSesion, entrarANegocio, listarNegocios, identificarCuenta, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 import { anotarPersona } from "../api/personaActiva";
-import { olvidarInvitacion } from "./invitacionPendiente";
+import { atarInvitacionASesion, invitacionConSesion, olvidarInvitacion } from "./invitacionPendiente";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
 
@@ -33,6 +43,8 @@ export type EstadoSesion =
 export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
 
 interface Resultado {
+  /** La cuenta se identificó aunque no haya podido leer la sesión. */
+  conCuenta?: boolean;
   estado: EstadoSesion;
   /** `null` si no se pudo leer la lista. */
   negocios: Negocio[] | null;
@@ -67,6 +79,14 @@ function esError(e: unknown, codigo: string): boolean {
   return e instanceof ErrorApi && e.estado === 403 && e.codigo === codigo;
 }
 
+/** ¿Hay una cuenta ingresada, aunque no pueda leer `/auth/sesion`? */
+function identificada(): Promise<boolean> {
+  return identificarCuenta().then(
+    () => true,
+    () => false,
+  );
+}
+
 async function negociosOpcionales(alFallar?: (e: unknown) => void): Promise<Negocio[] | null> {
   try {
     const negocios = await listarNegocios();
@@ -96,27 +116,38 @@ function sinRespuesta(e: unknown): Resultado | null {
 /**
  * Arma el estado a partir del backend y deja fijado el negocio de la pestaña. `rechazado` es el negocio al que un
  * pedido acaba de negar el acceso: aunque sea el único de la lista, no se vuelve a entrar.
+ *
+ * `null` si mientras tanto cambió la sesión: lo averiguado no es de quien está ahora y no se toca nada.
  */
-async function resolverSesion(rechazado: string | null = null): Promise<Resultado> {
+async function resolverSesion(rechazado: string | null = null): Promise<Resultado | null> {
+  const alEmpezar = contarSesiones();
+  const cambio = () => contarSesiones() !== alEmpezar;
   let sesion: Sesion;
   try {
     sesion = await obtenerSesion();
   } catch (e) {
+    if (cambio()) return null;
     if (esError(e, "negocio_no_disponible")) {
       if (negocioActivo() !== null) {
         // El que recordaba la pestaña ya no sirve (baja, o ingresó otra cuenta): se resuelve sin él.
         olvidarNegocio();
         return resolverSesion(rechazado);
       }
-      return { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
+      await identificada();
+      return cambio() ? null : { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
     // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
     // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
-    return sinRespuesta(e) ?? { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    const sinSaber = sinRespuesta(e);
+    if (sinSaber !== null) return sinSaber;
+    // Puede haber una cuenta sin negocio todavía: hace falta saber cuál antes de que pida nada.
+    const conCuenta = esError(e, "mfa_requerida") || (e instanceof ErrorApi && e.estado === 401 && (await identificada()));
+    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null, conCuenta };
   }
 
   let limite: Resultado | null = null;
   const negocios = await negociosOpcionales((e) => (limite = sinRespuesta(e)));
+  if (cambio()) return null;
   const resultado = (estado: EstadoSesion): Resultado => ({ estado, negocios, factorMfaId: sesion.factorMfaId });
   const unico = negocios?.length === 1 ? negocios[0] : undefined;
 
@@ -124,14 +155,15 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     return resultado({ estado: "sin_acceso" });
   if (sesion.tenantId === "") {
     // Sin negocio elegido y sin la lista no hay nada que ofrecer.
-    if (limite !== null) return limite;
+    if (limite !== null) return { ...(limite as Resultado), conCuenta: true };
     if (unico === undefined) return resultado({ estado: "eligiendo" });
     fijarNegocio(unico.id);
     try {
       sesion = await obtenerSesion();
     } catch (e) {
-      return sinRespuesta(e) ?? resultado({ estado: "anonima" });
+      return cambio() ? null : { ...(sinRespuesta(e) ?? resultado({ estado: "anonima" })), conCuenta: true };
     }
+    if (cambio()) return null;
     if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
   }
   fijarNegocio(sesion.tenantId);
@@ -145,11 +177,22 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
   const [negocioTrasMfa, setNegocioTrasMfa] = useState<string | null>(null);
   const factorRef = useRef<string | null>(null);
+  /** Desde la última limpieza, ¿hubo alguien ingresado en esta pestaña? */
+  const huboSesion = useRef(false);
 
-  const definirPasoMfa = useCallback((paso: PasoMfa | null) => {
-    if (paso?.paso === "verificar") recordarFactorMfa(paso.factorId);
-    definirPaso(paso);
+  const anotarSesion = useCallback(() => {
+    huboSesion.current = true;
+    atarInvitacionASesion();
   }, []);
+
+  const definirPasoMfa = useCallback(
+    (paso: PasoMfa | null) => {
+      if (paso !== null) anotarSesion();
+      if (paso?.paso === "verificar") recordarFactorMfa(paso.factorId);
+      definirPaso(paso);
+    },
+    [anotarSesion],
+  );
 
   /** Guarda el resultado y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
   const aplicar = useCallback((r: Resultado) => {
@@ -159,24 +202,35 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     setEstado(r.estado);
   }, []);
 
+  const aplicarSiSigue = useCallback(
+    (r: Resultado | null) => {
+      if (r === null) return;
+      const { estado } = r.estado;
+      // Con una cuenta ingresada, aunque no tenga negocio, al vencer se limpia igual que al salir.
+      if (r.conCuenta || estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
+      aplicar(r);
+    },
+    [anotarSesion, aplicar],
+  );
+
   useEffect(() => {
     factorRef.current = factorMfaId;
   }, [factorMfaId]);
 
   const recargar = useCallback(async (): Promise<Sesion | null> => {
     const r = await resolverSesion();
-    aplicar(r);
-    return r.estado.estado === "activa" ? r.estado.sesion : null;
-  }, [aplicar]);
+    aplicarSiSigue(r);
+    return r?.estado.estado === "activa" ? r.estado.sesion : null;
+  }, [aplicarSiSigue]);
 
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
     let vigente = true;
-    void resolverSesion().then((r) => vigente && aplicar(r));
+    void resolverSesion().then((r) => vigente && aplicarSiSigue(r));
     return () => {
       vigente = false;
     };
-  }, [aplicar]);
+  }, [aplicarSiSigue]);
 
   /** Se terminó o se dejó de lado el segundo factor: no queda nada a medias. */
   const soltarPasoMfa = useCallback(() => {
@@ -193,6 +247,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   const entrar = useCallback(
     async (tenantId: string, alEntrar?: () => void): Promise<ResultadoDeEntrar> => {
+      const alEmpezar = contarSesiones();
       try {
         await entrarANegocio(tenantId);
       } catch (e) {
@@ -203,6 +258,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
             return null;
           };
           const factor = factorRef.current ?? (await obtenerSesion().catch(sinSesion))?.factorMfaId ?? null;
+          if (contarSesiones() !== alEmpezar) throw e;
           setNegocioTrasMfa(tenantId);
           definirPasoMfa(factor === null ? { paso: "enrolar" } : { paso: "verificar", factorId: factor });
           return factor === null ? "/mfa/enrolar" : "/mfa/verificar";
@@ -218,17 +274,17 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       soltarNegocio();
       fijarNegocio(tenantId);
       const resuelta = await resolverSesion();
-      if (alEntrar === undefined) aplicar(resuelta);
+      if (alEntrar === undefined) aplicarSiSigue(resuelta);
       else
         // El `navegar` de `alEntrar` es una transición del enrutador y React pinta cada transición por separado: van en
         // la misma para que el negocio nuevo no se vea nunca con la pantalla en la que estaba el anterior.
         startTransition(() => {
           alEntrar();
-          aplicar(resuelta);
+          aplicarSiSigue(resuelta);
         });
       return "ok";
     },
-    [aplicar, definirPasoMfa, soltarNegocio, soltarPasoMfa],
+    [aplicarSiSigue, definirPasoMfa, soltarNegocio, soltarPasoMfa],
   );
 
   useEffect(
@@ -236,22 +292,62 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       registrarAlPerderNegocio(({ codigo, negocio }: NegocioPerdido) => {
         soltarNegocio();
         olvidarNegocio();
-        void resolverSesion(codigo === "negocio_no_disponible" ? negocio : null).then(aplicar);
+        void resolverSesion(codigo === "negocio_no_disponible" ? negocio : null).then(aplicarSiSigue);
       }),
-    [aplicar, soltarNegocio],
+    [aplicarSiSigue, soltarNegocio],
+  );
+
+  /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
+  const limpiarSesion = useCallback(
+    (olvidarLaInvitacion: boolean) => {
+      huboSesion.current = false;
+      olvidarUltimaPersona();
+      anotarPersona(null);
+      olvidarNegocio();
+      reiniciarClavesPendientes();
+      // En una computadora compartida, la próxima cuenta no tiene que retomar la invitación de esta.
+      if (olvidarLaInvitacion) olvidarInvitacion();
+      soltarPasoMfa();
+      recordarFactorMfa(null);
+      setNegocios(null);
+      setEstado({ estado: "anonima" });
+    },
+    [soltarPasoMfa],
   );
 
   useEffect(
-    // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
+    // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login. También
+    // pasa al cargar sin haber ingresado: ahí la invitación anotada es de quien va a ingresar y se conserva.
+    // `ultimaPersona` cubre la sesión que se leyó y venció antes de llegar a aplicarse.
     () =>
-      registrarAlPerderSesion(() => {
-        anotarPersona(null);
-        soltarPasoMfa();
+      registrarAlPerderSesion(() =>
+        limpiarSesion(huboSesion.current || invitacionConSesion() || ultimaPersona() !== null),
+      ),
+    [limpiarSesion],
+  );
+
+  useEffect(
+    // Ingresó otra persona en otra pestaña: no queda nada de la anterior y se carga la sesión que hay ahora.
+    () =>
+      registrarAlCambiarDePersona(() => {
+        limpiarSesion(huboSesion.current || invitacionConSesion());
+        setEstado({ estado: "cargando" });
+        void resolverSesion().then(aplicarSiSigue);
+      }),
+    [limpiarSesion, aplicarSiSigue],
+  );
+
+  useEffect(
+    // Ingresó otra persona sin que la anterior saliera: lo guardado era de la anterior.
+    () =>
+      registrarAlIngresarOtra(() => {
+        olvidarInvitacion();
+        olvidarNegocio();
+        reiniciarClavesPendientes();
         recordarFactorMfa(null);
         setNegocios(null);
-        setEstado({ estado: "anonima" });
       }),
-    [soltarPasoMfa],
+    [],
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);
@@ -260,17 +356,9 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     try {
       await cerrarSesion();
     } finally {
-      anotarPersona(null);
-      olvidarNegocio();
-      // En una computadora compartida, la próxima cuenta no tiene que retomar la invitación de esta.
-      olvidarInvitacion();
-      reiniciarClavesPendientes();
-      soltarPasoMfa();
-      recordarFactorMfa(null);
-      setNegocios(null);
-      setEstado({ estado: "anonima" });
+      limpiarSesion(true);
     }
-  }, [soltarPasoMfa]);
+  }, [limpiarSesion]);
 
   const valor = useMemo(
     () => ({

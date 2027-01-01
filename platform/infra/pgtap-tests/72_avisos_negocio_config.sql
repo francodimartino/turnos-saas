@@ -1,11 +1,11 @@
 -- avisos_negocio_config (quién recibe los avisos al negocio y por qué canal) y canal 'email' en notifications_log.
 -- Estructura, grants por columna exactos, aislamiento entre tenants con los roles reales (set role + contexto de
--- tenant), regla por defecto (owner y quienes aprueban turnos), que el negocio nunca quede sin destinatario de
+-- tenant), regla por defecto (owner y quienes ven y aprueban turnos), que el negocio nunca quede sin destinatario de
 -- email, WhatsApp deshabilitado y registro de avisos por email.
 begin;
 -- Las personas que inserta este archivo ya aceptaron su invitación (se revierte con la transacción).
 alter table public.tenant_users alter column aceptada_at set default now();
-select plan(82);
+select plan(86);
 
 do $$
 declare
@@ -83,7 +83,8 @@ $$;
 insert into public.tenants (id, name, slug) values
   ('00000000-0000-0000-0000-0000000072a1', 'A', 'avisos-a'),
   ('00000000-0000-0000-0000-0000000072a2', 'B', 'avisos-b');
--- A: owner (b1), aprobador (b2), staff común (b3), aprobador inactivo (b4). B: owner (b5).
+-- A: owner (b1), aprobador (b2), otro con los dos permisos y los avisos apagados (b3), aprobador inactivo (b4).
+-- B: owner (b5).
 insert into public.tenant_users (id, tenant_id, is_owner, is_active) values
   ('00000000-0000-0000-0000-0000000072b1', '00000000-0000-0000-0000-0000000072a1', true, true),
   ('00000000-0000-0000-0000-0000000072b2', '00000000-0000-0000-0000-0000000072a1', false, true),
@@ -92,7 +93,11 @@ insert into public.tenant_users (id, tenant_id, is_owner, is_active) values
   ('00000000-0000-0000-0000-0000000072b5', '00000000-0000-0000-0000-0000000072a2', true, true);
 insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
   ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b2', 'approve_bookings'),
-  ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b4', 'approve_bookings');
+  ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b2', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b3', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b3', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b4', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000072a1', '00000000-0000-0000-0000-0000000072b4', 'view_bookings');
 insert into public.end_customers (id, tenant_id) values
   ('00000000-0000-0000-0000-0000000072e1', '00000000-0000-0000-0000-0000000072a1'),
   ('00000000-0000-0000-0000-0000000072e2', '00000000-0000-0000-0000-0000000072a2');
@@ -271,10 +276,10 @@ select is(pg_temp.ejecutar('dashboard_service', '00000000-0000-0000-0000-0000000
 select col_default_is('public', 'avisos_negocio_config', 'canal_whatsapp', 'false', 'canal_whatsapp nace en falso');  -- 37
 
 -- ---------------------------------------------------------------------------
--- Regla por defecto (sin fila: owner y quienes aprueban turnos) y destinatarios de email
+-- Regla por defecto (sin fila: owner y quienes ven y aprueban turnos) y destinatarios de email
 -- ---------------------------------------------------------------------------
 select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072a1'), 2,  -- 38
-  'A: por defecto reciben el owner (b1) y el aprobador activo (b2); no el staff común ni el aprobador inactivo');
+  'A: reciben el owner (b1) y el aprobador activo (b2); no quien los apagó ni el aprobador inactivo');
 select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072a2'), 1,  -- 39
   'B: recibe su owner');
 select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072a9'), 0,  -- 40
@@ -289,7 +294,7 @@ select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-000
 select lives_ok(  -- 43
   $$update public.avisos_negocio_config set recibe_avisos = true
      where tenant_id = '00000000-0000-0000-0000-0000000072a1' and tenant_user_id = '00000000-0000-0000-0000-0000000072b3'$$,
-  'el staff común puede pasar a recibir avisos');
+  'quien los había apagado puede volver a recibir avisos');
 select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072a1'), 3,  -- 44
   'ahora reciben b1, b2 (default) y b3 (por su fila)');
 select lives_ok(  -- 45
@@ -355,7 +360,7 @@ insert into public.tenants (id, name, slug) values
 -- F: owners 1a y 1d (con aviso apagado), aprobador 1b (único destinatario), staff común 1c.
 -- G: owner 2a (destinatario por default), owner 2b (aviso apagado).
 -- H: owner 3a (aviso apagado) y aprobador 3b con fila explícita: 3b es el único destinatario.
--- J: owner 4a (aviso apagado), staff común 4b con fila explícita: 4b es el único destinatario.
+-- J: owner 4a (aviso apagado), 4b (ve y aprueba) con fila explícita: 4b es el único destinatario.
 -- K, L y M: sin filas, para observar el lock de cada camino.
 insert into public.tenant_users (id, tenant_id, is_owner, is_active) values
   ('00000000-0000-0000-0000-00000000721a', '00000000-0000-0000-0000-0000000072d1', true, true), ('00000000-0000-0000-0000-00000000721b', '00000000-0000-0000-0000-0000000072d1', false, true), ('00000000-0000-0000-0000-00000000721c', '00000000-0000-0000-0000-0000000072d1', false, true), ('00000000-0000-0000-0000-00000000721d', '00000000-0000-0000-0000-0000000072d1', true, true),
@@ -366,7 +371,9 @@ insert into public.tenant_users (id, tenant_id, is_owner, is_active) values
   ('00000000-0000-0000-0000-00000000726a', '00000000-0000-0000-0000-0000000072d6', true, true), ('00000000-0000-0000-0000-00000000726b', '00000000-0000-0000-0000-0000000072d6', false, true),
   ('00000000-0000-0000-0000-00000000727a', '00000000-0000-0000-0000-0000000072d7', true, true), ('00000000-0000-0000-0000-00000000727b', '00000000-0000-0000-0000-0000000072d7', false, true);
 insert into public.tenant_user_permissions (tenant_id, tenant_user_id, permission_key) values
-  ('00000000-0000-0000-0000-0000000072d1', '00000000-0000-0000-0000-00000000721b', 'approve_bookings'), ('00000000-0000-0000-0000-0000000072d3', '00000000-0000-0000-0000-00000000723b', 'approve_bookings'),
+  ('00000000-0000-0000-0000-0000000072d1', '00000000-0000-0000-0000-00000000721b', 'approve_bookings'), ('00000000-0000-0000-0000-0000000072d1', '00000000-0000-0000-0000-00000000721b', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000000072d3', '00000000-0000-0000-0000-00000000723b', 'approve_bookings'), ('00000000-0000-0000-0000-0000000072d3', '00000000-0000-0000-0000-00000000723b', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000000072d4', '00000000-0000-0000-0000-00000000724b', 'approve_bookings'), ('00000000-0000-0000-0000-0000000072d4', '00000000-0000-0000-0000-00000000724b', 'view_bookings'),
   ('00000000-0000-0000-0000-0000000072d7', '00000000-0000-0000-0000-00000000727b', 'approve_bookings');
 insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email) values
   ('00000000-0000-0000-0000-0000000072d1', '00000000-0000-0000-0000-00000000721a', false, true), ('00000000-0000-0000-0000-0000000072d1', '00000000-0000-0000-0000-00000000721d', false, true),
@@ -425,8 +432,8 @@ select is(pg_temp.escribir('dashboard_service', '00000000-0000-0000-0000-0000000
   'ok 1', 'borrar la fila del owner también lo devuelve al default');
 select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072d3'), 2, 'H: ahora reciben el owner y el aprobador por default');  -- 72
 select is(pg_temp.ejecutar('dashboard_service', '00000000-0000-0000-0000-0000000072d4',  -- 73
-  $q$delete from public.avisos_negocio_config where tenant_user_id = '00000000-0000-0000-0000-00000000724b'$q$),
-  'err 23514 el negocio no puede quedar sin ningún destinatario de avisos por email', 'borrar la fila del único destinatario (staff común sin permiso) se rechaza');
+  $q$update public.avisos_negocio_config set recibe_avisos = false where tenant_user_id = '00000000-0000-0000-0000-00000000724b'$q$),
+  'err 23514 el negocio no puede quedar sin ningún destinatario de avisos por email', 'apagar la fila del único destinatario se rechaza');
 select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072d4'), 1, 'J conserva su destinatario');  -- 74
 select is(pg_temp.lock_por_tenant('00000000-0000-0000-0000-0000000072d5',  -- 75
   $q$insert into public.avisos_negocio_config (tenant_id, tenant_user_id) values ('00000000-0000-0000-0000-0000000072d5', '00000000-0000-0000-0000-00000000725b')$q$),
@@ -470,6 +477,24 @@ select is(pg_temp.contar('platform_admin', null,  -- 61
   $q$select id, tenant_id, end_customer_id, channel, template, status, retry_count, last_error, created_at, sent_at
        from public.notifications_log where channel = 'email'$q$),
   '2', 'platform_admin ve en el visor las filas de email de ambos tenants con la consulta de siempre');
+
+-- ---------------------------------------------------------------------------
+-- Los avisos llevan datos del turno: sin ver y aprobar turnos no se reciben, ni con fila propia
+-- ---------------------------------------------------------------------------
+select throws_ok(  -- 79
+  $$delete from public.tenant_user_permissions where tenant_user_id = '00000000-0000-0000-0000-00000000724b' and permission_key = 'view_bookings'$$,
+  '23514', 'el negocio no puede quedar sin ningún destinatario de avisos por email', 'quitarle view_bookings al último destinatario se rechaza');
+select lives_ok(  -- 80
+  $$insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email)
+    values ('00000000-0000-0000-0000-0000000072d7', '00000000-0000-0000-0000-00000000727b', true, true)$$,
+  'quien aprueba sin ver turnos puede tener fila');
+select is(public.avisos_negocio_destinatarios_email('00000000-0000-0000-0000-0000000072d7'), 1,  -- 81
+  'M: aprobar sin ver turnos no alcanza, ni con fila: recibe solo el owner');
+select throws_ok(  -- 82
+  $$insert into public.avisos_negocio_config (tenant_id, tenant_user_id, recibe_avisos, canal_email)
+    values ('00000000-0000-0000-0000-0000000072d7', '00000000-0000-0000-0000-00000000727a', false, true)$$,
+  '23514', 'el negocio no puede quedar sin ningún destinatario de avisos por email',
+  'M: el owner no apaga sus avisos si el otro solo aprueba');
 
 select * from finish();
 rollback;

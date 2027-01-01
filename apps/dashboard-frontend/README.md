@@ -17,7 +17,7 @@ npm run api:generar   # regenera src/api/generado/contrato.ts desde contratos/da
 npm run api:verificar # falla si ese archivo no coincide con el contrato
 ```
 
-Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`).
+Requiere Node 22 (la versión que usan el CI y Vercel; se fija en `engines`). Las pruebas piden 22.22.2 o más (en la línea 24, 24.15 o más): es el mínimo de jsdom.
 
 ## Tipos de la API
 
@@ -90,6 +90,8 @@ se arman acá. Se ve con `view_bookings` (sin él no se pide nada).
   `manage_customers` y se guardan al salir del campo. La API no versiona las notas, así que antes de guardar se relee la
   ficha y, si otra persona las cambió, no se pisan y se pregunta (entre esa lectura y el guardado queda una ventana
   mínima).
+- Las notas y los datos adicionales avisan que no se carguen datos de salud ni otros sensibles
+  (`compartido/datosSensibles.ts`), igual que la sección donde se definen esos datos en `/local`.
 - Cerrar la hoja, salir de la ficha o elegir otro turno guarda lo escrito y espera a que el guardado termine: si la
   nota cambió mientras tanto o no se pudo guardar, la vista no se cierra y se elige qué hacer. Cada pedido del guardado
   se da por sin respuesta a los 15 segundos. Si cambió la persona o el negocio, o venció la sesión, se
@@ -183,7 +185,8 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
 - Google Calendar, en la ficha de cada profesional (`/profesionales`). La vuelta de Google puede llegar a
   `/profesionales?google_calendar=<resultado>&profesional=<id>` (redirect del backend) o a `/calendar/callback`
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
-  a `/profesionales`; así las cookies pueden ser `SameSite=Strict`.
+  a `/profesionales`; así las cookies pueden ser `SameSite=Strict`. Si la persona se fue de la pantalla antes de la
+  respuesta, no se la mueve.
 
 ## Secciones con lista y formulario
 
@@ -249,7 +252,8 @@ Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pa
   (`GET` y `PUT /local/avisos`). Los cambios de varias personas viajan en un solo pedido (así se puede pasar el aviso de
   una persona a otra); "Volver al default" borra la configuración propia de esa persona. WhatsApp se muestra
   deshabilitado con su aclaración: el backend lo rechaza (`canal_no_disponible`). Cada opción es un interruptor de
-  64 px con "Sí" o "No" escrito.
+  64 px con "Sí" o "No" escrito. Quien no ve y aprueba turnos (`puede_recibir` en falso) se muestra apagado, sin poder
+  prenderlo, con la explicación.
 
 ## Datos del local y mi cuenta
 
@@ -294,6 +298,21 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   `src/auth/invitacionPendiente.ts`) y la vista de la agenda, Día o Semana (`localStorage`,
   `src/paginas/turnos/preferenciasLocales.ts`). Cerrar sesión borra las dos primeras; la vista es una preferencia del
   dispositivo, sin datos de la cuenta ni del negocio.
+- Que la sesión venza limpia lo mismo que cerrar sesión (negocio, claves de idempotencia, MFA e invitación). La
+  excepción es la invitación anotada sin haber ingresado: no se sabe de quién es y se conserva, para retomarla en el
+  primer ingreso o después de recuperar la contraseña. La que ya pasó por una sesión queda marcada y se borra al vencer.
+- Un pedido que salió antes de salir, de perder la sesión o de ingresar (`contarSesiones`, `src/api/cliente.ts`) no se
+  renueva, no se reenvía ni se repite, y su respuesta se descarta. Ingresar y salir esperan al refresco en curso (también
+  al que se pide al aceptar una invitación) y, mientras duran, ningún 401 lanza otro.
+- Las cookies son del navegador: tras renovar, y antes de reenviar, se pregunta a `GET /auth/sesion` de quién es la
+  sesión. Si es de otra persona (ingresó en otra pestaña), no se reenvía y la pestaña carga la sesión nueva sin nada de
+  la anterior. Si no se puede averiguar (429, error del servidor, sin conexión o respuesta ilegible), la comprobación queda pendiente:
+  no sale ningún pedido de la sesión hasta confirmarlo, y no se da la sesión por perdida.
+  A una cuenta invitada que todavía no tiene negocio `/auth/sesion` la rechaza: de ella se pregunta a `GET /auth/cuenta`.
+  Si la pestaña no sabe de quién es la sesión, tras renovar repite las lecturas pero no lo que escribe.
+- Ingresar sin haber salido: si quien ingresa es otra persona, se olvida lo de la anterior (invitación, negocio, claves y
+  factor); si es la misma, se conserva. Una invitación anotada que ya pasó por una sesión no viaja en el pedido de
+  ingreso: se retoma recién después de leer la sesión nueva.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.
@@ -332,7 +351,8 @@ a los servidores; la pantalla también acepta `?token_hash=...`, la forma de los
 
 Quien ya confirmó su cuenta recibe en cambio `/invitaciones/{tenant_user_id}`: la pantalla manda `tenant_user_id` en el login
 si todavía no hay sesión, llama a `POST /auth/invitaciones/{id}/aceptar`, renueva el token y entra al negocio. Con sesión
-abierta, "No soy yo" la cierra y vuelve a ingresar sin olvidar la invitación.
+abierta, "No soy yo" la cierra y vuelve a ingresar sin olvidar la invitación. Si ya la había aceptado, lo dice ("Ya sos parte
+de este equipo") y entra con "Ir al panel".
 
 ### Pantallas para entrar
 

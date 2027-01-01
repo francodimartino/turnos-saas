@@ -198,10 +198,10 @@ select is(
 update public.professionals set is_active = false where id = '00000000-0000-0000-0000-0000000000b1';
 select is(
   (select count(*) from vault.secrets where name = 'turnos-test-prof-1'),
-  0::bigint, 'al pasar is_active=false se elimina de Vault el secret de su google_calendar');
+  1::bigint, 'la baja conserva el secret hasta que se borren los eventos (retiro pendiente)');
 select is(
-  (select secret_id from public.tenant_integrations where id = '00000000-0000-0000-0000-000000000c01'),
-  null::uuid, 'la integración deja de apuntar al secret eliminado');
+  (select count(*) from public.tenant_integrations where id = '00000000-0000-0000-0000-000000000c01'),
+  0::bigint, 'la conexión sale de tenant_integrations en el acto');
 select is(
   (select count(*) from vault.secrets where name in ('turnos-test-prof-2', 'turnos-test-local')),
   2::bigint, 'los secrets de otro profesional y de la integración del local no se tocan');
@@ -212,8 +212,8 @@ select lives_ok(
   $$update public.professionals set is_active = true where id = '00000000-0000-0000-0000-0000000000b1'$$,
   'reactivar al profesional no falla (y no recrea el secret)');
 select is(
-  (select count(*) from vault.secrets where name = 'turnos-test-prof-1'),
-  0::bigint, 'reactivar no recrea el secret');
+  (select count(*) from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000000000b1'),
+  0::bigint, 'reactivar no reconecta');
 
 -- ---------------------------------------------------------------------------
 -- Unicidad de la integración por profesional (índices de plataforma + FK compuesta)

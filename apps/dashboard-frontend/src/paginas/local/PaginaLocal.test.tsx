@@ -484,3 +484,13 @@ describe("números, datos adicionales y foco", () => {
     expect(volver.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe("PaginaLocal: datos de salud", () => {
+  it("donde se definen los datos adicionales avisa que no se carguen datos de salud", async () => {
+    base();
+    montarPantalla(<PaginaLocal />);
+    expect(await screen.findByRole("group", { name: "Datos adicionales de clientes" })).toHaveTextContent(
+      "No deben cargarse datos de salud ni otros sensibles.",
+    );
+  });
+});

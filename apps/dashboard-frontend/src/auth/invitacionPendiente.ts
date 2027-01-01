@@ -4,6 +4,10 @@
  *
  * Se guarda en `localStorage` porque el enlace de recuperación abre otra pestaña. No es un secreto (solo la cuenta
  * invitada puede aceptarla) y caduca sola.
+ *
+ * Quien la anota normalmente todavía no ingresó, así que no se sabe de quién es: es de quien ingrese. En cambio, la que
+ * ya pasó por una sesión queda marcada y se olvida cuando esa sesión vence, aunque la página se haya recargado: así
+ * otra persona no la manda como propia.
  */
 const CLAVE = "invitacion-pendiente";
 /** El enlace para recuperar la contraseña vence en una hora. */
@@ -31,6 +35,25 @@ export function olvidarInvitacion(): void {
     window.localStorage.removeItem(CLAVE);
   } catch {
     // Nada que borrar.
+  }
+}
+
+/** Marca la que haya anotada como de la sesión que está abierta. */
+export function atarInvitacionASesion(): void {
+  try {
+    const guardada = JSON.parse(window.localStorage.getItem(CLAVE) ?? "null") as object | null;
+    if (guardada) window.localStorage.setItem(CLAVE, JSON.stringify({ ...guardada, conSesion: true }));
+  } catch {
+    // Sin almacenamiento no hay nada que marcar.
+  }
+}
+
+export function invitacionConSesion(): boolean {
+  try {
+    const guardada = JSON.parse(window.localStorage.getItem(CLAVE) ?? "null") as { conSesion?: boolean } | null;
+    return guardada?.conSesion === true;
+  } catch {
+    return false;
   }
 }
 

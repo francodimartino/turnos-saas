@@ -154,6 +154,9 @@
   --r-chip: 12px;
   --r-turno: 14px;
   --r-talon: 20px;
+  /* El sello "Hecho" contra el borde de arriba, y el radio del sello grande bajo 360 px. */
+  --sello-hecho-arriba: 0.75rem;
+  --sello-radio-angosto: 12px;
   --r-talon-detalle: 24px;
   --r-pill: 999px;
 
