@@ -596,7 +596,7 @@ async def _editar_cliente(e: Escritura) -> Envio:
 async def _unir_clientes(e: Escritura) -> Envio:
     queda = await e.cliente_nuevo("+5491155550201")
     absorbida = await e.cliente_nuevo("+5491155550202")
-    return e.en_b("POST", f"/clientes/{queda}/unir", json={"absorber_id": absorbida})
+    return e.en_b("POST", f"/clientes/{queda}/unir", json={"absorber_id": absorbida, "email_mostrado": None})
 
 
 @caso("POST", "/clientes/{cliente_id}/telefono/confirmar", "customer_phone_confirmed")

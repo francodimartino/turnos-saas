@@ -619,9 +619,18 @@ async def _turno(db, tenant, ficha, dia, estado="confirmed"):
     return turno, prof, serv, inicio
 
 
-async def _unir(app, escenario, principal, absorbida, quien="completo", tenant="a"):
+# Sin `email_mostrado` se manda el que anticipa el servidor, como hace el panel.
+_ANTICIPADO = object()
+
+
+async def _unir(app, escenario, principal, absorbida, quien="completo", tenant="a", email_mostrado=_ANTICIPADO):
+    if email_mostrado is _ANTICIPADO:
+        anticipo = await _anticipar(app, escenario, principal, absorbida, "owner", "b" if tenant == "b" else "a")
+        email_mostrado = anticipo.json()["email"] if anticipo.status_code == 200 else None
     return await http(app).post(
-        f"/clientes/{principal}/unir", json={"absorber_id": str(absorbida)}, headers=_h(escenario, quien, tenant)
+        f"/clientes/{principal}/unir",
+        json={"absorber_id": str(absorbida), "email_mostrado": email_mostrado},
+        headers=_h(escenario, quien, tenant),
     )
 
 
@@ -1012,7 +1021,7 @@ async def test_el_email_anticipado_es_el_que_deja_la_union_real(dashboard, escen
 
             anticipo = await _anticipar(app, escenario, queda, otra)
             assert anticipo.status_code == 200, f"{caso}: {anticipo.text}"
-            union = await _unir(app, escenario, queda, otra, quien="owner")
+            union = await _unir(app, escenario, queda, otra, quien="owner", email_mostrado=anticipo.json()["email"])
 
             if anticipo.json()["en_conflicto"]:
                 assert anticipo.json()["email"] is None, caso
@@ -1056,3 +1065,39 @@ async def test_anticipar_respeta_permisos_negocio_y_estado_de_las_fichas(dashboa
     assert (await _unir(app, escenario, queda, otra)).status_code == 200
     anonimizada = await _anticipar(app, escenario, queda, otra)
     assert (anonimizada.status_code, anonimizada.json()["detail"]["codigo"]) == (409, "cliente_anonimizado")
+
+
+@pytest.mark.parametrize("habia", [True, False], ids=["habia_email", "no_habia"])
+async def test_si_el_email_cambia_despues_de_mostrarlo_no_se_une_nada(dashboard, escenario, db_superuser, habia):
+    app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard))
+    a = escenario["a"]
+    queda = await _ficha(db_superuser, a, "+5491155500321", "Queda", "queda@correo.com" if habia else None)
+    otra = await _ficha(db_superuser, a, "+5491155500322", "Otra", canales=[("telegram", "tg-it-email", True)])
+    turno, *_ = await _turno(db_superuser, a, otra, 15)
+    mostrado = (await _anticipar(app, escenario, queda, otra)).json()["email"]
+    assert mostrado == ("queda@correo.com" if habia else None)
+    await db_superuser.execute("update public.end_customers set email = 'nuevo@correo.com' where id = $1", queda)
+
+    async def foto():
+        fichas = await db_superuser.fetch(
+            "select * from public.end_customers where id = any($1::uuid[]) order by id", [queda, otra]
+        )
+        return (
+            [dict(f) for f in fichas],
+            await db_superuser.fetchval("select end_customer_id from public.bookings where id = $1", turno),
+            await db_superuser.fetchval(
+                "select end_customer_id from public.canales_cliente where identificador = 'tg-it-email'"
+            ),
+            await db_superuser.fetchval("select count(*) from public.audit_log where tenant_id = $1", a),
+        )
+
+    antes = await foto()
+    r = await _unir(app, escenario, queda, otra, email_mostrado=mostrado)
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "email_cambiado"), r.text
+    assert "correo.com" not in r.text
+    assert await foto() == antes
+
+    # Con el email nuevo a la vista (sin distinguir mayúsculas) sí se une.
+    r = await _unir(app, escenario, queda, otra, email_mostrado="Nuevo@Correo.com")
+    assert r.status_code == 200, r.text
+    assert r.json()["cliente"]["email"] == "nuevo@correo.com"
