@@ -362,9 +362,7 @@ async def test_un_token_vencido_es_un_error_de_dominio_y_no_cambia_nada(eventos)
     assert eventos.de("cambio_credenciales")[-1]["motivo"] == "solicitud_email_vencida"
 
 
-@pytest.mark.parametrize(
-    "valor", [secrets.token_urlsafe(32), "x" * 20, "con espacio " * 3, "../../etc/passwd" * 2, "ñ" * 30, "x" * 500]
-)
+@pytest.mark.parametrize("valor", ["t" * 43, "x" * 20, "con espacio " * 3, "../../etc/passwd" * 2, "ñ" * 30, "x" * 500])
 async def test_un_token_inexistente_o_con_forma_rara_es_invalido(eventos, valor):
     app, _, _, admin, correo = _armar()
     r = await _confirmar(app, Persona(), valor)
