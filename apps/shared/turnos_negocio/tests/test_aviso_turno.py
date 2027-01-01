@@ -169,7 +169,9 @@ def test_aviso_al_negocio_sin_profesional_usa_el_generico():
 def test_todas_las_plantillas_de_cliente_y_de_negocio_se_renderizan():
     for plantilla in plantillas_cliente() | plantillas_negocio():
         texto = mensaje_aviso_turno(plantilla, servicio="Corte", profesional="Ana", inicio=INICIO)
-        assert texto is not None and "Corte" in texto, plantilla
+        # el aviso de cambio de persona dice quién atiende y cuándo, no el servicio
+        esperado = "Ana" if plantilla == "turno_reasignado" else "Corte"
+        assert texto is not None and esperado in texto, plantilla
 
 
 def test_los_conjuntos_de_plantillas_son_disjuntos_y_el_de_cliente_incluye_los_conocidos():

@@ -20,9 +20,11 @@ from typing import Any
 
 from platform_audit import registrar
 from platform_auth import SesionDashboard
-from platform_calendar import AccionSync, ErrorCalendar, ResultadoSync
+from platform_calendar import AccionSync, ErrorCalendar, ErrorConfiguracionCalendar, ResultadoSync
 from platform_tenancy import ConexionBajoDemanda
 from turnos_dominio import AvisoLiberado
+from turnos_negocio.calendario import id_evento_de_turno
+from turnos_negocio.calendario_traspaso import retirar_del_anterior, ya_es_de_otra_persona
 
 from dashboard_backend import turnos as t
 from dashboard_backend.avisos_turnos import (
@@ -78,11 +80,37 @@ async def _aplicar_a_calendario(servicio: Any, fila: Any, cambio: CambioConfirma
     )
 
 
+async def _soltar_si_sobra(
+    pool: Any,
+    sesion: SesionDashboard,
+    fabrica: FabricaCalendario,
+    fila: Any,
+    evento: str | None,
+    *,
+    de_mas: bool = False,
+) -> None:
+    """Retira de la agenda de la persona leída el evento recién escrito si el turno ya es de otra (o si quedó de más
+    porque otra sincronización guardó el suyo)."""
+    if not evento:
+        return
+    base = ConexionBajoDemanda(lambda: abrir_tx(pool, sesion))
+    persona = fila["professional_id"]
+    otra = await ya_es_de_otra_persona(base, sesion.tenant_id, fila["id"], persona)
+    if not otra and (not de_mas or await base.fetchval(t.SQL_EVENTO_GUARDADO, sesion.tenant_id, fila["id"]) == evento):
+        return
+    try:
+        async with fabrica(base) as servicio:
+            await retirar_del_anterior(base, servicio, sesion.tenant_id, fila["id"], persona, evento)
+    except ErrorConfiguracionCalendar:
+        await retirar_del_anterior(base, None, sesion.tenant_id, fila["id"], persona, evento)
+
+
 async def sincronizar_calendario(
     pool: Any, sesion: SesionDashboard, fabrica: FabricaCalendario, cambio: CambioConfirmado
 ) -> dict[str, Any]:
     """Aplica el estado del turno a Calendar y persiste el id del evento. Nunca lanza: un fallo se registra."""
     fila = cambio.fila
+    anterior = fila["google_calendar_event_id"]
     resultado = None
     motivo = None
     try:
@@ -90,18 +118,39 @@ async def sincronizar_calendario(
             resultado = await _aplicar_a_calendario(servicio, fila, cambio)
     except Exception as exc:  # noqa: BLE001 - Calendar no configurado, token vencido, Google caído...
         motivo = type(exc).__name__
-    if motivo is None and resultado is not None and resultado.event_id != fila["google_calendar_event_id"]:
+    sin_escritura = (AccionSync.SIN_CONEXION, AccionSync.IGNORADO)
+    if motivo is None and resultado is not None and resultado.accion not in sin_escritura:
         try:
-            async with abrir_tx(pool, sesion) as conn:
-                await conn.execute(
-                    t.SQL_GUARDAR_EVENTO,
-                    sesion.tenant_id,
-                    fila["id"],
-                    resultado.event_id,
-                    fila["google_calendar_event_id"],
-                )
+            guardado = True
+            if resultado.event_id != anterior:
+                async with abrir_tx(pool, sesion) as conn:
+                    estado = await conn.execute(
+                        t.SQL_GUARDAR_EVENTO,
+                        sesion.tenant_id,
+                        fila["id"],
+                        resultado.event_id,
+                        anterior,
+                        fila["professional_id"],
+                    )
+                guardado = estado != "UPDATE 0"
+            # Sin guardar, un evento recién creado sobra aunque la persona no haya cambiado.
+            await _soltar_si_sobra(
+                pool,
+                sesion,
+                fabrica,
+                fila,
+                resultado.event_id,
+                de_mas=not guardado and resultado.accion is AccionSync.CREADO,
+            )
         except Exception as exc:  # noqa: BLE001
             motivo = type(exc).__name__
+    elif motivo is not None and cambio.estado == "confirmed":
+        # Google pudo escribir aunque la respuesta no haya llegado.
+        posible = anterior or id_evento_de_turno(fila["id"], fila.get("evento_reemplazado"))
+        try:
+            await _soltar_si_sobra(pool, sesion, fabrica, fila, posible)
+        except Exception as exc:  # noqa: BLE001
+            _log.error("calendar_retiro_fallo", extra={"motivo": type(exc).__name__})
     if motivo is not None:
         _log.error("calendar_sync_fallo", extra={"motivo": motivo})
         await auditar_aparte(

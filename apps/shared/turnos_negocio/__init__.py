@@ -44,6 +44,7 @@ from turnos_negocio.parametros_aviso import (
     ParametrosDeAvisoInvalidos,
     validar_parametros_del_aviso,
 )
+from turnos_negocio.reasignacion import PLANTILLA_TURNO_REASIGNADO, mensaje_reasignacion
 from turnos_negocio.turnos_cancelados import (
     ASUNTO_TURNOS_CANCELADOS,
     LIMITE_MENSAJE,
@@ -63,6 +64,8 @@ from turnos_negocio.turnos_cancelados import (
 from turnos_negocio.zona import ZONA_HORARIA
 
 __all__ = [
+    "PLANTILLA_TURNO_REASIGNADO",
+    "mensaje_reasignacion",
     "ASUNTO_TURNOS_CANCELADOS",
     "Articulo",
     "LIMITE_MENSAJE",

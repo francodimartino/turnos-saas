@@ -279,6 +279,7 @@ obligatoria ausente o un valor fuera de rango impide arrancar y el mensaje nombr
 | `ENVIADOR_PLAZO_FILA_SEG` | Tope del envío de una fila (por defecto 300 s; tiene que alcanzar para el peor caso de un canal con reintentos) | Opcional, no está en el Blueprint | No |
 | `ENVIADOR_PLAZO_APAGADO_SEG` | Espera a las filas en curso al apagarse (por defecto 20 s); `maxShutdownDelaySeconds` del Blueprint tiene que superarlo más 10 s de margen | Opcional, no está en el Blueprint | No |
 | `OUTBOX_ARRIENDO_SEG` | Lo que una fila reclamada queda fuera del alcance de otra instancia (por defecto 900 s; tiene que superar el peor caso del lote) | Opcional, no está en el Blueprint | No |
+| `WEB_ORIGIN` | Origen de la web de reservas, con el que se arma el enlace privado del aviso de cambio de persona: el mismo valor que en el web-backend. Opcional: sin ella se usa `https://agendemos.ar` | **Depende del dominio** | No |
 | `OUTBOX_MAX_INTENTOS` | Reclamos de una fila antes de dejarla `failed` (por defecto 5, entre 2 y 20) | Opcional, no está en el Blueprint | No |
 
 ### turnos-job-purga
