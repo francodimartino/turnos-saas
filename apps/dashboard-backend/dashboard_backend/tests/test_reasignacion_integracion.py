@@ -145,7 +145,7 @@ async def test_la_baja_retira_del_google_anterior_y_al_pasar_se_crea_en_el_de_la
     assert r.status_code == 200, r.text
     assert [p["turno_id"] for p in r.json()["pasados"]] == [str(turno)], r.text
     # al anterior no se le pide nada acá (lo hace el retiro); el evento se crea en el calendario de la persona nueva
-    assert [(c.profesional_id, c.id_externo) for c in calendario.llamadas] == [(pedro, None)]
+    assert [(c.professional_id, c.google_calendar_event_id) for c in calendario.llamadas] == [(pedro, None)]
     fila = await db_superuser.fetchrow(
         "select professional_id, google_calendar_event_id from public.bookings where id = $1", turno
     )
