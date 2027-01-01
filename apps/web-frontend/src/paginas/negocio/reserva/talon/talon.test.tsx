@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { calculado, CELULAR, escribirHoja, fijarAncho } from "../../../../test/estilos";
 import { Sello } from "../../../../compartido/ui/Sello";
 import { Talon as TalonBase } from "../../../../compartido/ui/Talon";
 import { TalonDelEnlace } from "../../enlace/TalonDelEnlace";
@@ -224,6 +225,29 @@ describe("talón y sello del cliente: medidas", () => {
     ["el talón sale pegado a la ranura", ".cliente-ranura + .cliente-talon", /margin-top: -5px;/],
   ])("la reserva: %s", (_n, selector, esperado) => {
     expect(regla(css("talon.css"), selector)).toMatch(esperado);
+  });
+
+  // Lo mismo, medido: con las hojas en el orden de la app, que gane el ajuste y no la regla del talón compartido.
+  it("la reserva, ya aplicadas las hojas, en un celular y bajo 360 px", () => {
+    const hoja = document.head.appendChild(document.createElement("style"));
+    escribirHoja(hoja, ["../../../../compartido/ui/tokens.css", "../../../../compartido/ui/componentes.css", "talon.css"].map(css).join("\n"));
+    try {
+      const { container } = render(<Talon ranura hora="10:00" detalle="Corte" sello={<Sello texto="AGENDADO" variante="agendado" anuncia={false} />} />);
+      const de = (selector: string, propiedad: string) => calculado(container.querySelector(selector)!, propiedad);
+      expect(de(".ui-talon-pie", "display")).toBe("block");
+      expect(de(".ui-talon-pie", "padding-top")).toBe("14px");
+      expect(de("article", "margin-top")).toBe("-5px");
+      expect(de(".ui-sello", "position")).toBe("static");
+      expect(de(".ui-sello", "font-size")).toBe("28px");
+      expect(de(".cliente-talon-hora", "margin-top")).toBe("40px");
+      fijarAncho(359);
+      expect(de(".ui-sello", "font-size")).toBe("22px");
+      expect(de(".cliente-talon-sellos", "top")).toBe("46px");
+      expect(de(".cliente-talon-hora", "margin-top")).toBe("76px");
+    } finally {
+      fijarAncho(CELULAR);
+      hoja.remove();
+    }
   });
 
   it("con sello el talón baja la hora; sin sello, no", () => {
