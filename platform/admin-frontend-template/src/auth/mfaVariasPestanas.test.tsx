@@ -11,7 +11,7 @@ import { ProveedorSesion } from "./SesionContext";
 instalarCanal();
 
 const CLAVE_TOTP = "CLAVE-DE-ANA";
-const ALTA = { factor_id: "f-1", qr_code: "data:image/svg+xml;utf8,qr", secret: CLAVE_TOTP, uri: "" };
+const ALTA = { factor_id: "factor-1", qr_code: "data:image/svg+xml;utf8,qr", secret: CLAVE_TOTP, uri: "" };
 
 let paso: "enrolar_mfa" | "verificar_mfa";
 let llamadas: string[];
@@ -30,7 +30,7 @@ beforeEach(() => {
     const clave = `${init?.method ?? "GET"} ${new URL(String(entrada), "http://localhost").pathname}`;
     llamadas.push(clave);
     const json = (status: number, cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status });
-    if (clave === "POST /auth/login") return json(200, { siguiente_paso: paso, factor_id: "f-1" });
+    if (clave === "POST /auth/login") return json(200, { siguiente_paso: paso, factor_id: "factor-1" });
     if (clave === "POST /auth/logout") return new Response(null, { status: 204 });
     if (clave === "POST /auth/mfa/enrolar") {
       if (retenerAlta) await new Promise<void>((ok) => (soltarAlta = ok));

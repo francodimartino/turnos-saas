@@ -13,7 +13,7 @@ import { ProveedorSesion, useSesion } from "./SesionContext";
 instalarCanal();
 
 const CLAVE_TOTP = "CLAVE-DE-ANA";
-const ALTA: RespuestaFalsa = { cuerpo: { factor_id: "f-1", qr_code: "data:image/svg+xml;utf8,qr", secret: CLAVE_TOTP, uri: "" } };
+const ALTA: RespuestaFalsa = { cuerpo: { factor_id: "factor-1", qr_code: "data:image/svg+xml;utf8,qr", secret: CLAVE_TOTP, uri: "" } };
 const MFA: RespuestaFalsa = { status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } };
 const NEGOCIOS = [
   { id: "t-1", nombre: "Peluquería", is_owner: false },
@@ -59,7 +59,7 @@ function servidor(paso: "enrolar_mfa" | "verificar_mfa", rutas: Record<string, M
     "GET /auth/sesion": [SIN_SESION],
     "GET /auth/cuenta": [SIN_SESION],
     "POST /auth/refrescar": [SIN_SESION],
-    "POST /auth/login": [{ cuerpo: { siguiente_paso: paso, factor_id: "f-1", expira_en: 3600 } }],
+    "POST /auth/login": [{ cuerpo: { siguiente_paso: paso, factor_id: "factor-1", expira_en: 3600 } }],
     "POST /auth/logout": [{ status: 204 }],
     "POST /auth/mfa/enrolar": [ALTA],
     ...rutas,
