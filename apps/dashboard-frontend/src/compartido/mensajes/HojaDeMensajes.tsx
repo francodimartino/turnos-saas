@@ -10,7 +10,7 @@ import { abrirWhatsapp } from "../navegacion";
 import { horaDe } from "../turnos/fechas";
 import { Boton } from "../ui/Boton";
 import { EstadoCargando } from "../ui/Estados";
-import { Hoja } from "../ui/Hoja"
+import { Hoja } from "../ui/Hoja";
 import "./mensajes.css";
 
 export type TareaConMensajes = Exclude<TareaDeHoy, { tipo: "aprobar" }>;
@@ -277,7 +277,9 @@ export function HojaDeMensajes({ tarea: actualizada, hueco: huecoActual, alCerra
         <div className="mensajes-fallo">
           <p role="alert">{fallo.mensaje}</p>
           {fallo.reintentable && claveDePedido !== undefined && (
-            <Boton variante="contorno" onClick={() => {
+            <Boton
+              variante="contorno"
+              onClick={() => {
                 setFallos((f) => ({ ...f, [claveDePedido]: null }));
                 pedir(claveDePedido);
               }}

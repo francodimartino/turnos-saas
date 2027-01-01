@@ -332,6 +332,7 @@ async def _confirmar(ctx: ContextoMensaje, estado: SesionReserva) -> None:
             pending_expires_at=vence,
             limites=limites,
             ahora=ahora(),
+            cuenta_de_canal=(ctx.mensaje.canal, ctx.mensaje.usuario_id),
         )
     except lim.ReservaRechazada as rechazo:
         await _rechazar(ctx, estado, rechazo.motivo, limites)
