@@ -77,8 +77,9 @@ function datosDeContacto(c: Pick<ClienteListado, "phone" | "email">): string {
   return [c.phone && formatearTelefono(c.phone), c.email].filter((x): x is string => x !== null && x !== "").join(" · ") || "sin teléfono ni email";
 }
 
-/** Visitas y packs de una ficha, para comparar. `null`: no se pudieron leer. */
+/** La ficha tal como está, con sus visitas y packs, para comparar. `null`: no se pudo leer. */
 interface Resumen {
+  ficha: Ficha | null;
   visitas: number | null;
   packs: number | null;
 }
@@ -86,6 +87,7 @@ interface Resumen {
 async function resumenDe(id: string): Promise<Resumen> {
   const [ficha, packs] = await Promise.allSettled([detalleCliente(id), listarPacksDe(id)]);
   return {
+    ficha: ficha.status === "fulfilled" ? ficha.value : null,
     visitas: ficha.status === "fulfilled" && typeof ficha.value.visitas === "number" ? ficha.value.visitas : null,
     packs: packs.status === "fulfilled" && Array.isArray(packs.value) ? packs.value.length : null,
   };
@@ -129,7 +131,7 @@ function ElegirCualQueda({
 }) {
   // Nada marcado al abrir: cuál queda lo decide quien está mirando.
   const [quedaId, setQuedaId] = useState<string | null>(null);
-  const [resumenes, setResumenes] = useState<Record<string, Resumen> | null>(null);
+  const [pedidos, setPedidos] = useState<{ revision: number; de: Record<string, Resumen> } | null>(null);
   const [acceso, setAcceso] = useState<Acceso | null>(null);
   const [intento, setIntento] = useState(0);
   usePasoDeHoja(true, alVolver);
@@ -137,12 +139,12 @@ function ElegirCualQueda({
   useEffect(() => {
     let vigente = true;
     void Promise.all([resumenDe(actual.id), resumenDe(otra.id)]).then(([a, o]) => {
-      if (vigente) setResumenes({ [actual.id]: a, [otra.id]: o });
+      if (vigente) setPedidos({ revision, de: { [actual.id]: a, [otra.id]: o } });
     });
     return () => {
       vigente = false;
     };
-  }, [actual.id, otra.id]);
+  }, [actual.id, otra.id, revision]);
 
   useEffect(() => {
     if (quedaId === null) return;
@@ -164,29 +166,44 @@ function ElegirCualQueda({
   const sabido = acceso?.para === quedaId && acceso.revision === revision ? acceso : null;
   const union = sabido?.que === "listo" ? sabido.union : null;
   const sePuede = union !== null && !union.en_conflicto;
+  // Tras un cambio de email, lo pedido antes deja de valer.
+  const resumenes = pedidos?.revision === revision ? pedidos.de : null;
+
+  /** El renglón de una ficha. Tras un cambio de email solo se muestra el que se volvió a leer, nunca el de antes. */
+  function renglon(f: Ficha) {
+    const leida = resumenes?.[f.id]?.ficha;
+    const vista = revision === 0 ? f : leida;
+    return {
+      nombre: nombre(leida ?? f),
+      datos: [vista && (vista.email || "Sin email"), textoDeResumen(resumenes?.[f.id])].filter(Boolean).join(" · "),
+    };
+  }
 
   return (
     <div className="clientes-formulario" role="group" aria-label="Confirmar unión de fichas">
       <fieldset className="clientes-opciones" disabled={trabajando}>
         <legend className="ui-solo-lectores">Ficha que queda</legend>
-        {[actual, otra].map((f) => (
-          <label key={f.id} className="clientes-opcion opcion" data-elegida={f.id === quedaId}>
-            <input
-              type="radio"
-              name="ficha-que-queda"
-              checked={f.id === quedaId}
-              onChange={() => {
-                setAcceso(null);
-                setQuedaId(f.id);
-                alElegir();
-              }}
-            />
-            <span>
-              <strong>{nombre(f)}</strong>
-              <span>{[f.email || "Sin email", textoDeResumen(resumenes?.[f.id])].filter(Boolean).join(" · ")}</span>
-            </span>
-          </label>
-        ))}
+        {[actual, otra].map((f) => {
+          const { nombre: titulo, datos } = renglon(f);
+          return (
+            <label key={f.id} className="clientes-opcion opcion" data-elegida={f.id === quedaId}>
+              <input
+                type="radio"
+                name="ficha-que-queda"
+                checked={f.id === quedaId}
+                onChange={() => {
+                  setAcceso(null);
+                  setQuedaId(f.id);
+                  alElegir();
+                }}
+              />
+              <span>
+                <strong>{titulo}</strong>
+                <span>{datos}</span>
+              </span>
+            </label>
+          );
+        })}
       </fieldset>
       {resumenes === null && <p role="status">Cargando las visitas y los packs…</p>}
       {resumenes !== null && Object.values(resumenes).some((r) => r.visitas === null || r.packs === null) && (
@@ -261,6 +278,7 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
     setTruncado(false);
     setElegido(null);
     setError(null);
+    setRevision(0);
     alCerrar?.(unidas);
   }
 
