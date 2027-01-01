@@ -64,6 +64,7 @@ Capacidades:
 | `registrar_pedido_codigo_global` | resolucion | Tope global por email: tabla sin negocio. |
 | `podar_pedidos_codigo_web_global` | resolucion | Poda por antigüedad el tope general de pedidos de código: tabla sin negocio. |
 | `cuenta_tiene_calendar_conectado` | resolucion | Dice si la cuenta del actor tiene un Calendar conectado en alguno de sus negocios, en cualquier estado; solo un booleano. |
+| `calendar_cuenta_google_en_uso` | resolucion | Dice si una cuenta de Google se usa en algún negocio; solo un booleano. |
 | `reclamar_retiro_calendar` | outbox | El enviador reclama retiros de Calendar de todos los negocios; el negocio sale de cada fila. |
 | `retiro_calendar_permiso_en_uso` | resolucion | Dice si otra conexión de la misma cuenta, en cualquier negocio, impide revocar; solo un booleano. |
 | `borrar_retiros_calendar_de_tenant_purgado` | purga | Disparador al purgar: borra los retiros de Calendar del negocio y sus secrets. |
@@ -136,7 +137,6 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `borrar_rechazos_de_ficha_anonimizada` | Disparador sobre una ficha: borra los motivos de rechazo de sus turnos, en su negocio. |
 | `borrar_resultados_de_cambio_de_ficha_anonimizada` | Disparador sobre una ficha: borra el resultado de los pedidos de cambio de sus turnos, en su negocio. |
 | `calendar_cuenta_google_de` | Lee la cuenta de Google de una conexión del negocio del contexto, que exige. |
-| `calendar_cuenta_google_en_uso` | Dice si una cuenta de Google se usa en el negocio del contexto, que exige. |
 | `calendar_registrar_fallo` | La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto. |
 | `calendar_turno_a_limpiar` | Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista. |
 | `cerrar_acceso_de_ficha_con_email_cambiado` | Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio. |

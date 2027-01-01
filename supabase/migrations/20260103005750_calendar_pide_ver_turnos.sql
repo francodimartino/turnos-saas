@@ -5,7 +5,8 @@
 --   * No guarda una conexión quien no es owner y no tiene `view_bookings`.
 --   * Quitar `view_bookings`, o dejar de ser owner, retira las conexiones que esa cuenta ya no podría hacer hoy.
 --   * `config.cuenta_google` (el `sub` de Google) y `calendar_retiros.cuenta_google`: reemplazar la conexión por otra
---     cuenta de Google retira la anterior; su permiso se revoca salvo que otra conexión use esa misma cuenta.
+--     cuenta de Google retira la anterior; su permiso se revoca salvo que otra conexión, de cualquier negocio, use esa
+--     misma cuenta.
 --
 -- No es destructiva. Volver atrás: borrar los disparadores `*_sin_permiso_retira_calendar` y sus funciones y volver a
 -- crear las funciones de 20260103004800, 005650 y 005730; la columna puede quedar.
@@ -125,7 +126,7 @@ begin
 end
 $$;
 
--- Igual que antes, retirando primero la conexión de otra cuenta de Google.
+-- Igual que antes, retirando primero la conexión de otra cuenta de Google y tomando las pertenencias antes del candado.
 create or replace function public.store_professional_integration(
   p_integration_type text,
   p_professional_id uuid,
@@ -166,6 +167,17 @@ begin
   if not found then
     raise exception 'profesional inexistente, inactivo o de otro tenant' using errcode = 'insufficient_privilege';
   end if;
+
+  -- Las pertenencias que este guardado va a mirar (la del actor y la del perfil), antes que el candado del calendario:
+  -- quitar un permiso, el rol de owner o dar de baja toman primero `tenant_users` y después ese candado. Al revés, las
+  -- dos operaciones se cortan entre sí.
+  perform 1 from public.tenant_users u
+   where u.tenant_id = v_ctx
+     and (u.auth_user_id = v_actor_id
+          or u.id = (select p.tenant_user_id from public.professionals p
+                      where p.id = p_professional_id and p.tenant_id = v_ctx))
+   order by u.id
+     for share;
 
   -- El lock del retiro, antes que el de la fila: el mismo orden que las desconexiones del panel.
   perform pg_catalog.pg_advisory_xact_lock(
@@ -248,7 +260,8 @@ begin
 end
 $$;
 
--- Igual que antes, distinguiendo cuentas de Google cuando se conocen.
+-- Igual que antes, distinguiendo cuentas de Google cuando se conocen; la misma cuenta de Google se busca en todos los
+-- negocios (`dueno_resolucion` le da la lectura de `tenant_integrations`).
 create or replace function public.retiro_calendar_permiso_en_uso(p_id uuid, p_intentos integer)
 returns boolean
 language plpgsql
@@ -294,9 +307,10 @@ begin
     perform pg_catalog.set_config('app.current_tenant_id', v_ctx::text, true);
   end if;
   if not v_usa then
-    -- En este negocio, además, la misma cuenta de Google puede haberla conectado otra cuenta del panel.
+    -- La misma cuenta de Google puede haberla conectado otra cuenta del panel, en cualquier negocio: revocar le cortaría
+    -- la conexión. Solo se devuelve sí o no.
     v_usa := exists (select 1 from public.tenant_integrations i
-                      where i.tenant_id = v_ctx and i.integration_type = 'google_calendar'
+                      where i.integration_type = 'google_calendar'
                         and i.config ->> 'cuenta_google' = v_retiro.cuenta_google);
   end if;
   if not v_usa then

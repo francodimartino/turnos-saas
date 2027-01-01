@@ -108,7 +108,7 @@ insert into esperado values
   ('verify_audit_chain', 'platform_admin'),
   ('release_expired_pending_overlaps', 'bot_service'), ('release_expired_pending_overlaps', 'dashboard_service'),
   ('release_expired_pending_overlaps', 'web_reservas'),
-  ('list_calendar_scrubs_pending', 'purge_job'), ('record_calendar_scrub_result', 'purge_job'),
+  ('list_calendar_scrubs_pending', 'purge_job'), ('list_calendar_scrubs_pending', 'platform_admin'), ('record_calendar_scrub_result', 'purge_job'),
   ('unlink_platform_admin_accounts', 'purge_job'),
   ('enqueue_notification', 'bot_service'), ('enqueue_notification', 'dashboard_service'),
   ('enqueue_notification', 'web_reservas'),

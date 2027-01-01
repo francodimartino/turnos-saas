@@ -5,7 +5,7 @@
 -- cuenta de Google retira la anterior (sus eventos quedan para borrar aunque la nueva ya los sincronice) y reconectar la
 -- misma no retira nada; y el permiso de una cuenta de Google se conserva solo si otra conexión usa esa misma.
 begin;
-select plan(22);
+select plan(24);
 
 -- A: dos owners (3 y 4), Ana (1) y Beto (2). B: la cuenta de Ana también trabaja ahí.
 insert into auth.users (id, email)
@@ -134,6 +134,17 @@ select is((select count(*) from public.calendar_retiro_eventos e join public.cal
   'sincronizar en la cuenta nueva no saca el evento del retiro de la anterior');
 select is(pg_temp.permiso_en_uso(4), false,
   'el permiso de la cuenta anterior se revoca aunque quien la conectó tenga otra conexión');
+-- Otro negocio, con otra cuenta del panel y el mismo Google: revocar le cortaría la conexión.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000012900c5', 'c5.129@ejemplo.invalid');
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, is_active, aceptada_at)
+values ('00000000-0000-0000-0000-0000012900d6', '00000000-0000-0000-0000-0000012900a2',
+        '00000000-0000-0000-0000-0000012900c5', true, true, now());
+insert into public.professionals (id, tenant_id, name)
+values ('00000000-0000-0000-0000-0000012900b8', '00000000-0000-0000-0000-0000012900a2', 'Perfil 8');
+do $$ begin perform pg_temp.conectar(8, 5, 'google-uno', 2); end $$;
+select is(pg_temp.permiso_en_uso(4), true, 'la misma cuenta de Google en otro negocio impide revocar');
+delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000012900b8';
+select is(pg_temp.permiso_en_uso(4), false, 'y sin esa conexión vuelve a revocarse');
 select is(pg_temp.conectar(2, 2, 'google-uno'), 'ok', 'otra conexión pasa a usar la cuenta de Google anterior');
 select is(pg_temp.permiso_en_uso(4), true, 'y entonces su permiso no se revoca');
 select * from finish();

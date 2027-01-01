@@ -127,3 +127,13 @@ async def test_un_canal_desconocido_es_datos_invalidos_y_no_toca_la_base(canal):
         with pytest.raises(DatosInvalidos):
             await funcion(PoolFalso(conn), actor_id=ACTOR, canal=canal)
         assert conn.comandos == []
+
+
+async def test_limpiezas_de_calendar_pendientes_salen_una_por_evento_y_conexion():
+    """El mismo id puede estar pendiente en dos calendarios: la cola de la base dice cuántas hay y de qué conexión."""
+    conn = ConexionFalsa({"from public.audit_log": [_scrub()]})
+    await listar_limpiezas_calendar_fallidas(PoolFalso(conn), actor_id=ACTOR)
+    sql = conn.con("from public.audit_log")[0][0]
+    assert "public.list_calendar_scrubs_pending(1000)" in sql
+    assert "distinct on (p.tenant_id, p.event_id, p.integration_id)" in sql
+    assert "jsonb_build_object('intentos', intentos, 'integration_id', p.integration_id)" in sql

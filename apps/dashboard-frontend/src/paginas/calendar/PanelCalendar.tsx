@@ -32,7 +32,8 @@ interface Props {
 
 /**
  * Tarjeta de Google Calendar dentro de la ficha del profesional. Conectarlo es solo del owner o del propio profesional
- * (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y puede desconectarlo.
+ * con permiso para ver turnos (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y
+ * puede desconectarlo.
  */
 export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarCambios }: Props) {
   const cargar = useCallback(() => estadoCalendar(profesional.id), [profesional.id]);

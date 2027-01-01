@@ -4,11 +4,12 @@ Notificaciones con problemas: `status='failed'` (agotó los reintentos) o `pendi
 reintento perdido por un redeploy, §6.4: los reintentos normales terminan en ~30 segundos). Metadatos
 operativos únicamente: `last_error` no lleva el texto enviado (§2.10).
 
-Limpiezas de Calendar: una entrada POR EVENTO (tenant_id + metadata.event_id), que es la fila más nueva del
-evento en `audit_log` (por `chain_seq`): `calendar_scrub_failed` / `calendar_scrub_retry_failed` = pendiente,
-`calendar_scrub_resolved` = resuelta, `calendar_scrub_discarded` = descartada a mano por un platform admin.
-`metadata.intentos` cuenta los fallos desde la última resolución. Las pendientes
-van primero, así que el tope de filas nunca las deja afuera por culpa de las resueltas.
+Limpiezas de Calendar: las pendientes salen una POR EVENTO Y CONEXIÓN (el mismo id puede estar en dos
+calendarios), según `list_calendar_scrubs_pending`, la misma regla con la que se descartan; cada una muestra su fila de
+fallo más nueva, `metadata.integration_id` (nulo si no se conoce la conexión) y en `metadata.intentos` sus fallos sin
+resolver. Las cerradas salen una por evento, con la fila más nueva en `audit_log` (por `chain_seq`):
+`calendar_scrub_resolved` = resuelta, `calendar_scrub_discarded` = descartada a mano por un platform admin. Las
+pendientes van primero, así que el tope de filas nunca las deja afuera por culpa de las resueltas.
 """
 
 import uuid
@@ -52,6 +53,21 @@ _SQL_SCRUBS = (
     "with f as ("
     " select a.*, coalesce(a.metadata ->> 'event_id', a.id::text) as k"
     "   from public.audit_log a where a.action = any($1::text[])"
+    "), pend as ("
+    # una fila por evento y conexión pendientes: la de fallo más nueva de esa conexión (o sin conexión anotada)
+    " select distinct on (p.tenant_id, p.event_id, p.integration_id)"
+    "   md5(concat_ws('/', p.tenant_id, p.event_id, p.integration_id))::uuid as id, f.tenant_id, f.actor_type,"
+    "   f.actor_id, f.action, f.entity, f.entity_id, coalesce(f.metadata, '{}'::jsonb)"
+    "   || jsonb_build_object('intentos', intentos, 'integration_id', p.integration_id) as metadata, f.created_at, f.k"
+    "   from public.list_calendar_scrubs_pending(1000) p"
+    "   join lateral ("
+    "     select f.*, count(*) over () as intentos from f"
+    "      where f.tenant_id = p.tenant_id and f.k = p.event_id and f.created_at >= p.first_failed_at"
+    "        and f.action in ('calendar_scrub_failed', 'calendar_scrub_retry_failed')"
+    "        and coalesce(f.metadata ->> 'integration_id', p.integration_id::text, '')"
+    "            = coalesce(p.integration_id::text, '')"
+    "   ) f on true"
+    "  order by p.tenant_id, p.event_id, p.integration_id, f.chain_seq desc"
     "), g as ("
     " select f.*,"
     "   row_number() over (partition by f.tenant_id, f.k order by f.chain_seq desc) as rn,"
@@ -64,9 +80,14 @@ _SQL_SCRUBS = (
     "   over (partition by g.tenant_id, g.k) as intentos"
     "   from g"
     ") "
-    "select id, tenant_id, actor_type, actor_id, action, entity, entity_id, "
-    "coalesce(metadata, '{}'::jsonb) || jsonb_build_object('intentos', intentos) as metadata, created_at "
-    "from h where rn = 1 "
+    "select * from ("
+    " select id, tenant_id, actor_type, actor_id, action, entity, entity_id, metadata, created_at from pend"
+    " union all"
+    " select id, tenant_id, actor_type, actor_id, action, entity, entity_id,"
+    "   coalesce(metadata, '{}'::jsonb) || jsonb_build_object('intentos', intentos), created_at"
+    "   from h where rn = 1"
+    "    and not exists (select 1 from pend where pend.tenant_id = h.tenant_id and pend.k = h.k)"
+    ") t "
     "order by (action in ('calendar_scrub_resolved', 'calendar_scrub_discarded')), created_at desc, id desc limit $2"
 )
 
@@ -101,6 +122,15 @@ def _validar_canal(canal: Any) -> str | None:
     return canal
 
 
+def _validar_conexion(integration_id: Any) -> uuid.UUID | None:
+    if integration_id is None or isinstance(integration_id, uuid.UUID):
+        return integration_id
+    try:
+        return uuid.UUID(integration_id)
+    except (AttributeError, TypeError, ValueError):
+        raise DatosInvalidos("integration_id inválido") from None
+
+
 async def _notificaciones(
     conn: Any, ahora: datetime | None, limit: int, canal: str | None
 ) -> list[NotificacionConProblema]:
@@ -133,7 +163,7 @@ async def listar_notificaciones_con_problemas(
 async def listar_limpiezas_calendar_fallidas(
     pool: Any, *, actor_id: Any = None, limit: int = _LIMITE_POR_DEFECTO
 ) -> list[EntradaAudit]:
-    """Una entrada por evento de limpieza de Calendar (la más nueva), pendientes primero, de todos los tenants."""
+    """Limpiezas de Calendar de todos los tenants: las pendientes (una por evento y conexión) primero."""
     validar_paginacion(limit, 0)
     async with admin_tx(pool, actor_id) as conn:
         return await _limpiezas(conn, limit)
@@ -161,20 +191,36 @@ async def visor_problemas_notificaciones(
 
 
 async def descartar_limpieza_calendar(
-    pool: Any, tenant_id: Any, event_id: Any, motivo: Any, *, actor_id: Any = None
+    pool: Any,
+    tenant_id: Any,
+    event_id: Any,
+    motivo: Any,
+    *,
+    actor_id: Any = None,
+    integration_id: Any = None,
+    por_conexion: bool = False,
 ) -> None:
     """Descarta una limpieza de Calendar pendiente con `discard_calendar_scrub` (la base la registra en `audit_log`).
 
-    El motivo es obligatorio (la base lo recorta a 200 caracteres; no debe llevar datos personales). Si el evento no
-    está pendiente para ese tenant: `LimpiezaNoPendiente`. Un valor inválido no toca la base.
+    El motivo es obligatorio (la base lo recorta a 200 caracteres; no debe llevar datos personales). Con
+    `por_conexion` se descarta solo la de `integration_id` (nulo: la que no tiene conexión conocida); sin él, todas las
+    del evento. Si no está pendiente para ese tenant: `LimpiezaNoPendiente`. Un valor inválido no toca la base.
     """
     if not isinstance(event_id, str) or not event_id.strip() or len(event_id) > _LARGO_MAXIMO_EVENTO:
         raise DatosInvalidos("event_id es obligatorio (texto de hasta 1024 caracteres)")
     if not isinstance(motivo, str) or not motivo.strip():
         raise DatosInvalidos("motivo es obligatorio")
+    conexion = _validar_conexion(integration_id)
     try:
         async with admin_tx(pool, actor_id) as conn:
-            await conn.fetchval("select public.discard_calendar_scrub($1, $2, $3)", tenant_id, event_id, motivo.strip())
+            await conn.fetchval(
+                "select public.discard_calendar_scrub($1, $2, $3, $4, $5)",
+                tenant_id,
+                event_id,
+                motivo.strip(),
+                conexion,
+                por_conexion,
+            )
     except Exception as exc:
         estado = getattr(exc, "sqlstate", None)
         if estado == _NO_DATA_FOUND:

@@ -1,7 +1,8 @@
 """Desconectar a mano no corta el calendario de otra persona del negocio que conectó la misma cuenta de Google.
 
 Revocar en Google anula el permiso de toda la cuenta de Google, así que dos cuentas del panel con el mismo Google
-comparten el permiso. Con la cuenta de Google desconocida se decide solo por las cuentas del panel.
+comparten el permiso, sean del mismo negocio o de otro. Con la cuenta de Google desconocida se decide solo por las
+cuentas del panel.
 """
 
 import logging
@@ -88,13 +89,17 @@ async def test_con_otra_cuenta_de_google_o_sin_conocerla_se_revoca(propia, ajena
     assert len(google.revocaciones) == 1
 
 
-async def test_la_misma_cuenta_de_google_en_otro_negocio_no_impide_revocar():
-    """Límite conocido (ARCHITECTURE.md §7.1): la pregunta por cuenta de Google es dentro del negocio."""
-    app, conn, google = _entorno()
-    ana = _persona(conn, GOOGLE_DEL_LOCAL)
-    _persona(conn, GOOGLE_DEL_LOCAL, tenant=OTRO_TENANT)
-    assert (await http(app).delete(f"/profesionales/{ana}/calendar", headers=_h())).status_code == 200
-    assert len(google.revocaciones) == 1
+async def test_tampoco_se_revoca_si_la_usa_otro_negocio_y_el_panel_no_lo_muestra():
+    respuestas = []
+    for otro_la_usa in (True, False):
+        app, conn, google = _entorno()
+        ana = _persona(conn, GOOGLE_DEL_LOCAL)
+        _persona(conn, GOOGLE_DEL_LOCAL if otro_la_usa else "google-sub-otra", tenant=OTRO_TENANT)
+        r = await http(app).delete(f"/profesionales/{ana}/calendar", headers=_h())
+        assert len(google.revocaciones) == (0 if otro_la_usa else 1)
+        cuerpo = {k: v for k, v in r.json().items() if k != "profesional_id"}
+        respuestas.append((r.status_code, cuerpo, _fallos(conn), [a[0] for a in conn.auditoria]))
+    assert respuestas[0] == respuestas[1]
 
 
 async def test_si_no_se_puede_comprobar_no_se_revoca_y_queda_registrado():

@@ -177,7 +177,8 @@ class ConnCalendar(ConnFalsa):
             return self._cuentas_google_del_negocio().get(args[0])
         if sql == rc.SQL_CUENTA_GOOGLE_EN_USO:
             self.ejecutado.append((sql, args))
-            return args[0] in self._cuentas_google_del_negocio().values()
+            # La función de la base mira las conexiones de todos los negocios.
+            return any(i["config"].get("cuenta_google") == args[0] for i in self.integraciones.values())
         if sql == rc.SQL_CONSUMIR_NONCE:
             self.ejecutado.append((sql, args))
             nonce, expira = args

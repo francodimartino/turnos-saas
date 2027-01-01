@@ -2,9 +2,9 @@
 --
 -- Qué prueba: el mismo id en dos calendarios son dos limpiezas; si el id a borrar es el vigente del turno en la persona
 -- nueva (mismo Google), el vigente pasa a otro id y se encola su sincronización; resolver una conexión no cierra la
--- otra; y lo que toma un retiro, o se anota mientras dura, no queda pendiente.
+-- otra; descartar una conexión tampoco; y lo que toma un retiro, o se anota mientras dura, no queda pendiente.
 begin;
-select plan(14);
+select plan(19);
 
 insert into public.tenants (id, name, slug, status) values ('00000000-0000-0000-0000-000001300001', 'T', 'limpieza-130', 'active');
 insert into public.professionals (id, tenant_id, name) values
@@ -56,7 +56,57 @@ select is((select integration_id from public.calendar_scrubs_pending_core('00000
 select is(public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000001300001', 'repetido', (select id from public.tenant_integrations where tenant_id = '00000000-0000-0000-0000-000001300001' and professional_id = '00000000-0000-0000-0000-00000130000a')), 'borrar', 'y la otra se borra');
 select public.discard_calendar_scrub('00000000-0000-0000-0000-000001300001', 'compartido', 'prueba');
 select is((select count(*)::int from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-000001300001', 'compartido')), 0,
-  'descartar cierra todas las conexiones');
+  'descartar sin indicar la conexión cierra todas');
+
+-- Descartar por conexión
+create function pg_temp.conexion(p_persona text) returns uuid language sql as $$
+  select id from public.tenant_integrations
+   where tenant_id = '00000000-0000-0000-0000-000001300001'
+     and professional_id = ('00000000-0000-0000-0000-00000130000' || p_persona)::uuid
+$$;
+create function pg_temp.anotar(p_evento text, p_persona text, p_conexion uuid) returns void language sql as $$
+  select public.audit_log_append('00000000-0000-0000-0000-000001300001', 'system', null, 'calendar_scrub_pending',
+    'bookings', '00000000-0000-0000-0000-0000013000f2',
+    jsonb_build_object('event_id', p_evento, 'booking_id', '00000000-0000-0000-0000-0000013000f2'::uuid,
+      'professional_id', ('00000000-0000-0000-0000-00000130000' || p_persona)::uuid,
+      'integration_id', p_conexion, 'motivo', 'traspaso'))
+$$;
+create function pg_temp.pendientes(p_evento text) returns text language sql as $$
+  select coalesce(string_agg(coalesce(integration_id::text, 'sin'), ',' order by integration_id::text nulls first), '')
+    from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-000001300001', p_evento)
+$$;
+create function pg_temp.descartar(p_evento text, p_conexion uuid) returns void language sql as $$
+  select public.discard_calendar_scrub('00000000-0000-0000-0000-000001300001', p_evento, 'prueba', p_conexion, true)
+$$;
+
+do $$ begin
+  perform pg_temp.anotar('por-conexion', 'a', pg_temp.conexion('a'));
+  perform pg_temp.anotar('por-conexion', 'b', pg_temp.conexion('b'));
+  perform pg_temp.descartar('por-conexion', pg_temp.conexion('a'));
+end $$;
+select is(pg_temp.pendientes('por-conexion'), pg_temp.conexion('b')::text, 'descartar una conexión deja la otra');
+select throws_ok($$select pg_temp.descartar('por-conexion', pg_temp.conexion('a'))$$, 'P0002', null,
+  'y la descartada no se descarta dos veces');
+do $$ begin perform pg_temp.descartar('por-conexion', pg_temp.conexion('b')); end $$;
+select is(pg_temp.pendientes('por-conexion'), '', 'la otra se descarta aparte');
+
+do $$ begin
+  perform pg_temp.anotar('sin-conexion', 'c', null);
+  perform pg_temp.anotar('sin-conexion', 'a', pg_temp.conexion('a'));
+  perform pg_temp.descartar('sin-conexion', null);
+end $$;
+select is(pg_temp.pendientes('sin-conexion'), pg_temp.conexion('a')::text,
+  'descartar la que no tiene conexión no tapa la de un calendario conocido');
+
+-- Una anotación sin conexión de un evento que guarda el turno de Dos se cuenta en su conexión, y se va con ella.
+update public.bookings set google_calendar_event_id = 'plegado' where id = '00000000-0000-0000-0000-0000013000f1';
+do $$ begin
+  perform pg_temp.anotar('plegado', 'c', null);
+  perform pg_temp.anotar('plegado', 'a', pg_temp.conexion('a'));
+  perform pg_temp.descartar('plegado', pg_temp.conexion('b'));
+end $$;
+select is(pg_temp.pendientes('plegado'), pg_temp.conexion('a')::text,
+  'descartar una conexión se lleva lo anotado sin conexión que se contaba en ella');
 
 -- El retiro se lleva lo anotado, también si el evento ya estaba en él
 select public.audit_log_append('00000000-0000-0000-0000-000001300001', 'system', null, 'calendar_scrub_pending', 'bookings', '00000000-0000-0000-0000-0000013000f2',

@@ -1,10 +1,10 @@
 -- Desconectar a mano un Google Calendar: la cuenta de Google compartida dentro del negocio.
 --
--- Qué prueba: el panel conoce la cuenta de Google de una conexión de su negocio sin poder leer `config`; sabe si otra
--- conexión del negocio, o un retiro pendiente con eventos por borrar, usa esa misma cuenta; lo de otro negocio no se ve
--- ni cuenta; y solo `dashboard_service` ejecuta las dos funciones.
+-- Qué prueba: el panel conoce la cuenta de Google de una conexión de su negocio sin poder leer `config`, y no la de
+-- otro negocio; sabe, solo sí o no, si alguna conexión de cualquier negocio, o un retiro pendiente con eventos por
+-- borrar, usa esa misma cuenta; y solo `dashboard_service` ejecuta las dos funciones.
 begin;
-select plan(13);
+select plan(14);
 
 -- A: Ana (1) y Beto (2). B: Carla (9), con la misma cuenta de Google que Ana.
 insert into public.tenants (id, name, slug, status) values
@@ -40,8 +40,10 @@ select is(public.calendar_cuenta_google_de('00000000-0000-0000-0000-0000013200b9
   'de la conexión de otro negocio, tampoco');
 select is(public.calendar_cuenta_google_en_uso('google-local'), true, 'una conexión del negocio la usa');
 delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000013200b1';
-select is(public.calendar_cuenta_google_en_uso('google-local'), false,
-  'sin conexiones en el negocio no está en uso, aunque otro negocio la tenga conectada');
+select is(public.calendar_cuenta_google_en_uso('google-local'), true,
+  'sin conexiones en el negocio sigue en uso si otro negocio la tiene conectada');
+delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000013200b9';
+select is(public.calendar_cuenta_google_en_uso('google-local'), false, 'sin ninguna conexión, no');
 do $$ begin perform pg_temp.conectar(2, 'google-local'); end $$;
 select is(public.calendar_cuenta_google_en_uso('google-local'), true, 'la misma cuenta en otra persona del negocio');
 delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000013200b2';

@@ -7,10 +7,10 @@ permiso entero de esa cuenta de Google, también el token que se use en el otro 
 solo el secret) mientras
 - la cuenta del panel que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en
   cualquiera de sus negocios y aunque hoy no pueda entrar a él; o
-- en este negocio, otra conexión (o un retiro con eventos por borrar) use la misma cuenta de Google, aunque la haya
-  hecho otra cuenta del panel.
-Límites: de una conexión sin cuenta de Google guardada (`config.cuenta_google`) solo se miran las cuentas del panel, y
-la misma cuenta de Google conectada en otro negocio por otra cuenta del panel no se detecta.
+- otra conexión (o un retiro con eventos por borrar) de cualquier negocio use la misma cuenta de Google, aunque la
+  haya hecho otra cuenta del panel. La base contesta solo sí o no, y eso no llega a la respuesta, al log ni a la
+  auditoría: un negocio no se entera de que otro usa esa cuenta.
+Límite: de una conexión sin cuenta de Google guardada (`config.cuenta_google`) solo se miran las cuentas del panel.
 
 Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) ve y desconecta SU
 calendario sin permisos extra; para CONECTARLO necesita `view_bookings`, porque los eventos muestran sus turnos (el

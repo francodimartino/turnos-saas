@@ -458,9 +458,10 @@ desde el dashboard, no Franco (§2.11.5).
   secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
   revocación fallida (`error_inesperado`).
 - **Misma cuenta de Google en dos cuentas del panel:** comparten el permiso, así que tampoco se revoca mientras otra
-  conexión del negocio (o un retiro con eventos por borrar) use esa cuenta de Google
-  (`calendar_cuenta_google_en_uso()`). No alcanza a las conexiones sin cuenta de Google guardada ni a otro negocio donde
-  la conectó otra cuenta del panel (`ARCHITECTURE.md` §7.1).
+  conexión (o un retiro con eventos por borrar) de cualquier negocio use esa cuenta de Google
+  (`calendar_cuenta_google_en_uso()`, que contesta solo sí o no). Eso no se informa: la respuesta y la auditoría de la
+  desconexión son las mismas se revoque o no. No alcanza a las conexiones sin cuenta de Google guardada
+  (`ARCHITECTURE.md` §7.1).
 - **Retiro automático:** al dar de baja una cuenta o un perfil, y al cambiar o quitar la cuenta de un perfil, la base
   retira la conexión y el enviador borra los eventos futuros y revoca (`ARCHITECTURE.md` §7.1).
 

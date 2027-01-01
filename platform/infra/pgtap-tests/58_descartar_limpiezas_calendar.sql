@@ -72,9 +72,9 @@ select is(pg_temp.orden(3), 'c1,c2,s1', 'limite 3: las nulas solo completan el c
 select is_empty(
   $$select r.rol from unnest(array['bot_service', 'dashboard_service', 'scheduler_job', 'platform_admin_readonly',
                                    'purge_job', 'anon', 'authenticated', 'service_role']) r(rol)
-     where has_function_privilege(r.rol, 'public.discard_calendar_scrub(uuid, text, text)', 'execute')$$,
+     where has_function_privilege(r.rol, 'public.discard_calendar_scrub(uuid, text, text, uuid, boolean)', 'execute')$$,
   'ningun otro rol puede ejecutar discard_calendar_scrub');
-select ok(has_function_privilege('platform_admin', 'public.discard_calendar_scrub(uuid, text, text)', 'execute'),
+select ok(has_function_privilege('platform_admin', 'public.discard_calendar_scrub(uuid, text, text, uuid, boolean)', 'execute'),
   'platform_admin puede ejecutar discard_calendar_scrub');
 select is(pg_temp.como('purge_job',
   $$select public.discard_calendar_scrub('00000000-0000-0000-0000-0000000000a1', 's1', 'x')::text$$),
@@ -85,7 +85,7 @@ select is(pg_temp.como('platform_admin_readonly',
 select is(pg_temp.como('dashboard_service',
   $$select public.discard_calendar_scrub('00000000-0000-0000-0000-0000000000a1', 's1', 'x')::text$$),
   'err 42501', 'dashboard_service no descarta');
-select is((select prosecdef from pg_proc where oid = 'public.discard_calendar_scrub(uuid, text, text)'::regprocedure),
+select is((select prosecdef from pg_proc where oid = 'public.discard_calendar_scrub(uuid, text, text, uuid, boolean)'::regprocedure),
   true, 'discard_calendar_scrub es SECURITY DEFINER');
 
 -- Validaciones
