@@ -48,7 +48,8 @@ insert into definer_esperadas values
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
   ('listar_negocios_de_cuenta'), ('buscar_cuenta_por_email'), ('aceptar_pertenencia'),
   ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email'),
-  ('aceptar_pertenencias_al_confirmar_email');
+  ('aceptar_pertenencias_al_confirmar_email'),
+  ('calendar_cuenta_google_de'), ('calendar_cuenta_google_en_uso');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
@@ -135,6 +136,7 @@ insert into esperado values
   ('resolver_slug_tenant', 'web_reservas'),
   ('listar_negocios_de_cuenta', 'dashboard_service'), ('aceptar_pertenencia', 'dashboard_service'),
   ('cuenta_tiene_calendar_conectado', 'dashboard_service'), ('descartar_solicitudes_cambio_email', 'dashboard_service'),
+  ('calendar_cuenta_google_de', 'dashboard_service'), ('calendar_cuenta_google_en_uso', 'dashboard_service'),
   ('buscar_cuenta_por_email', 'dashboard_service'), ('buscar_cuenta_por_email', 'platform_admin'),
   ('registrar_pedido_codigo_global', 'web_reservas'),
   ('reclamar_clave_reserva_web', 'web_reservas'),

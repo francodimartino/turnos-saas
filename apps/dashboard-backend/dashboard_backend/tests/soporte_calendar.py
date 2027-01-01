@@ -96,10 +96,11 @@ class ConnCalendar(ConnFalsa):
         self.profesionales[i] = {"tenant_id": tenant_id, "is_active": activo, "vinculado_a": vinculado_a}
         return i
 
-    def conectar(self, professional_id, refresh_token: str | None = None) -> None:
+    def conectar(self, professional_id, refresh_token: str | None = None, cuenta_google: str | None = None) -> None:
         """Deja al profesional conectado; con `refresh_token`, la integración trae credenciales legibles."""
         secreto = None if refresh_token is None else json.dumps({"refresh_token": refresh_token})
-        self.integraciones[professional_id] = {"id": uuid.uuid4(), "config": {}, "secret": secreto}
+        config = {} if cuenta_google is None else {"cuenta_google": cuenta_google}
+        self.integraciones[professional_id] = {"id": uuid.uuid4(), "config": config, "secret": secreto}
 
     def _actor(self) -> str | None:
         """`app.current_actor_id` de la última transacción que lo fijó."""
@@ -107,6 +108,21 @@ class ConnCalendar(ConnFalsa):
             if "set_config('app.current_actor_id'" in sql:
                 return str(args[-1])
         return None
+
+    def _negocio(self) -> str | None:
+        """`app.current_tenant_id` de la última transacción que lo fijó."""
+        for sql, args in reversed(self.ejecutado):
+            if "set_config('app.current_tenant_id'" in sql:
+                return str(args[0])
+        return None
+
+    def _cuentas_google_del_negocio(self) -> dict:
+        """professional_id -> cuenta de Google, de las conexiones del negocio de la transacción."""
+        return {
+            i: integracion["config"].get("cuenta_google")
+            for i, integracion in self.integraciones.items()
+            if str(self.profesionales.get(i, {}).get("tenant_id")) == self._negocio()
+        }
 
     def sentencias_de_escritura_directa(self) -> list[str]:
         """INSERT/UPDATE/DELETE sobre `tenant_integrations` (no debería haber: se escribe solo por funciones SQL)."""
@@ -156,6 +172,12 @@ class ConnCalendar(ConnFalsa):
                 self._actor() in (str(p["vinculado_a"]), str(self.autoras.get(i))) and i in self.integraciones
                 for i, p in self.profesionales.items()
             )
+        if sql == rc.SQL_CUENTA_GOOGLE_DE_LA_CONEXION:
+            self.ejecutado.append((sql, args))
+            return self._cuentas_google_del_negocio().get(args[0])
+        if sql == rc.SQL_CUENTA_GOOGLE_EN_USO:
+            self.ejecutado.append((sql, args))
+            return args[0] in self._cuentas_google_del_negocio().values()
         if sql == rc.SQL_CONSUMIR_NONCE:
             self.ejecutado.append((sql, args))
             nonce, expira = args

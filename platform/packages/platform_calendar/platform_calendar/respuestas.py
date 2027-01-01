@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, Stric
 MAX_BYTES_RESPUESTA = 1024 * 1024  # una respuesta normal pesa menos de 2 KB
 MAX_LARGO_TOKEN = 4096
 MAX_LARGO_CUENTA = 255  # el tope del `sub` (OpenID Connect)
-EMISORES_ID_TOKEN = ("https://accounts.google.com", "accounts.google.com")  # las dos formas que usa Google
+EMISORES_DE_GOOGLE = ("https://accounts.google.com", "accounts.google.com")  # las dos formas que usa Google
 MAX_LARGO_ID_EVENTO = 1024  # el tope que Google fija para el id de un evento
 MAX_EXPIRES_IN_SEG = 365 * 24 * 3600
 
@@ -79,7 +79,7 @@ def cuenta_de_google(id_token: str | None, client_id: str) -> str | None:
         sub, emisor, audiencia = claims["sub"], claims["iss"], claims["aud"]
     except (IndexError, KeyError, TypeError, ValueError, RecursionError):
         return None
-    if emisor not in EMISORES_ID_TOKEN or audiencia != client_id:
+    if emisor not in EMISORES_DE_GOOGLE or audiencia != client_id:
         return None
     return sub if isinstance(sub, str) and 0 < len(sub) <= MAX_LARGO_CUENTA else None
 

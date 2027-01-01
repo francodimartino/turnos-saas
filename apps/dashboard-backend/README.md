@@ -456,8 +456,11 @@ desde el dashboard, no Franco (§2.11.5).
   cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
   desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
   secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
-  revocación fallida (`error_inesperado`). Compara cuentas del panel, no de Google: dos cuentas del panel conectadas con la
-  misma cuenta de Google comparten el permiso.
+  revocación fallida (`error_inesperado`).
+- **Misma cuenta de Google en dos cuentas del panel:** comparten el permiso, así que tampoco se revoca mientras otra
+  conexión del negocio (o un retiro con eventos por borrar) use esa cuenta de Google
+  (`calendar_cuenta_google_en_uso()`). No alcanza a las conexiones sin cuenta de Google guardada ni a otro negocio donde
+  la conectó otra cuenta del panel (`ARCHITECTURE.md` §7.1).
 - **Retiro automático:** al dar de baja una cuenta o un perfil, y al cambiar o quitar la cuenta de un perfil, la base
   retira la conexión y el enviador borra los eventos futuros y revoca (`ARCHITECTURE.md` §7.1).
 

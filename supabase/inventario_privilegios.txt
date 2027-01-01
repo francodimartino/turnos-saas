@@ -54,6 +54,8 @@ dashboard_service | esquema | public | USAGE
 dashboard_service | funcion | public.aceptar_pertenencia(p_tenant_user_id uuid) | EXECUTE
 dashboard_service | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
 dashboard_service | funcion | public.buscar_cuenta_por_email(p_email text) | EXECUTE
+dashboard_service | funcion | public.calendar_cuenta_google_de(p_professional_id uuid) | EXECUTE
+dashboard_service | funcion | public.calendar_cuenta_google_en_uso(p_cuenta_google text) | EXECUTE
 dashboard_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 dashboard_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 dashboard_service | funcion | public.confirmar_telefono_cliente(p_cliente uuid, p_telefono text) | EXECUTE
