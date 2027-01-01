@@ -210,8 +210,8 @@ El servicio convierte un logo por vez y acepta hasta 2048 px de lado; el panel a
 hay que sumarle lo que ya usa el servicio: **el día del deploy**, subir un WebP grande con transparencia y mirar la memoria
 en las métricas de Render.
 
-**Orden del deploy:** primero el dashboard-frontend y después este servicio. Un panel anterior no achica, y este servicio
-le rechaza lo que mida más de 2048 px.
+**Orden del deploy:** conviene publicar el dashboard-frontend antes que este servicio, pero no es obligatorio (ver
+"Orden entre frontends y backends").
 
 ### turnos-admin-backend
 
@@ -316,7 +316,7 @@ El job solo vence y encola: no envía avisos ni usa credenciales de ningún cana
 Vite las incrusta en el bundle **al compilar**: son públicas, nunca llevan secretos, y cambiarlas exige un redeploy.
 Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 
-**Orden: los frontends se publican antes que los backends.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `recuperar_contrasena`, `nueva_contrasena`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend.
+**Orden con Turnstile: un frontend se publica antes que el backend que le exige la `action`.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `recuperar_contrasena`, `nueva_contrasena`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend. Con frontends publicados que ya declaran su `action` esto está cumplido y el orden lo deciden los demás cambios (ver "Orden entre frontends y backends").
 
 Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: las claves de prueba de Cloudflare no devuelven el dominio ni la `action` del formulario, así que solo se verifica el token.
 
@@ -1057,7 +1057,6 @@ se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
-- **Orden entre frontends y backends:** primero Vercel, después Render (ver "Frontends (Vercel)").
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
@@ -1070,6 +1069,27 @@ se rota de inmediato sin esperar al calendario.
   `registrar_entrega_outbox`. Hasta esa limpieza, el rol `enviador` conserva esas dos vías sin token.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
+
+### Orden entre frontends y backends
+
+Vercel y Render se despliegan por separado, así que entre uno y otro conviven una versión nueva y una anterior. **En el
+primer deploy no importa:** se sigue "Primer deploy, paso a paso" y todavía no hay nadie usando el sistema. Después, el
+orden depende de lo que traiga la versión respecto de la publicada:
+
+| Qué trae la versión | Primero | Qué pasa en la ventana si se hace al revés |
+|---|---|---|
+| El panel usa un campo o una ruta nueva del backend | Render | Esa función del panel falla o queda apagada hasta desplegar el backend |
+| El backend exige del panel algo que el anterior no manda (un campo obligatorio) | Vercel | El panel anterior recibe un rechazo en esa función hasta publicar el nuevo |
+| El backend exige una `action` de Turnstile que el frontend anterior no declara | Vercel | Nadie puede ingresar ni pedir un código hasta publicar el frontend |
+| El tope del logo baja a 2048 px y el panel pasa a achicar | Vercel | Subir un logo de 2049 a 4096 px da "El servidor no pudo procesar la imagen" y no se guarda nada; el resto anda |
+
+**Si una versión trae cambios que piden órdenes opuestos, no hay forma de cumplirlos todos.** Se decide por el daño: la
+`action` de Turnstile manda sobre el resto (deja a todos afuera); si no está en juego, primero Render, y se acepta que la
+función que queda en falta (por ejemplo, subir un logo grande) falle hasta publicar en Vercel, minutos después. Los dos
+despliegues se hacen seguidos y con poco tráfico. Una pestaña que ya estaba abierta sigue con el panel anterior hasta
+recargarse.
+
+Antes de desplegar, mirar qué cambió desde la versión publicada (las descripciones de los PR dicen cuándo piden un orden).
 
 ### Procedimiento de rollback
 
