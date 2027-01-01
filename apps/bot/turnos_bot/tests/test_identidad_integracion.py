@@ -686,7 +686,7 @@ async def test_reactivar_solo_con_el_usuario_que_corresponde_al_pseudonimo(pool_
 
 
 async def test_dos_cuentas_con_el_mismo_telefono_se_serializan_y_la_segunda_no_toma_la_ficha(
-    pool_bot, db_superuser, tenants
+    pool_bot, db_superuser, tenants, esperar_bloqueada
 ):
     a, _ = tenants
     manual = await db_superuser.fetchval(
@@ -696,6 +696,7 @@ async def test_dos_cuentas_con_el_mismo_telefono_se_serializan_y_la_segunda_no_t
         TEL,
     )
     primera_dentro, soltar = asyncio.Event(), asyncio.Event()
+    conexion_segunda = []
 
     async def primera():
         async with tenant_tx(pool_bot, a.tenant_id) as conn:
@@ -709,12 +710,20 @@ async def test_dos_cuentas_con_el_mismo_telefono_se_serializan_y_la_segunda_no_t
     async def segunda():
         await asyncio.wait_for(primera_dentro.wait(), 30)
         async with tenant_tx(pool_bot, a.tenant_id) as conn:
+            conexion_segunda.append(conn)
             return await repositorio.vincular_alta_manual(conn, a.tenant_id, "telegram", "1031", TEL)
 
     t1, t2 = asyncio.create_task(primera()), asyncio.create_task(segunda())
     await asyncio.wait_for(primera_dentro.wait(), 30)
-    await asyncio.sleep(0.5)
-    assert not t2.done()  # espera el lock del mismo teléfono en vez de seguir con una instantánea vieja
+
+    async def segunda_con_conexion():
+        while not conexion_segunda:  # noqa: ASYNC110 - la conexión la toma el pool, no avisa
+            assert not t2.done(), "la segunda vinculación terminó sin conexión"
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(segunda_con_conexion(), 30)
+    # espera el lock del mismo teléfono en vez de seguir con una instantánea vieja
+    await esperar_bloqueada(db_superuser, conexion_segunda[0], t2)
     soltar.set()
     ficha1, ficha2 = await asyncio.gather(t1, t2)
     assert ficha1 is not None and ficha1.id == manual

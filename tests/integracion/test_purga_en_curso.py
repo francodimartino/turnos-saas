@@ -38,7 +38,7 @@ async def tenant_vencido(db_superuser):
 
 
 async def test_la_reactivacion_concurrente_espera_el_lock_y_falla_al_confirmarse_la_purga(
-    conectar_como, db_superuser_aparte, tenant_vencido
+    conectar_como, db_superuser_aparte, tenant_vencido, db_superuser, esperar_bloqueada
 ):
     job = await conectar_como("purge_job")
     admin = db_superuser_aparte
@@ -52,8 +52,7 @@ async def test_la_reactivacion_concurrente_espera_el_lock_y_falla_al_confirmarse
         reactivar = asyncio.ensure_future(
             admin.execute("update public.tenants set status = 'active' where id = $1", tenant_vencido)
         )
-        await asyncio.sleep(1)
-        assert not reactivar.done(), "la reactivación tenía que esperar el lock de la purga en curso"
+        await esperar_bloqueada(db_superuser, admin, reactivar)  # espera el lock de la purga en curso
 
         await tx.commit()
         confirmada = True

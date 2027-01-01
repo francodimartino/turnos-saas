@@ -199,7 +199,9 @@ async def test_un_canal_que_falla_no_repite_el_que_ya_salio(conectar_como, db_su
     assert estados.count('"sent"') == 2 and '"failed"' not in estados
 
 
-async def test_dos_registros_concurrentes_del_mismo_canal_no_pisan_lo_entregado(conectar_como, db_superuser, escenario):
+async def test_dos_registros_concurrentes_del_mismo_canal_no_pisan_lo_entregado(
+    conectar_como, db_superuser, escenario, esperar_bloqueada
+):
     tenant, cliente = escenario
     await db_superuser.execute(
         "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at) "
@@ -229,8 +231,7 @@ async def test_dos_registros_concurrentes_del_mismo_canal_no_pisan_lo_entregado(
     await job_b.execute("select set_config('app.current_tenant_id', $1, true)", str(tenant))
     # B espera el candado de la fila hasta que A confirma, y entonces ve el canal ya entregado
     tarea_b = asyncio.ensure_future(job_b.fetchval(registrar, id_, clave, "failed", "x"))
-    await asyncio.sleep(0.5)
-    assert not tarea_b.done()
+    await esperar_bloqueada(db_superuser, job_b, tarea_b)
     await tx_a.commit()
     assert await asyncio.wait_for(tarea_b, 10) is False
     await tx_b.commit()
