@@ -279,6 +279,9 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
   no sale ningún pedido de la sesión hasta confirmarlo, y no se da la sesión por perdida.
   A una cuenta invitada que todavía no tiene negocio `/auth/sesion` la rechaza: de ella se pregunta a `GET /auth/cuenta`.
   Si la pestaña no sabe de quién es la sesión, tras renovar repite las lecturas pero no lo que escribe.
+- Ingresar sin haber salido: si quien ingresa es otra persona, se olvida lo de la anterior (invitación, negocio, claves y
+  factor); si es la misma, se conserva. Una invitación anotada que ya pasó por una sesión no viaja en el pedido de
+  ingreso: se retoma recién después de leer la sesión nueva.
 - El estado de "quién soy" (`user_id`, `tenant_id`, `is_owner`, `aal`, `permisos` y `factor_mfa_id`) se pide a
   `GET /auth/sesion` al cargar la app y se mantiene en memoria. Con `factor_mfa_id` se puede confirmar una acción
   crítica con el código TOTP también después de recargar. Si el access token venció, se renueva con `POST /auth/refrescar` y se reintenta una vez.

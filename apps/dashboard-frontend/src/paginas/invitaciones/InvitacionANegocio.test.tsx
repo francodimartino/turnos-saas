@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cerrarSesion, login } from "../../api/auth";
 import { solicitar } from "../../api/cliente";
 import { App } from "../../App";
-import { invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPendiente";
+import { atarInvitacionASesion, invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { ProveedorReautenticacion } from "../../auth/Reautenticacion";
 import { ProveedorSesion } from "../../auth/SesionContext";
 import { instalarBackend, retenida, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
@@ -664,5 +664,45 @@ describe("la cuenta invitada que todavía no tiene negocio", () => {
     expect(invitacionPendiente()).toBeNull();
     await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
     await waitFor(() => expect(b.cuantas(ENTRAR)).toBe(1));
+  });
+});
+
+describe("ingresar encima de una sesión abierta con una invitación de ella", () => {
+  it.each([
+    ["directo", false],
+    ["con segundo factor", true],
+  ])("otra persona (%s): no la acepta ni queda anotada", async (_n, conFactor) => {
+    let quien = "u-1";
+    const backend = cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        "GET /auth/sesion": () => ({
+          cuerpo: { user_id: quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+        }),
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+        "POST /auth/login": () => {
+          if (conFactor) return { cuerpo: { siguiente_paso: "verificar_mfa", factor_id: "factor-uno", expira_en: 3600 } };
+          quien = "u-2";
+          return LOGIN_OK;
+        },
+        "POST /auth/mfa/verificar": () => ((quien = "u-2"), LOGIN_OK),
+      },
+    });
+    const usuario = userEvent.setup();
+    montar("/login");
+    await screen.findByLabelText("Email");
+    await waitFor(() => expect(backend.cuantas("GET /auth/negocios")).toBeGreaterThan(0));
+    await act(async () => {});
+    recordarInvitacion(ID);
+    atarInvitacionASesion();
+    await ingresar(usuario);
+    if (conFactor) {
+      await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+      await usuario.click(screen.getByRole("button", { name: "Verificar" }));
+    }
+
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
+    expect(backend.cuantas(ACEPTAR)).toBe(0);
+    expect(invitacionPendiente()).toBeNull();
   });
 });

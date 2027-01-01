@@ -83,6 +83,23 @@ let cambiosEnCurso = 0;
 /** La persona de la sesión de esta pestaña, según la última vez que se le preguntó al servidor. */
 let persona: string | null = null;
 let alCambiarDePersona: (() => void) | null = null;
+/** La última persona conocida de la pestaña: sobrevive a un ingreso, hasta saber quién es quien ingresó. */
+let ultima: string | null = null;
+let alIngresarOtra: (() => void) | null = null;
+
+export const ultimaPersona = (): string | null => ultima;
+
+export function olvidarUltimaPersona(): void {
+  ultima = null;
+}
+
+/** La app registra acá qué limpiar cuando ingresa otra persona encima de una sesión sin haber salido. */
+export function registrarAlIngresarOtra(callback: () => void): () => void {
+  alIngresarOtra = callback;
+  return () => {
+    if (alIngresarOtra === callback) alIngresarOtra = null;
+  };
+}
 /** Las cookies se renovaron y todavía no se confirmó de quién son: hasta confirmarlo no sale ningún pedido. */
 let sinComprobar = false;
 
@@ -90,6 +107,9 @@ export function recordarPersona(userId: string): void {
   // Otra persona sin que mediara un 401 (la sesión se volvió a pedir por otro motivo): es otra sesión.
   const otra = persona !== null && persona !== userId;
   if (otra) cambiarDeSesion();
+  const encima = !otra && ultima !== null && ultima !== userId;
+  ultima = userId;
+  if (encima) alIngresarOtra?.();
   persona = userId;
   if (otra) alCambiarDePersona?.();
 }
@@ -293,4 +313,6 @@ export function reiniciarEstadoDeRefresh(): void {
   persona = null;
   sinComprobar = false;
   alCambiarDePersona = null;
+  ultima = null;
+  alIngresarOtra = null;
 }

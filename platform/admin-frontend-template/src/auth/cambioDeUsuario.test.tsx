@@ -805,3 +805,30 @@ describe("la sesión se vuelve a pedir y es de otra persona, sin ningún 401", (
     expect(screen.getByTestId("estado")).toHaveTextContent("activa");
   });
 });
+
+describe("ingresar encima de una sesión abierta, sin salir", () => {
+  it.each([
+    ["otra persona: no queda el factor de la anterior", "u-2", "ninguno"],
+    ["la misma persona: se conserva", "u-1", "factor-1"],
+  ])("%s", async (_n, quien, factor) => {
+    let cuerpo: Record<string, unknown> = { user_id: "u-1", aal: "aal2", factor_mfa_id: "factor-1" };
+    backend({ "GET /auth/sesion": () => ({ cuerpo }) });
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <ProveedorReautenticacion>
+            <Sonda />
+          </ProveedorReautenticacion>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent("factor-1"));
+    cuerpo = { user_id: quien, aal: "aal1", factor_mfa_id: null };
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await act(async () => {});
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent(factor));
+  });
+});

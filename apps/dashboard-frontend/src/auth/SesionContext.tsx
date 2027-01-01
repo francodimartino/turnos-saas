@@ -13,6 +13,9 @@ import {
   contarSesiones,
   ErrorApi,
   registrarAlCambiarDePersona,
+  registrarAlIngresarOtra,
+  olvidarUltimaPersona,
+  ultimaPersona,
   registrarAlPerderNegocio,
   registrarAlPerderSesion,
   type NegocioPerdido,
@@ -298,6 +301,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const limpiarSesion = useCallback(
     (olvidarLaInvitacion: boolean) => {
       huboSesion.current = false;
+      olvidarUltimaPersona();
       anotarPersona(null);
       olvidarNegocio();
       reiniciarClavesPendientes();
@@ -314,7 +318,11 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login. También
     // pasa al cargar sin haber ingresado: ahí la invitación anotada es de quien va a ingresar y se conserva.
-    () => registrarAlPerderSesion(() => limpiarSesion(huboSesion.current || invitacionConSesion())),
+    // `ultimaPersona` cubre la sesión que se leyó y venció antes de llegar a aplicarse.
+    () =>
+      registrarAlPerderSesion(() =>
+        limpiarSesion(huboSesion.current || invitacionConSesion() || ultimaPersona() !== null),
+      ),
     [limpiarSesion],
   );
 
@@ -327,6 +335,19 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         void resolverSesion().then(aplicarSiSigue);
       }),
     [limpiarSesion, aplicarSiSigue],
+  );
+
+  useEffect(
+    // Ingresó otra persona sin que la anterior saliera: lo guardado era de la anterior.
+    () =>
+      registrarAlIngresarOtra(() => {
+        olvidarInvitacion();
+        olvidarNegocio();
+        reiniciarClavesPendientes();
+        recordarFactorMfa(null);
+        setNegocios(null);
+      }),
+    [],
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);

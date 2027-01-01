@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { contarSesiones, ErrorApi, registrarAlCambiarDePersona, registrarAlPerderSesion } from "../api/cliente";
+import { contarSesiones, ErrorApi, registrarAlCambiarDePersona, registrarAlIngresarOtra, olvidarUltimaPersona, registrarAlPerderSesion } from "../api/cliente";
 import { cerrarSesion, esSinAcceso, obtenerSesion, type Sesion } from "../api/auth";
 
 export type PasoMfa = { paso: "enrolar" } | { paso: "verificar"; factorId: string };
@@ -85,6 +85,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
   const limpiarSesion = useCallback(() => {
+    olvidarUltimaPersona();
     definirPaso(null);
     recordarFactorMfa(null);
     setEstado({ estado: "anonima" });
@@ -103,6 +104,9 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       }),
     [limpiarSesion, recargar],
   );
+
+  // Ingresó otra persona sin que la anterior saliera: su factor no es el de quien ingresa.
+  useEffect(() => registrarAlIngresarOtra(() => recordarFactorMfa(null)), []);
 
   const salir = useCallback(async () => {
     try {
