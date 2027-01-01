@@ -260,14 +260,6 @@ async def test_confirmar_mover_y_cancelar_a_la_vez_no_fallan_y_queda_un_solo_tur
     )
 
 
-async def _esperar_bloqueo(db, pid):
-    for _ in range(100):
-        if await db.fetchval("select wait_event_type from pg_stat_activity where pid = $1", pid) == "Lock":
-            return
-        await asyncio.sleep(0.1)
-    pytest.fail("la segunda operación no llegó a esperar")
-
-
 def _del_panel(cual, escenario) -> tuple[str, tuple]:
     if cual == "anonimizar":
         return "select public.anonymize_end_customer($1)", (escenario["ficha"],)
@@ -277,11 +269,10 @@ def _del_panel(cual, escenario) -> tuple[str, tuple]:
 @pytest.mark.parametrize("del_panel", ["anonimizar", "unir"])
 @pytest.mark.parametrize("accion", ACCIONES)
 async def test_usar_el_enlace_mientras_se_anonimiza_o_une_espera_y_ya_no_sirve(
-    conectar_como, escenario, panel, db_superuser, accion, del_panel
+    conectar_como, escenario, panel, db_superuser, accion, del_panel, esperar_bloqueada
 ):
     token = await _emitir(panel, escenario)
     web = await conectar_como("web_reservas")
-    pid = await web.fetchval("select pg_backend_pid()")
     app = _res.crear_app(
         _res.config_prueba(),
         pool=_res._PoolDeUnaConexion(web),
@@ -293,7 +284,7 @@ async def test_usar_el_enlace_mientras_se_anonimiza_o_une_espera_y_ya_no_sirve(
     async with _en_negocio(panel, escenario["a"]):
         await panel.execute(sql, *args)
         pedido = asyncio.create_task(_pedir(app, escenario, token, accion))
-        await _esperar_bloqueo(db_superuser, pid)
+        await esperar_bloqueada(db_superuser, web, pedido)
     r = await asyncio.wait_for(pedido, 30)
     assert (r.status_code, r.json()["detail"]["codigo"]) == (404, "enlace_no_disponible"), r.text
     assert await _contar(db_superuser, "confirmaciones_turno", escenario) == 0
@@ -303,11 +294,10 @@ async def test_usar_el_enlace_mientras_se_anonimiza_o_une_espera_y_ya_no_sirve(
 @pytest.mark.parametrize("del_panel", ["anonimizar", "unir"])
 @pytest.mark.parametrize("accion", ACCIONES)
 async def test_anonimizar_o_unir_mientras_se_usa_el_enlace_espera_sin_interbloqueo(
-    conectar_como, escenario, panel, db_superuser, accion, del_panel
+    conectar_como, escenario, panel, db_superuser, accion, del_panel, esperar_bloqueada
 ):
     token = await _emitir(panel, escenario)
     web = await conectar_como("web_reservas")
-    pid = await panel.fetchval("select pg_backend_pid()")
     ahora = datetime.now(UTC)
     sql, args = _del_panel(del_panel, escenario)
 
@@ -327,7 +317,7 @@ async def test_anonimizar_o_unir_mientras_se_usa_el_enlace_espera_sin_interbloqu
         else:
             await getattr(enlace_turno, accion)(web, **comunes)
         otra = asyncio.create_task(del_otro_lado())
-        await _esperar_bloqueo(db_superuser, pid)
+        await esperar_bloqueada(db_superuser, panel, otra)
     await asyncio.wait_for(otra, 30)  # un interbloqueo (40P01) saldría acá
     assert (
         await db_superuser.fetchval(

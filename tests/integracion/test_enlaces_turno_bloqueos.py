@@ -113,14 +113,6 @@ async def _en_transaccion(conn, tenant, sql, *args):
     await tx.commit()
 
 
-async def _esperar_bloqueo(db, pid):
-    for _ in range(100):
-        if await db.fetchval("select wait_event_type from pg_stat_activity where pid = $1", pid) == "Lock":
-            return
-        await asyncio.sleep(0.1)
-    pytest.fail("la segunda operación no llegó a esperar por el turno")
-
-
 @pytest.mark.parametrize(
     ("sql", "fichas"),
     [
@@ -129,7 +121,9 @@ async def _esperar_bloqueo(db, pid):
     ],
     ids=["anonimizar", "unir"],
 )
-async def test_confirmar_a_la_vez_no_produce_interbloqueo(conectar_como, db_superuser, escenario, sql, fichas):
+async def test_confirmar_a_la_vez_no_produce_interbloqueo(
+    conectar_como, db_superuser, escenario, sql, fichas, esperar_bloqueada
+):
     web = await conectar_como("web_reservas")
     panel = await conectar_como("dashboard_service")
     confirmar = "insert into public.confirmaciones_turno (booking_id) values ($1)"
@@ -138,7 +132,7 @@ async def test_confirmar_a_la_vez_no_produce_interbloqueo(conectar_como, db_supe
     await web.execute(confirmar, escenario["turno"])
     otra = asyncio.create_task(_en_transaccion(panel, escenario["tenant"], sql, *[escenario[f] for f in fichas]))
     try:
-        await _esperar_bloqueo(db_superuser, panel.get_server_pid())
+        await esperar_bloqueada(db_superuser, panel, otra)
         await tx.commit()
         await asyncio.wait_for(otra, timeout=30)
     finally:
@@ -156,7 +150,9 @@ async def _confirmaciones(db, turno):
     return await db.fetchval("select count(*) from public.confirmaciones_turno where booking_id = $1", turno)
 
 
-async def test_confirmar_mientras_se_anonimiza_espera_y_se_rechaza(conectar_como, db_superuser, escenario):
+async def test_confirmar_mientras_se_anonimiza_espera_y_se_rechaza(
+    conectar_como, db_superuser, escenario, esperar_bloqueada
+):
     web = await conectar_como("web_reservas")
     panel = await conectar_como("dashboard_service")
     tx = await _contexto(panel, escenario["tenant"])
@@ -170,7 +166,7 @@ async def test_confirmar_mientras_se_anonimiza_espera_y_se_rechaza(conectar_como
         )
     )
     try:
-        await _esperar_bloqueo(db_superuser, web.get_server_pid())
+        await esperar_bloqueada(db_superuser, web, confirmacion)
         await tx.commit()
         with pytest.raises(asyncpg.CheckViolationError):
             await asyncio.wait_for(confirmacion, timeout=30)
