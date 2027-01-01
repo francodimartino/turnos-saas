@@ -4,12 +4,14 @@ El SQL de la unión vive en la función `unir_end_customers` (probada con pgTAP 
 """
 
 import uuid
+from contextlib import asynccontextmanager
 
 import pytest
 
 from dashboard_backend import clientes as c
 from dashboard_backend.tests.soporte import PoolFalso, http
 from dashboard_backend.tests.soporte_clientes import ErrorDeBase, app_clientes
+from dashboard_backend.tests.test_clientes_lectura_por_escritura_unitario import _sin_ver
 from dashboard_backend.tests.test_clientes_unitario import TENANT, _h
 
 PRINCIPAL = uuid.uuid4()
@@ -24,8 +26,11 @@ def _app():
     return app, conn
 
 
+CUERPO = {"absorber_id": str(ABSORBIDA), "email_mostrado": "cai@ejemplo.test"}
+
+
 async def _unir(app, principal=PRINCIPAL, cuerpo=None, **kw):
-    cuerpo = {"absorber_id": str(ABSORBIDA)} if cuerpo is None else cuerpo
+    cuerpo = CUERPO if cuerpo is None else cuerpo
     return await http(app).post(f"/clientes/{principal}/unir", json=cuerpo, headers=_h(escribe=True, **kw))
 
 
@@ -69,7 +74,7 @@ async def test_la_auditoria_la_escribe_la_funcion_de_la_base_y_no_se_duplica_des
 
 async def test_unir_una_ficha_consigo_misma_es_422_y_no_llega_a_la_base():
     app, conn = _app()
-    r = await _unir(app, cuerpo={"absorber_id": str(PRINCIPAL)})
+    r = await _unir(app, cuerpo={**CUERPO, "absorber_id": str(PRINCIPAL)})
     assert r.status_code == 422
     assert r.json()["detail"]["codigo"] == "union_misma_ficha"
     assert _llamadas_a_la_union(conn) == []
@@ -77,7 +82,18 @@ async def test_unir_una_ficha_consigo_misma_es_422_y_no_llega_a_la_base():
 
 @pytest.mark.parametrize(
     "cuerpo",
-    [{}, {"absorber_id": None}, {"absorber_id": "no-es-un-uuid"}, {"absorber_id": 7}, {"absorber_id": ""}],
+    [
+        {},
+        {"email_mostrado": None},
+        {**CUERPO, "absorber_id": None},
+        {**CUERPO, "absorber_id": "no-es-un-uuid"},
+        {**CUERPO, "absorber_id": 7},
+        {**CUERPO, "absorber_id": ""},
+        # Sin el email que se mostró no se une.
+        {"absorber_id": str(ABSORBIDA)},
+        {**CUERPO, "email_mostrado": 7},
+        {**CUERPO, "email_mostrado": "a" * 321},
+    ],
 )
 async def test_el_cuerpo_invalido_es_422_y_no_llega_a_la_base(cuerpo):
     app, conn = _app()
@@ -88,14 +104,14 @@ async def test_el_cuerpo_invalido_es_422_y_no_llega_a_la_base(cuerpo):
 
 async def test_un_id_de_ruta_que_no_es_uuid_es_422():
     app, conn = _app()
-    r = await http(app).post("/clientes/no-es-uuid/unir", json={"absorber_id": str(ABSORBIDA)}, headers=_h(True))
+    r = await http(app).post("/clientes/no-es-uuid/unir", json=CUERPO, headers=_h(True))
     assert r.status_code == 422
     assert _llamadas_a_la_union(conn) == []
 
 
 async def test_un_tenant_id_en_el_cuerpo_se_descarta():
     app, conn = _app()
-    r = await _unir(app, cuerpo={"absorber_id": str(ABSORBIDA), "tenant_id": str(uuid.uuid4())})
+    r = await _unir(app, cuerpo={**CUERPO, "tenant_id": str(uuid.uuid4())})
     assert r.status_code == 200, r.text
     assert _llamadas_a_la_union(conn) == [(PRINCIPAL, ABSORBIDA)]
 
@@ -141,7 +157,7 @@ async def test_un_error_inesperado_de_la_base_no_se_disfraza_de_un_error_de_nego
     app, conn = _app()
     conn.union_error = ErrorDeBase("XX000")
     r = await http(app, raise_app_exceptions=False).post(
-        f"/clientes/{PRINCIPAL}/unir", json={"absorber_id": str(ABSORBIDA)}, headers=_h(escribe=True)
+        f"/clientes/{PRINCIPAL}/unir", json=CUERPO, headers=_h(escribe=True)
     )
     assert r.status_code == 500
     assert "XX000" not in r.text
@@ -178,3 +194,55 @@ async def test_unir_con_notas_que_entran_une(principal, absorbida):
     r = await _unir(app)
     assert r.status_code == 200, r.text
     assert _llamadas_a_la_union(conn) == [(PRINCIPAL, ABSORBIDA)]
+
+
+@pytest.mark.parametrize("mostrado", ["otra@ejemplo.test", None])
+async def test_si_queda_otro_email_que_el_mostrado_es_409_sin_decir_cual(mostrado):
+    app, conn = _app()
+    r = await _unir(app, cuerpo={**CUERPO, "email_mostrado": mostrado})
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "email_cambiado"), r.text
+    assert "ejemplo.test" not in r.text
+
+
+async def test_si_se_mostro_un_email_y_no_queda_ninguno_es_409():
+    app, conn = _app()
+    conn.clientes[PRINCIPAL]["email"] = None
+    r = await _unir(app)
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "email_cambiado"), r.text
+
+
+@pytest.mark.parametrize(("queda", "mostrado"), [("cai@ejemplo.test", "Cai@Ejemplo.TEST"), (None, None)])
+async def test_el_mismo_email_sin_distinguir_mayusculas_o_ninguno_une(queda, mostrado):
+    app, conn = _app()
+    conn.clientes[PRINCIPAL]["email"] = queda
+    r = await _unir(app, cuerpo={**CUERPO, "email_mostrado": mostrado})
+    assert r.status_code == 200, r.text
+
+
+async def test_la_union_rechazada_por_el_email_sale_de_la_transaccion_con_error():
+    # El rechazo tiene que atravesar el `async with` de la transacción: así la base revierte lo que hizo la unión.
+    _, conn = _app()
+    salidas = []
+
+    class Pool(PoolFalso):
+        @asynccontextmanager
+        async def acquire(self):
+            try:
+                yield conn
+            except Exception as error:
+                salidas.append(type(error).__name__)
+                raise
+            salidas.append("confirmada")
+
+    app, _, _ = app_clientes(pool=Pool())
+    r = await _unir(app, cuerpo={**CUERPO, "email_mostrado": "otra@ejemplo.test"})
+    assert r.status_code == 409, r.text
+    assert _llamadas_a_la_union(conn) == [(PRINCIPAL, ABSORBIDA)]
+    assert salidas == ["HTTPException"]
+
+
+async def test_sin_ver_turnos_no_se_compara_porque_no_se_mostro_ningun_email():
+    app, conn = _app()
+    _sin_ver(conn)
+    r = await _unir(app, cuerpo={**CUERPO, "email_mostrado": "otra@ejemplo.test"})
+    assert r.status_code == 200, r.text

@@ -225,6 +225,7 @@ describe("unir dos fichas", () => {
     expect(await screen.findByText(/Las fichas se unieron/)).toBeInTheDocument();
     expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-1/unir")?.cuerpo).toEqual({
       absorber_id: ID_BETO,
+      email_mostrado: "ana@ejemplo.com",
     });
   });
 

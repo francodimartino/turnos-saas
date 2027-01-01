@@ -3061,6 +3061,8 @@ export interface components {
              * Format: uuid
              */
             absorber_id: string;
+            /** Email Mostrado */
+            email_mostrado: string | null;
         };
         /** UnionClientesOut */
         UnionClientesOut: {

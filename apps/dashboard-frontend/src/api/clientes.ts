@@ -52,9 +52,12 @@ export const anonimizarCliente = (id: string, contrasenaActual?: string) =>
 /** Con qué email quedaría la ficha `id` al unirle `absorberId`; no cambia nada. */
 export const anticiparUnion = (id: string, absorberId: string) =>
   solicitar<UnionAnticipada>(`/clientes/${encodeURIComponent(id)}/unir?absorber_id=${encodeURIComponent(absorberId)}`);
-/** La ficha `id` queda; `absorberId` se mueve a ella y se anonimiza (irreversible). */
-export const unirClientes = (id: string, absorberId: string) =>
+/**
+ * La ficha `id` queda; `absorberId` se mueve a ella y se anonimiza (irreversible). `emailMostrado`: el que se vio al
+ * confirmar (`null`: ninguno); si quedaría otro, no se une nada.
+ */
+export const unirClientes = (id: string, absorberId: string, emailMostrado: string | null) =>
   solicitar<ResultadoUnion>(`/clientes/${encodeURIComponent(id)}/unir`, {
     metodo: "POST",
-    cuerpo: { absorber_id: absorberId },
+    cuerpo: { absorber_id: absorberId, email_mostrado: emailMostrado },
   });
