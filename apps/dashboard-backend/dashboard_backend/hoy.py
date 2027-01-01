@@ -8,7 +8,8 @@ y como mucho `MAXIMO_TAREAS`:
 - **hueco:** las personas en lista de espera a las que les sirve el hueco destacado; `enviado` si ya se les avisó de
   un hueco de ese profesional que se pisa con él.
 - **confirmar:** turnos de hoy que todavía no empezaron, no cancelados ni por aprobar, con recordatorio enviado y sin
-  respuesta del cliente; `enviado` si ya se le volvió a recordar (dos o más envíos).
+  respuesta del cliente ni un pedido de cambio sin resolver; `enviado` si ya se le volvió a recordar (dos o más
+  envíos).
 - **recuperar:** un solo cliente. Si hoy ya se le escribió a uno para recuperarlo, ese (`enviado`); si no, el más
   atrasado respecto de su intervalo, sin los que ya recibieron el mensaje desde su última visita.
 
@@ -224,7 +225,12 @@ def _sin_confirmar(filas: list[Any], ahora: datetime) -> dict[str, Any] | None:
             "start_at": _local(f["inicio"]),
         }
         for f in filas
-        if f["inicio"] > ahora and f["status"] != "pending" and f["recordatorios"] and not f["cliente_confirmo"]
+        if f["inicio"] > ahora
+        and f["status"] != "pending"
+        and f["recordatorios"]
+        and not f["cliente_confirmo"]
+        # Con un pedido de cambio sin resolver no: le pediría confirmar un horario que quiere cambiar.
+        and f["propuesto_inicio"] is None
     ]
     if not destinatarios:
         return None

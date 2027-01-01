@@ -323,6 +323,24 @@ describe("el botón de la lista de espera", () => {
   });
 });
 
+describe("el recordatorio con un pedido de cambio sin resolver", () => {
+  it("no se ofrece: pediría confirmar un horario que quiere cambiar", async () => {
+    conAncho(1366);
+    const conCambio = {
+      ...TURNO,
+      starts_at_propuesto: `${DIA}T18:00:00+00:00`,
+      ends_at_propuesto: `${DIA}T18:30:00+00:00`,
+      cambio_pendiente_expira_at: `${DIA}T00:00:00+00:00`,
+    };
+    backend({ "GET /turnos/t-1": [{ cuerpo: { ...conCambio, notas: null } }] }, OWNER, [conCambio]);
+    const usuario = await montar();
+    await usuario.click((await screen.findAllByRole("button", { name: /Lucía/ }))[0] as HTMLElement);
+    const talon = await panel();
+    expect(within(talon).getByRole("button", { name: "Aprobar cambio" })).toBeInTheDocument();
+    expect(within(talon).queryByRole("button", { name: "Mandar recordatorio" })).toBeNull();
+  });
+});
+
 describe("la confirmación del cliente", () => {
   const CONFIRMO = { ...TURNO, cliente_confirmo: true };
   const detalle = { "GET /turnos/t-1": [{ cuerpo: { ...CONFIRMO, notas: null } }] };

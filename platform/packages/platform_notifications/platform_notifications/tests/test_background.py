@@ -41,9 +41,10 @@ async def _llamar_asgi(app, ruta):
 
 
 async def test_la_respuesta_no_espera_los_reintentos(token, registrador):
-    liberar = asyncio.Event()
+    liberar, en_espera = asyncio.Event(), asyncio.Event()
 
     async def esperar(_segundos):  # el backoff queda bloqueado hasta que el test lo libere
+        en_espera.set()
         await liberar.wait()
 
     llamadas = []
@@ -62,13 +63,14 @@ async def test_la_respuesta_no_espera_los_reintentos(token, registrador):
         return {"ok": True}
 
     tarea, enviada = await _llamar_asgi(app, "/confirmar")
-    await asyncio.wait_for(enviada.wait(), timeout=5)
-    await asyncio.sleep(0.05)
+    # El corte largo solo evita que una prueba rota se cuelgue.
+    await asyncio.wait_for(enviada.wait(), timeout=60)
+    await asyncio.wait_for(en_espera.wait(), timeout=60)
     # la respuesta ya salió y el envío sigue en pleno backoff: una fila 'pending', una sola llamada a Telegram
     assert not tarea.done()
     assert [x["status"] for x in registrador.llamadas] == ["pending", "pending"]
     assert len(llamadas) == 1
     liberar.set()
-    await asyncio.wait_for(tarea, timeout=5)
+    await asyncio.wait_for(tarea, timeout=60)
     assert list(registrador.filas.values())[0]["status"] == "failed"
     assert len(llamadas) == 4

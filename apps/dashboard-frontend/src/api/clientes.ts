@@ -9,6 +9,7 @@ export type Cliente = Esquemas["ClienteOut"];
 export type ListadoClientes = Esquemas["ListaClientesOut"];
 export type ResultadoAnonimizar = Esquemas["AnonimizacionOut"];
 export type ResultadoUnion = Esquemas["UnionClientesOut"];
+export type UnionAnticipada = Esquemas["UnionAnticipadaOut"];
 export type CanalCliente = Esquemas["CanalClienteOut"];
 export type ClienteFicha = Esquemas["ClienteFichaOut"];
 export type Pack = Esquemas["PackOut"];
@@ -48,6 +49,9 @@ export const anonimizarCliente = (id: string, contrasenaActual?: string) =>
     metodo: "POST",
     ...(contrasenaActual === undefined ? {} : { cuerpo: { contrasena_actual: contrasenaActual } }),
   });
+/** Con qué email quedaría la ficha `id` al unirle `absorberId`; no cambia nada. */
+export const anticiparUnion = (id: string, absorberId: string) =>
+  solicitar<UnionAnticipada>(`/clientes/${encodeURIComponent(id)}/unir?absorber_id=${encodeURIComponent(absorberId)}`);
 /** La ficha `id` queda; `absorberId` se mueve a ella y se anonimiza (irreversible). */
 export const unirClientes = (id: string, absorberId: string) =>
   solicitar<ResultadoUnion>(`/clientes/${encodeURIComponent(id)}/unir`, {

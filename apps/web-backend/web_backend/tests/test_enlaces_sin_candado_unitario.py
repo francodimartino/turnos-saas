@@ -15,6 +15,7 @@ from web_backend.datos_propios import MAX_CAMBIOS_DE_DATOS_HORA
 from web_backend.dependencias import MAX_PEDIDOS_SIMULTANEOS_IP
 from web_backend.tests import test_aviso_hueco_unitario as hueco
 from web_backend.tests import test_enlace_turno_unitario as turno
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG
 from web_backend.tests.soporte import ORIGEN, TENANT_A, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import EMAIL_NORMALIZADO, _con_cookie, _sesion_abierta
 from web_backend.tests.test_reservas_idempotencia_unitario import _reservar as _reservar_con_clave
@@ -140,7 +141,7 @@ async def test_una_ip_no_tiene_mas_pedidos_en_curso_que_el_maximo_y_al_terminar_
 
     monkeypatch.setattr(dependencias, "tenant_tx", lento)
     en_curso = [asyncio.create_task(turno._pedir(app, token)) for _ in range(MAX_PEDIDOS_SIMULTANEOS_IP)]
-    await asyncio.wait_for(llenos.wait(), timeout=5)
+    await asyncio.wait_for(llenos.wait(), timeout=CORTE_SI_SE_CUELGA_SEG)
     antes = pool.adquisiciones
     assert turno._detalle(await turno._pedir(app, token)) == (429, "demasiados_intentos")
     assert pool.adquisiciones == antes

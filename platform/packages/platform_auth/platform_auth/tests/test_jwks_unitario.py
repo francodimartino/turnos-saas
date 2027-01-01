@@ -51,8 +51,12 @@ def _proveedor(servidor, **kw):
     return ProveedorJWKS(URL, transporte=httpx.MockTransport(servidor), **kw)
 
 
-async def _esperar(condicion, timeout=3.0):  # noqa: ASYNC109 - plazo de espera de un helper de test, no un timeout de E/S
-    limite = time.monotonic() + timeout
+# Solo para que una prueba rota no se cuelgue: ninguna aserción depende de cuánto tarda la máquina.
+CORTE_SI_SE_CUELGA_SEG = 60
+
+
+async def _esperar(condicion):
+    limite = time.monotonic() + CORTE_SI_SE_CUELGA_SEG
     while time.monotonic() < limite:
         if condicion():
             return
@@ -133,7 +137,7 @@ async def test_rotacion_un_kid_nuevo_se_incorpora_en_segundo_plano():
         servidor.claves = [pub1, pub2]  # Supabase rota: aparece k2
         with pytest.raises(NoAutenticado):  # el primer token con k2 falla sin red...
             verificador.verificar(_token(p2, "k2"))
-        espera = time.monotonic() + 3
+        espera = time.monotonic() + CORTE_SI_SE_CUELGA_SEG
         while time.monotonic() < espera:  # ...y al rato el refresco de fondo ya lo conoce
             await asyncio.sleep(0.01)
             try:

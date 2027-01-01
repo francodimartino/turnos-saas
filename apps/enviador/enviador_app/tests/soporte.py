@@ -10,18 +10,100 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import httpx
 from platform_tenancy.testing import TransaccionPorExecute
 from turnos_email import ErrorEmail
 
+from enviador_app import espera
+
 UTC = timezone.utc  # noqa: UP017
+# Solo para que una prueba rota no se cuelgue: ninguna aserción depende de cuánto tarda la máquina.
+CORTE_SI_SE_CUELGA_SEG = 60
 INICIO = datetime(2026, 10, 21, 15, 30, tzinfo=UTC)
 CHAT = "5491155550077"
 EMAIL_CLIENTE = "ana.perez@ejemplo.test"
 EMAIL_NEGOCIO = "duenia@negocio.test"
 TOKEN = f"123456:{uuid.uuid4().hex}"
+
+
+async def hasta(condicion):
+    """Cede el control hasta que lo que la prueba espera se puede observar."""
+
+    async def mirar():
+        while not condicion():  # noqa: ASYNC110 - los simuladores no tienen un evento al que esperar
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(mirar(), CORTE_SI_SE_CUELGA_SEG)
+
+
+def observar_semaforos(monkeypatch) -> list:
+    """Los semáforos que se creen de acá en adelante, para poder mirar quién quedó esperando su cupo."""
+    creados = []
+
+    class Observado(asyncio.Semaphore):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            creados.append(self)
+
+    monkeypatch.setattr(asyncio, "Semaphore", Observado)
+    return creados
+
+
+def esperan(*semaforos) -> int:
+    """Cuántos esperan un cupo. `asyncio` no lo expone: se mira la cola interna."""
+    return sum(not turno.done() for s in semaforos for turno in (s._waiters or ()))
+
+
+class RondasDelCorte:
+    """Observa que un corte llegó a quien no se suelta (`esperar_hasta_el_final`). Cada vez que alguien empieza a
+    esperar un cierre suma una ronda, y cada corte que recibe mientras espera suma otra."""
+
+    def __init__(self, monkeypatch):
+        self.rondas = 0
+
+        async def wait(tareas):
+            self.rondas += 1
+            return await asyncio.wait(tareas)
+
+        doble = SimpleNamespace(wait=wait, CancelledError=asyncio.CancelledError)
+        monkeypatch.setattr(espera, "asyncio", doble)
+
+
+# Valor de `plazo_fila_seg` que no vence por reloj sino cuando la prueba lo dice (`PlazoDeFila`).
+PLAZO_QUE_VENCE_LA_PRUEBA = 10**6
+
+
+class PlazoDeFila:
+    """El plazo de la fila vence recién cuando la prueba ya observó lo que tenía que pasar antes. Reemplaza, solo para
+    `PLAZO_QUE_VENCE_LA_PRUEBA`, la espera con la que el procesador aplica ese plazo."""
+
+    def __init__(self, monkeypatch):
+        self.vencido = asyncio.Event()
+        real = asyncio.wait
+
+        # La misma firma que `asyncio.wait`, a la que reemplaza.
+        async def wait(tareas, *, timeout=None, return_when=asyncio.ALL_COMPLETED):  # noqa: ASYNC109
+            if timeout != PLAZO_QUE_VENCE_LA_PRUEBA:
+                return await real(tareas, timeout=timeout, return_when=return_when)
+            aviso = asyncio.ensure_future(self.vencido.wait())
+            pendientes = set(tareas)
+            while pendientes and not aviso.done():
+                hechas, _ = await real(pendientes | {aviso}, return_when=asyncio.FIRST_COMPLETED)
+                pendientes -= hechas
+            aviso.cancel()
+            return set(tareas) - pendientes, pendientes
+
+        monkeypatch.setattr(asyncio, "wait", wait)
+
+    async def vencer_tras(self, procesando, paso):
+        """Lanza `procesando`, espera a que `paso` se cumpla, vence el plazo y devuelve la salida."""
+        tarea = asyncio.ensure_future(procesando)
+        await hasta(paso)
+        self.vencido.set()
+        return await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)
 
 
 def fila(tenant, template="turno_confirmado", intentos=1, *, negocio=False):
@@ -114,8 +196,11 @@ class Mundo:
         self.colgar_sent_una_vez = False  # la primera escritura de `sent` en el log no vuelve (la cancelan ahí)
         self.demora_entrega = 0.0  # lo que tarda `registrar_entrega_outbox` (3600 = no vuelve)
         self.entregas_en_vuelo = 0
+        self.entregas_empezadas = 0
+        self.sostener_entrega = None  # asyncio.Event: la escritura de la entrega no termina hasta que se abra
         self.entregas_a_la_vez = 0  # el máximo de escrituras de entrega que coincidieron
         self.colgar_lectura_token = False
+        self.lecturas_colgadas = 0
         self.falla_lectura_token = None  # la base falla al leer el token del bot (no que el negocio no tenga bot)
         self.rol = "enviador"  # lo que responde la base sobre el rol de la conexión
         self.falla_fetchrow = None
@@ -145,7 +230,6 @@ class Mundo:
         self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
         self.demora_registrar_fallo = 0.0
         self.inferidos = []  # el `p_inferir_evento` de cada fallo registrado
-        self.demora_guardar_evento = 0.0
         self.falla_leer_turno = None
         self.falla_find_integration = None
         self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
@@ -276,10 +360,13 @@ class Conexion(TransaccionPorExecute):
             return self.m.motivos.get(args[0])
         if "registrar_entrega_reclamada" in sql:
             self.m.entregas_en_vuelo += 1
+            self.m.entregas_empezadas += 1
             self.m.entregas_a_la_vez = max(self.m.entregas_a_la_vez, self.m.entregas_en_vuelo)
             try:
                 if self.m.demora_entrega:
                     await asyncio.sleep(self.m.demora_entrega)
+                if self.m.sostener_entrega is not None:
+                    await self.m.sostener_entrega.wait()
             finally:
                 self.m.entregas_en_vuelo -= 1
             self.m.entregas_llamadas.append((self.contexto, args[0], *args[2:]))
@@ -320,8 +407,6 @@ class Conexion(TransaccionPorExecute):
         if "guardar_evento_calendar" in sql:
             if self.m.antes_de_guardar:
                 await self.m.antes_de_guardar.pop(0)()
-            if self.m.demora_guardar_evento:
-                await asyncio.sleep(self.m.demora_guardar_evento)
             if self.m.falla_guardar_evento is not None:
                 raise self.m.falla_guardar_evento
             id_, reclamo, evento, previo = args
@@ -354,6 +439,7 @@ class Conexion(TransaccionPorExecute):
             if args[0] in self.m.refresh_tokens:
                 return self.m.refresh_tokens[args[0]]
             if self.m.colgar_lectura_token:
+                self.m.lecturas_colgadas += 1
                 await asyncio.sleep(3600)
             if self.m.falla_lectura_token is not None:
                 raise self.m.falla_lectura_token
@@ -462,6 +548,8 @@ class GoogleSimulado:
         self.error_de_red = None
         self.tras_crear = None  # corrutina que corre después de que Google creó el evento y antes de contestar
         self.demora = 0.0  # lo que tarda en contestar un pedido de eventos (3600 = no contesta)
+        self.entrados = 0  # pedidos de eventos que llegaron, aunque todavía no se hayan contestado
+        self.retener = None  # asyncio.Event: los pedidos de eventos no se contestan hasta que se abra
         self.creados = 0
         self.cliente = httpx.AsyncClient(transport=httpx.MockTransport(self._responder_async))
 
@@ -476,8 +564,11 @@ class GoogleSimulado:
             return httpx.Response(200, json={"access_token": "acceso-de-prueba", "expires_in": 3600})
         if self.error_de_red is not None:
             raise self.error_de_red
+        self.entrados += 1
         if self.demora:
             await asyncio.sleep(self.demora)
+        if self.retener is not None:
+            await self.retener.wait()
         evento = req.url.path.rsplit("/", 1)[-1]
         evento = None if evento == "events" else evento
         cuerpo = json.loads(req.content) if req.content else {}

@@ -385,7 +385,16 @@ async def test_un_borrador_espera_a_la_anonimizacion_en_curso_y_no_entrega_el_te
     pedido = asyncio.create_task(
         _post(app, escenario, "/mensajes/borradores/recuperacion", {"end_customer_id": str(negocio["ficha"])})
     )
-    await asyncio.sleep(1)
+
+    async def esperando_o_terminado():
+        # `pg_locks` es en vivo aunque esta conexión tenga una transacción abierta.
+        consulta = (
+            "select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))"
+        )
+        while not pedido.done() and not await db_superuser.fetchval(consulta):  # noqa: ASYNC110 - avisa la base
+            await asyncio.sleep(0.02)
+
+    await asyncio.wait_for(esperando_o_terminado(), 60)  # el corte largo solo evita que quede colgada
     esperando = not pedido.done()
     await transaccion.commit()
     r = await pedido

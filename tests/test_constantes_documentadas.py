@@ -13,7 +13,7 @@ from dashboard_backend import config as config_dashboard
 from turnos_dominio import settings_tenant as dominio
 from turnos_negocio.turnos_cancelados import MAX_TURNOS_AGRUPADOS
 from turnos_sesion.reautenticacion import REAUTENTICACION_TOTP_DEFECTO_SEG
-from web_backend import acceso, esquemas_reportes, huecos
+from web_backend import acceso, datos_propios, esquemas_reportes, huecos
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -74,6 +74,11 @@ def test_la_ventana_de_reautenticacion_del_dashboard_es_la_del_codigo():
     ) == {(defecto, minimo, maximo)}
     assert set(_citas("docs/deploy.md", r"cambiar la propia contraseña \(entre (\d+) y (\d+)\)")) == {(minimo, maximo)}
     assert set(_citas("docs/deploy.md", r"(\d+) por defecto; fuera de rango el servicio no arranca")) == {(defecto,)}
+
+
+def test_el_tope_de_cambios_de_datos_propios_del_modelo_de_amenazas_es_el_del_codigo():
+    citas = _citas("docs/seguridad/modelo-amenazas.md", r"(\d+) pedidos de cambio por ficha y por hora")
+    assert set(citas) == {(datos_propios.MAX_CAMBIOS_DE_DATOS_HORA,)}
 
 
 def test_cada_cita_suelta_de_la_anticipacion_maxima_es_la_del_codigo():

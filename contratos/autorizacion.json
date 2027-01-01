@@ -345,6 +345,13 @@
           ],
           "permiso": "view_bookings"
         },
+        "GET /clientes/{cliente_id}/unir": {
+          "acceso": [
+            "staff",
+            "owner"
+          ],
+          "permiso": "view_bookings"
+        },
         "GET /health": {
           "acceso": [
             "anonimo",

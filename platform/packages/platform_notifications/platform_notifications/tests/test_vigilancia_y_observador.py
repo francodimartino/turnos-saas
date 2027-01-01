@@ -107,28 +107,39 @@ async def test_cerrar_fallido_deja_failed_el_intento_en_pending_y_solo_ese():
     assert len(real.llamadas) == cantidad
 
 
-class RegistradorLento(RegistradorQueGuarda):
-    """Tarda `demora` en escribir; `status == sent` puede colgarse una vez."""
+# Solo para que una prueba rota no se cuelgue.
+CORTE_SI_SE_CUELGA_SEG = 60
 
-    def __init__(self, demora=0.0, colgar_sent_una_vez=False):
+
+class RegistradorLento(RegistradorQueGuarda):
+    """Con `soltar`, no termina de escribir hasta que se abra; `status == sent` puede colgarse una vez."""
+
+    def __init__(self, soltar=None, colgar_sent_una_vez=False):
         super().__init__()
-        self.demora = demora
+        self.soltar = soltar
+        self.escribiendo = asyncio.Event()
         self.colgar_sent_una_vez = colgar_sent_una_vez
 
     async def registrar(self, **datos):
         if datos["status"] == "sent" and self.colgar_sent_una_vez:
             self.colgar_sent_una_vez = False
             await asyncio.sleep(3600)
-        await asyncio.sleep(self.demora)
+        self.escribiendo.set()
+        if self.soltar is not None:
+            await self.soltar.wait()
         return await super().registrar(**datos)
 
 
 async def test_con_plazo_de_registro_la_escritura_en_curso_termina_aunque_cancelen_al_que_espera():
-    real = RegistradorLento(demora=0.1)
-    observador = ObservadorDeIntentos(real, plazo_registro=2.0)
+    soltar = asyncio.Event()
+    real = RegistradorLento(soltar=soltar)
+    observador = ObservadorDeIntentos(real, plazo_registro=CORTE_SI_SE_CUELGA_SEG)
     tarea = asyncio.ensure_future(_intento(observador, status="sent"))
-    await asyncio.sleep(0.02)
+    await asyncio.wait_for(real.escribiendo.wait(), CORTE_SI_SE_CUELGA_SEG)
     tarea.cancel()
+    for _ in range(50):  # el corte llega al que espera con la escritura todavía en curso
+        await asyncio.sleep(0)
+    soltar.set()
     with pytest.raises(asyncio.CancelledError):
         await tarea
     assert [d["status"] for d in real.llamadas] == ["sent"]  # la escritura no quedó a medias
@@ -139,7 +150,7 @@ async def test_con_plazo_de_registro_la_escritura_en_curso_termina_aunque_cancel
 
 async def test_si_la_escritura_de_sent_no_llega_a_la_base_confirmar_enviado_la_completa_y_cerrar_fallido_no_la_pisa():
     real = RegistradorLento(colgar_sent_una_vez=True)
-    observador = ObservadorDeIntentos(real, plazo_registro=0.05, ante_fallo=lambda e, d: None)
+    observador = ObservadorDeIntentos(real, plazo_registro=0.5, ante_fallo=lambda e, d: None)
     await _intento(observador)  # pending
     await _intento(observador, status="sent")  # se cuelga y vence su plazo: tolerado
     assert observador.aceptado and [d["status"] for d in real.llamadas] == ["pending"]
