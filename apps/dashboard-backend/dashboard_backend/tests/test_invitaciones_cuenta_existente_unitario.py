@@ -188,7 +188,7 @@ class _DosNegocios(ConnStaff):
         self.identidades = self.identidades_de.setdefault(tenant, {})
 
     async def fetch(self, sql, *args):
-        if sql in (staff.SQL_LISTAR, staff.SQL_IDENTIDAD):
+        if sql in (staff.SQL_LISTAR, staff.SQL_IDENTIDAD) or "get_tenant_staff_identity" in sql:
             self.usar(args[0])
         return await super().fetch(sql, *args)
 

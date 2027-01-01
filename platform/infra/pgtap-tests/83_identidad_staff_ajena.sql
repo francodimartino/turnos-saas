@@ -107,7 +107,7 @@ select is_empty(
 select ok(not has_function_privilege('dashboard_service', 'public.tenant_users_conocer_identidad()', 'EXECUTE'),
   'el disparador no se llama a mano');
 
--- Invitación dada de baja sin confirmar: confirmar la cuenta después la acepta sola, pero no la descongela
+-- Invitación dada de baja sin confirmar: confirmar la cuenta después no la acepta ni la descongela
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000083a6', 'viejo-otro-83@prueba.invalid');
 insert into public.tenant_users (id, tenant_id, auth_user_id) values
   ('00000000-0000-0000-0000-0000000083b6', '00000000-0000-0000-0000-0000000083f1',
@@ -115,9 +115,9 @@ insert into public.tenant_users (id, tenant_id, auth_user_id) values
 update public.tenant_users set is_active = false where id = '00000000-0000-0000-0000-0000000083b6';
 update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000083a6';
 update auth.users set email = 'nuevo-otro-83@prueba.invalid' where id = '00000000-0000-0000-0000-0000000083a6';
-select ok((select aceptada_at is not null and identidad_congelada from public.tenant_users
+select ok((select aceptada_at is null and identidad_congelada from public.tenant_users
             where id = '00000000-0000-0000-0000-0000000083b6'),
-  'la confirmación acepta la dada de baja y sigue congelada');
+  'la confirmación no acepta la dada de baja, que sigue congelada');
 update public.tenant_users set is_active = true where id = '00000000-0000-0000-0000-0000000083b6';
 select is((select email from vista where tenant_user_id = '00000000-0000-0000-0000-0000000083b6'),
   'viejo-otro-83@prueba.invalid', 'al reactivar, el negocio no ve los datos actuales');

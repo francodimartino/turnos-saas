@@ -49,7 +49,7 @@ dashboard_service | columnas | public.lista_espera | UPDATE(estado)
 dashboard_service | columnas | public.rechazos_turno | INSERT(booking_id,motivo,tenant_id)
 dashboard_service | columnas | public.solicitudes_cambio_email | UPDATE(usada_at)
 dashboard_service | columnas | public.tenant_integrations | SELECT(conectada_por,created_at,id,integration_type,professional_id,tenant_id)
-dashboard_service | columnas | public.tenant_users | INSERT(aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,tenant_id); SELECT(aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,tenant_id); UPDATE(aceptada_at,display_name,is_active,is_owner)
+dashboard_service | columnas | public.tenant_users | INSERT(aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,pending_invite_email,tenant_id); SELECT(aceptada_at,auth_user_id,created_at,display_name,id,is_active,is_owner,tenant_id); UPDATE(aceptada_at,display_name,invitada_at,is_active,is_owner)
 dashboard_service | columnas | public.tenants | UPDATE(settings)
 dashboard_service | esquema | public | USAGE
 dashboard_service | funcion | public.aceptar_pertenencia(p_tenant_user_id uuid) | EXECUTE
@@ -68,6 +68,7 @@ dashboard_service | funcion | public.enqueue_notification_con_origen(p_end_custo
 dashboard_service | funcion | public.find_integration(p_integration_type text, p_professional_id uuid) | EXECUTE
 dashboard_service | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
 dashboard_service | funcion | public.get_tenant_staff_identity(p_tenant_id uuid) | EXECUTE
+dashboard_service | funcion | public.listar_invitaciones_de_cuenta() | EXECUTE
 dashboard_service | funcion | public.listar_negocios_de_cuenta() | EXECUTE
 dashboard_service | funcion | public.record_notification_attempt(p_end_customer_id uuid, p_channel text, p_template text, p_status text, p_retry_count integer, p_last_error text, p_notification_id uuid) | EXECUTE
 dashboard_service | funcion | public.release_expired_pending_overlaps(p_professional_id uuid, p_range tstzrange) | EXECUTE

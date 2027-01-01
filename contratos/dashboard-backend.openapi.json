@@ -2383,6 +2383,40 @@
         "title": "InvitacionOut",
         "type": "object"
       },
+      "InvitacionPendienteOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nombre"
+        ],
+        "title": "InvitacionPendienteOut",
+        "type": "object"
+      },
+      "InvitacionesOut": {
+        "properties": {
+          "invitaciones": {
+            "items": {
+              "$ref": "#/components/schemas/InvitacionPendienteOut"
+            },
+            "title": "Invitaciones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "invitaciones"
+        ],
+        "title": "InvitacionesOut",
+        "type": "object"
+      },
       "ListaClientesOut": {
         "properties": {
           "clientes": {
@@ -5263,6 +5297,27 @@
           }
         },
         "summary": "Aceptar Invitacion",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/invitaciones": {
+      "get": {
+        "operationId": "invitaciones_de_la_cuenta_auth_invitaciones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitacionesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Invitaciones De La Cuenta",
         "tags": [
           "auth"
         ]
