@@ -69,7 +69,7 @@ def _escrituras(conn):
     otra = str(uuid.uuid4())
     return ficha, [
         ("patch", f"/clientes/{ficha}", {"name": "Bea"}, 200),
-        ("post", f"/clientes/{ficha}/unir", {"absorber_id": otra}, 200),
+        ("post", f"/clientes/{ficha}/unir", {"absorber_id": otra, "email_mostrado": "cai@ejemplo.test"}, 200),
         ("post", "/clientes", {**ALTA}, 201),
         ("post", f"/clientes/{ficha}/telefono/confirmar", {"telefono": "+5491155500102"}, 200),
     ]

@@ -44,6 +44,8 @@ export function mensajeDeUnion(e: unknown): string {
       return "Una de las fichas ya fue anonimizada y no se puede unir.";
     case "canal_en_conflicto":
       return EN_CONFLICTO;
+    case "email_cambiado":
+      return "El email cambió mientras lo mirabas. Revisalo antes de unir.";
     case "notas_demasiado_largas":
       return "Las notas de las dos fichas no entran juntas (hasta 1000 caracteres). Acortá las de una y volvé a unirlas: todavía no se unió nada.";
     case "cliente_no_encontrado":
@@ -101,8 +103,8 @@ type Ficha = Pick<ClienteListado, "id" | "name" | "phone" | "email">;
 
 /** Lo que el servidor anticipa para la ficha elegida. */
 type Acceso =
-  | { para: string; que: "listo"; union: UnionAnticipada }
-  | { para: string; que: "fallo"; error: unknown };
+  | { para: string; revision: number; que: "listo"; union: UnionAnticipada }
+  | { para: string; revision: number; que: "fallo"; error: unknown };
 
 /** El segundo paso: elegir qué ficha queda, ver con qué email se va a entrar y confirmar. */
 function ElegirCualQueda({
@@ -110,6 +112,7 @@ function ElegirCualQueda({
   otra,
   trabajando,
   error,
+  revision,
   alElegir,
   alUnir,
   alVolver,
@@ -118,8 +121,10 @@ function ElegirCualQueda({
   otra: Ficha;
   trabajando: boolean;
   error: string | null;
+  /** Cambia cuando el servidor avisa que el email mostrado ya no es el que queda: hay que volver a pedirlo. */
+  revision: number;
   alElegir: () => void;
-  alUnir: (queda: Ficha, seVa: Ficha) => void;
+  alUnir: (queda: Ficha, seVa: Ficha, email: string | null) => void;
   alVolver: () => void;
 }) {
   // Nada marcado al abrir: cuál queda lo decide quien está mirando.
@@ -144,19 +149,19 @@ function ElegirCualQueda({
     let vigente = true;
     anticiparUnion(quedaId, quedaId === actual.id ? otra.id : actual.id).then(
       (union) => {
-        if (vigente) setAcceso({ para: quedaId, que: "listo", union });
+        if (vigente) setAcceso({ para: quedaId, revision, que: "listo", union });
       },
       (e: unknown) => {
-        if (vigente) setAcceso({ para: quedaId, que: "fallo", error: e });
+        if (vigente) setAcceso({ para: quedaId, revision, que: "fallo", error: e });
       },
     );
     return () => {
       vigente = false;
     };
-  }, [quedaId, intento, actual.id, otra.id]);
+  }, [quedaId, intento, revision, actual.id, otra.id]);
 
-  // Lo anticipado para otra elección no se muestra ni habilita nada.
-  const sabido = acceso?.para === quedaId ? acceso : null;
+  // Lo anticipado para otra elección, o antes del último cambio de email, no se muestra ni habilita nada.
+  const sabido = acceso?.para === quedaId && acceso.revision === revision ? acceso : null;
   const union = sabido?.que === "listo" ? sabido.union : null;
   const sePuede = union !== null && !union.en_conflicto;
 
@@ -222,8 +227,9 @@ function ElegirCualQueda({
         className="clientes-contorno"
         disabled={trabajando || !sePuede}
         onClick={() => {
-          if (quedaId === actual.id) alUnir(actual, otra);
-          else alUnir(otra, actual);
+          if (!union) return;
+          if (quedaId === actual.id) alUnir(actual, otra, union.email);
+          else alUnir(otra, actual, union.email);
         }}
       >
         {trabajando ? "Uniendo…" : "Unir fichas"}
@@ -244,6 +250,7 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
   const [elegido, setElegido] = useState<Ficha | null>(desde?.otra ?? null);
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
 
   function cerrar(unidas = false) {
     busqueda.current += 1;
@@ -275,16 +282,19 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
     setTrabajando(false);
   }
 
-  async function confirmar(queda: Ficha, seVa: Ficha) {
+  async function confirmar(queda: Ficha, seVa: Ficha, email: string | null) {
     setTrabajando(true);
     setError(null);
     try {
-      const r = await unirClientes(queda.id, seVa.id);
+      const r = await unirClientes(queda.id, seVa.id, email);
       cerrar(true);
       alUnir(r);
     } catch (err) {
       if (fallaAlGuardar(err)) setSinSaber(true);
-      else setError(mensajeDeUnion(err));
+      else {
+        if (err instanceof ErrorApi && err.codigo === "email_cambiado") setRevision((n) => n + 1);
+        setError(mensajeDeUnion(err));
+      }
     }
     setTrabajando(false);
   }
@@ -310,8 +320,9 @@ export function UnirCliente({ cliente, alUnir, alDudar, desde, alCerrar }: Props
                 otra={elegido}
                 trabajando={trabajando}
                 error={error}
+                revision={revision}
                 alElegir={() => setError(null)}
-                alUnir={(queda, seVa) => void confirmar(queda, seVa)}
+                alUnir={(queda, seVa, email) => void confirmar(queda, seVa, email)}
                 alVolver={() => cerrar()}
               />
             ) : (

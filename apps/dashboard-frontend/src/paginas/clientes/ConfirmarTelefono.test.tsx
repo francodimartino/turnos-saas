@@ -204,6 +204,7 @@ describe("el número ya está en otra ficha", () => {
     await screen.findByText("Las fichas se unieron. La otra ficha quedó anonimizada.");
     expect(backend.llamadas.find((l) => l.clave === "POST /clientes/c-1/unir")?.cuerpo).toEqual({
       absorber_id: ID_OTRA,
+      email_mostrado: "beto@ejemplo.test",
     });
     await waitFor(() => expect(boton()).toBeInTheDocument());
   });

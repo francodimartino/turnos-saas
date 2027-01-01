@@ -94,7 +94,8 @@ async def test_el_mismo_numero_en_otra_ficha_no_marca_ni_une_y_tras_unir_se_pued
     assert await _marca(db_superuser, ficha) is False
     assert await db_superuser.fetchval("select deleted_at from public.end_customers where id = $1::uuid", otra) is None
 
-    unir = await http(app).post(f"/clientes/{ficha}/unir", json={"absorber_id": otra}, headers=_h(escenario, "owner"))
+    cuerpo = {"absorber_id": otra, "email_mostrado": None}
+    unir = await http(app).post(f"/clientes/{ficha}/unir", json=cuerpo, headers=_h(escenario, "owner"))
     assert unir.status_code == 200, unir.text
     assert unir.json()["cliente"]["telefono_sin_comprobar"] is True
     assert (await _confirmar(app, escenario, ficha)).status_code == 200
