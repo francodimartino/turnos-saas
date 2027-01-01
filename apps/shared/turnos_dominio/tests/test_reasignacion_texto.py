@@ -78,7 +78,9 @@ def test_el_asunto_no_admite_saltos_de_linea_y_acota_los_nombres():
 
 
 @pytest.mark.parametrize("armar", [email_reasignacion, mensaje_reasignacion])
-@pytest.mark.parametrize("nombre", ["www.premio.com", "ana@x.com", "http://premio", "Entrá/acá", "1155554444", "evil..com"])
+@pytest.mark.parametrize(
+    "nombre", ["www.premio.com", "ana@x.com", "http://premio", "Entrá/acá", "1155554444", "evil..com"]
+)
 def test_un_nombre_con_forma_de_direccion_no_entra_al_saludo(armar, nombre):
     texto = armar(**{**DATOS, "cliente": nombre})
 
