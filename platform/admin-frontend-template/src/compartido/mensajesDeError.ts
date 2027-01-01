@@ -17,6 +17,7 @@ const MENSAJES: Readonly<Record<string, string>> = {
   mfa_ya_configurada: "La verificación en dos pasos ya está configurada en esta cuenta.",
   auth_no_disponible: "El servicio de autenticación no está disponible. Probá de nuevo en unos minutos.",
   demasiados_intentos: "Demasiados intentos. Esperá un rato antes de volver a probar.",
+  demasiados_pedidos: "Hubo demasiados pedidos seguidos. Esperá un momento y volvé a probar.",
   reautenticacion_requerida: "Hace falta volver a confirmar tu identidad para hacer esta acción.",
   origen_no_permitido: "Acceso no permitido.",
   solicitud_rechazada: "No se pudo completar la operación. Revisá los datos y probá de nuevo.",

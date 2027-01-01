@@ -60,6 +60,7 @@ todos, y un código sirve para todos. Ninguna respuesta del panel dice en qué o
 | `POST /auth/recuperar/confirmar` | `token_hash`, `password`, `codigo?` | Fija la contraseña con el enlace del email (un solo uso, vence en una hora; si no, 400 `enlace_invalido`). Con segundo factor pide `codigo` (422 `codigo_mfa_requerido`). Misma política que el resto. Cierra todas las sesiones, deja `auth_password_recovered`, avisa por email y no abre sesión. Al agotar los códigos responde 429 `demasiados_codigos` y el enlace deja de servir (el tope por IP es 429 `demasiados_intentos` y no lo gasta). Si algo falla con el enlace ya canjeado, la sesión queda en la cookie `__Host-dash_recuperacion` (15 minutos, atada al `token_hash`) y se reintenta. |
 | `POST /auth/refrescar` | — | Renueva las cookies con el refresh token de la cookie; si venció, 401 y borra las cookies. |
 | `POST /auth/logout` | — | 204; cierra la sesión en Supabase (mejor esfuerzo) y borra las cookies. |
+| `GET /auth/cuenta` | — | `{user_id}`: de quién es la sesión. Admite una cuenta sin negocio (con la misma regla de MFA) y cuenta para el tope de pedidos. |
 | `GET /auth/negocios` | — | `{negocios: [{id, nombre, is_owner}]}`: solo los negocios de la propia cuenta. |
 | `POST /auth/negocios/{tenant_id}/entrar` | — | Valida en vivo la pertenencia y el segundo factor, deja `auth_negocio_seleccionado` en el audit de ese negocio y devuelve `{tenant_id, is_owner, permisos}`. Con `aal1` de quien debe tener `aal2`, 403 `mfa_requerida` (se sube con `/auth/mfa/verificar` sin cerrar sesión). |
 | `GET /auth/sesion` | — | `{user_id, tenant_id, is_owner, aal, permisos, factor_mfa_id}`. Con varios negocios y sin `X-Negocio-Id`, `tenant_id` e `is_owner` van en null y `permisos` vacío. `factor_mfa_id` es el factor TOTP verificado, consultado a Supabase Auth con el token de la sesión; es `null` si no tiene, o si Supabase no responde o limita. Si da la sesión por inválida, 401 `no_autenticado`. |
@@ -240,9 +241,9 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 - Una pertenencia sin aceptar no tiene efectos: no puede ser owner, no cuenta como último owner ni como destinataria de
   avisos, y no los recibe.
 - Último owner activo: lo protege el trigger de la base; el rechazo sale como 409 `ultimo_owner` con mensaje claro.
-- Destinatarios de avisos: el local no puede quedar sin nadie que reciba los avisos por email (el owner y quienes
-  aprueban turnos reciben por defecto, salvo que la configuración diga otra cosa). Si `PUT /staff/{id}/permisos` (quitar
-  `approve_bookings`), `PUT /staff/{id}/owner` (quitar `is_owner`) o `POST /staff/{id}/desactivar` dejaría al local sin
+- Destinatarios de avisos: el local no puede quedar sin nadie que reciba los avisos por email (reciben el owner y quienes
+  ven y gestionan turnos, `view_bookings` y `approve_bookings`, salvo que su configuración los apague). Si
+  `PUT /staff/{id}/permisos` (quitar `view_bookings` o `approve_bookings`), `PUT /staff/{id}/owner` (quitar `is_owner`) o `POST /staff/{id}/desactivar` dejaría al local sin
   ningún destinatario, la base lo rechaza y la respuesta es 409 `sin_destinatario_de_avisos` con un mensaje que pide elegir
   a otra persona para recibirlos; no se escribe nada ni se audita.
 - Invitaciones: `crear_app(cliente_admin=...)`. `main.py` crea el cliente una vez al arrancar con
@@ -256,11 +257,12 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 
 | Método y ruta | Exige | Resultado |
 |---|---|---|
-| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas que aceptaron su invitación, con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp` y `recibe_por_email` (`recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
+| `GET /local/avisos` | `manage_staff` | `{staff, canales}`. `staff`: las personas activas que aceptaron su invitación, con `id`, `nombre`, `email`, `is_owner`, `es_yo`, `es_default` (true si no tiene fila propia y rige el default por rol), `recibe_avisos`, `canal_email`, `canal_whatsapp`, `puede_recibir` (owner, o con `view_bookings` y `approve_bookings`) y `recibe_por_email` (`puede_recibir`, `recibe_avisos` y `canal_email`). `canales`: `email` disponible, `whatsapp` visible pero no disponible. |
 | `PUT /local/avisos` `{cambios: [...]}` | `manage_staff` | Aplica los cambios y devuelve lo mismo que el `GET`. Cada cambio es `{staff_id, por_defecto: true}` (la persona vuelve al default: se borra su fila) o `{staff_id, recibe_avisos, canal_email}` (se crea o actualiza su fila). De 1 a 100 cambios por pedido. |
 
-- Default por rol (sin fila): reciben, por email, el owner y quienes tienen el permiso `approve_bookings`. Una fila reemplaza
-  al default de esa persona; borrarla lo devuelve.
+- Los avisos llevan datos del turno: solo puede recibirlos el owner o quien tiene `view_bookings` y `approve_bookings`
+  (ver y gestionar turnos). Sin fila, todos ellos los reciben por email. Una fila solo puede apagarlos, no sumar a quien no
+  cumple; borrarla devuelve el default.
 - `canal_whatsapp` solo admite falso (todavía no hay envío por WhatsApp): activarlo es 422 `canal_no_disponible`.
 - Errores 4xx con código propio (nunca 500): 422 `cambio_invalido` (mezcla `por_defecto` con preferencias, o falta una de las
   dos), `staff_repetido`, `staff_inexistente` (persona inexistente o de otro negocio, sin distinguirlas), `canal_no_disponible`;

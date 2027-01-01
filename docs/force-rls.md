@@ -152,6 +152,12 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 
 ## Qué hay que saber al tocar esto
 
+- **Arreglos de datos en migraciones.** El `delete` final de `20260103005630_avisos_negocio_exigen_ver_turnos.sql` (devuelve
+  al default a los owners de un negocio sin destinatarios) corre como el dueño de las tablas y **depende de que ese rol
+  tenga `BYPASSRLS`**: `avisos_negocio_config` y `tenant_users` tienen FORCE y la migración no fija un negocio. Con un
+  dueño sin `BYPASSRLS` no borraría nada y no daría error. Antes de cambiar el dueño, las migraciones que corrigen datos
+  de varios negocios tienen que revisarse.
+
 - **El rol dueño y BYPASSRLS.** Un rol con `BYPASSRLS` (o superusuario) ignora RLS aunque la tabla tenga FORCE. El dueño
   `postgres` de Supabase tiene `BYPASSRLS` (comprobado en el CI local: `superuser=false, bypassrls=true`), así que hoy la
   protección efectiva son las policies de los roles de la aplicación, que no cambian; FORCE y las policies de esta página

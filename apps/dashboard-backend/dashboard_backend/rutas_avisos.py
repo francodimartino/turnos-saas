@@ -4,9 +4,9 @@
   PUT /local/avisos    manage_staff    cambia a una o más personas (hasta 100 por pedido); devuelve el resultado
 
 Body del PUT: `{"cambios": [{"staff_id", "por_defecto"?, "recibe_avisos"?, "canal_email"?, "canal_whatsapp"?}]}`.
-Cada cambio es una de dos cosas: `por_defecto: true` (la persona vuelve a la regla por defecto: owner y quienes pueden
-aprobar turnos, por email) o las dos preferencias `recibe_avisos` y `canal_email`. WhatsApp se muestra pero no se puede
-activar (422 `canal_no_disponible`): todavía no hay envío por ese canal.
+Cada cambio es una de dos cosas: `por_defecto: true` (la persona vuelve a la regla por defecto: owner y quienes ven y
+gestionan turnos, por email) o las dos preferencias `recibe_avisos` y `canal_email`. WhatsApp se muestra pero no se
+puede activar (422 `canal_no_disponible`): todavía no hay envío por ese canal.
 
 Un `PUT` que no cambia nada no escribe ni audita; uno que cambia algo deja una fila de `audit_log` con solo las
 personas que cambiaron.

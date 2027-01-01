@@ -84,6 +84,7 @@ class ConnFalsa(TransaccionPorExecute):
         self.negocios: list[uuid.UUID] = []
         # Las invitaciones que la cuenta todavía no aceptó (ids de `tenant_users`).
         self.invitaciones_pendientes: set[uuid.UUID] = set()
+        self.invitaciones_aceptadas: set = set()
         self.estado_staff = {"is_owner": False, "is_active": True, "tiene": True}
         self.ping_falla = False
         self.nombre_negocio = "Negocio de prueba"
@@ -106,7 +107,9 @@ class ConnFalsa(TransaccionPorExecute):
         self.ejecutado.append((sql, args))
         if "aceptar_pertenencia" in sql:
             pendiente = args[0] in self.invitaciones_pendientes
-            return {"tenant_id": uuid.uuid4(), "aceptada_ahora": True} if pendiente else None
+            if not pendiente and args[0] not in self.invitaciones_aceptadas:
+                return None
+            return {"tenant_id": uuid.uuid4(), "aceptada_ahora": pendiente}
         if "from public.tenants t" in sql:
             return self.estado_tenant
         if "tenant_user_permissions" in sql:

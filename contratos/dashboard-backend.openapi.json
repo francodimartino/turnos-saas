@@ -1507,6 +1507,19 @@
         "title": "ContrasenaActualIn",
         "type": "object"
       },
+      "CuentaOut": {
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "CuentaOut",
+        "type": "object"
+      },
       "CuerpoCallback": {
         "properties": {
           "code": {
@@ -1646,6 +1659,10 @@
             ],
             "title": "Nombre"
           },
+          "puede_recibir": {
+            "title": "Puede Recibir",
+            "type": "boolean"
+          },
           "recibe_avisos": {
             "title": "Recibe Avisos",
             "type": "boolean"
@@ -1662,6 +1679,7 @@
           "is_owner",
           "es_yo",
           "es_default",
+          "puede_recibir",
           "recibe_avisos",
           "canal_email",
           "canal_whatsapp",
@@ -2290,10 +2308,15 @@
           "tenant_id": {
             "title": "Tenant Id",
             "type": "string"
+          },
+          "ya_era_parte": {
+            "title": "Ya Era Parte",
+            "type": "boolean"
           }
         },
         "required": [
-          "tenant_id"
+          "tenant_id",
+          "ya_era_parte"
         ],
         "title": "InvitacionAceptadaOut",
         "type": "object"
@@ -4867,6 +4890,28 @@
         "summary": "Ver Agenda",
         "tags": [
           "agenda"
+        ]
+      }
+    },
+    "/auth/cuenta": {
+      "get": {
+        "description": "De quién es la sesión, tenga o no un negocio: el panel no repite un pedido sin saberlo.",
+        "operationId": "cuenta_auth_cuenta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuentaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cuenta",
+        "tags": [
+          "auth"
         ]
       }
     },

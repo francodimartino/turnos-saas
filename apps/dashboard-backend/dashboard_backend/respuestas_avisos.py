@@ -10,12 +10,14 @@ class DestinatarioOut(BaseModel):
     is_owner: bool
     # null en quien aún no aceptó la invitación: no tiene cuenta con la que compararlo.
     es_yo: bool | None
-    # true si no tiene fila propia y rige el default por rol (owner y quienes pueden aprobar turnos)
+    # true si no tiene fila propia y rige el default
     es_default: bool
+    # owner, o permisos para ver y aprobar turnos: sin eso no recibe los avisos, diga lo que diga su fila
+    puede_recibir: bool
     recibe_avisos: bool
     canal_email: bool
     canal_whatsapp: bool
-    # lo que rige para el envío por email: recibe_avisos y canal_email
+    # lo que rige para el envío por email: puede_recibir, recibe_avisos y canal_email
     recibe_por_email: bool
 
 

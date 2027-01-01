@@ -33,9 +33,10 @@ export function useContinuarTrasLogin() {
         return;
       }
       definirPasoMfa(null);
-      const invitacion = invitacionPendiente();
-      // Se carga antes de ir a la invitación: si no está disponible, quien ya tiene negocios sigue al panel.
+      // Se carga antes de ir a la invitación: si no está disponible, quien ya tiene negocios sigue al panel. Y recién
+      // con la sesión leída se sabe si la invitación anotada sigue siendo de quien ingresó.
       await recargar();
+      const invitacion = invitacionPendiente();
       if (invitacion !== null) {
         navegar(rutaDeInvitacion(invitacion), { replace: true, state: { ingreso: true } });
         return;

@@ -5,9 +5,10 @@
  * Mientras el pedido (misma ruta, mismo cuerpo) no cambia, un reintento lleva la misma clave y el servidor devuelve el
  * alta ya hecha en vez de repetirla. Si el alta termina bien, o el servidor la rechaza por el contenido, la clave se
  * descarta: el próximo pedido igual es otro alta, con otra clave. Si no se sabe qué pasó (sin conexión, error del
- * servidor, pedido todavía en curso) la clave se conserva para que el reintento sea seguro. Vive solo en memoria.
+ * servidor, pedido todavía en curso), o si el pedido se frenó antes de mirarlo (sesión, permiso o tope de pedidos), la clave
+ * se conserva para que el reintento sea seguro. Vive solo en memoria.
  */
-import { ErrorApi, solicitar } from "./cliente";
+import { contarSesiones, ErrorApi, solicitar } from "./cliente";
 
 /** Un UUID v4. Sin `randomUUID` (páginas fuera de un contexto seguro) se arma con `getRandomValues`. */
 export function claveNueva(): string {
@@ -36,14 +37,19 @@ function claveDe(huella: string): string {
   return nueva;
 }
 
+/** Respuestas que frenan el pedido antes de mirarlo (sesión, permiso, tope): no dicen qué pasó con un intento anterior. */
+const SIN_MIRAR_EL_PEDIDO = new Set([401, 403, 429]);
+
 /** ¿El fallo deja dudas de si el servidor hizo el alta? Entonces el reintento tiene que llevar la misma clave. */
 function esIncierto(e: unknown): boolean {
-  return !(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500 || e.codigo === "pedido_en_curso";
+  if (!(e instanceof ErrorApi) || e.estado === 0 || e.estado >= 500) return true;
+  return SIN_MIRAR_EL_PEDIDO.has(e.estado) || e.codigo === "pedido_en_curso";
 }
 
 /** `POST` de un alta con `Idempotency-Key`. */
 export async function crearConClave<T>(ruta: string, cuerpo: unknown): Promise<T> {
-  const huella = `${ruta}\n${JSON.stringify(cuerpo)}`;
+  // La sesión es parte del pedido: nadie hereda la clave de otro, ni la respuesta tardía de otro le borra la suya.
+  const huella = `${contarSesiones()}\n${ruta}\n${JSON.stringify(cuerpo)}`;
   const clave = claveDe(huella);
   try {
     const resultado = await solicitar<T>(ruta, { metodo: "POST", cuerpo, cabeceras: { "Idempotency-Key": clave } });

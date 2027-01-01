@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ErrorApi, registrarAlPerderSesion, solicitar } from "./cliente";
+import { ErrorApi, registrarAlPerderSesion, solicitar, recordarPersona } from "./cliente";
 import { instalarBackend, SIN_SESION } from "../test/falsoBackend";
 
 const OK = { cuerpo: { dato: 1 } };
@@ -62,8 +62,11 @@ describe("solicitar: renovación ante 401", () => {
   });
 
   it("reintenta también las peticiones que no son GET", async () => {
+    // Lo que escribe solo se repite si se sabe de quién es la pestaña.
+    recordarPersona("u-1");
     const backend = instalarBackend({
       "POST /turnos": [SIN_SESION, OK],
+      "GET /auth/sesion": [{ cuerpo: { user_id: "u-1" } }],
       "POST /auth/refrescar": [{}],
     });
     await solicitar("/turnos", { metodo: "POST", cuerpo: { a: 1 } });
@@ -94,12 +97,15 @@ describe("solicitar: renovación ante 401", () => {
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
   });
 
-  it("un 429 del refresh no se reintenta", async () => {
+  it("un 429 del refresh no se reintenta ni da la sesión por perdida", async () => {
     const backend = instalarBackend({
       "GET /a": [SIN_SESION],
       "POST /auth/refrescar": [{ status: 429, cuerpo: { detail: { codigo: "demasiados_intentos" } } }],
     });
-    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 401 });
+    const alPerder = vi.fn();
+    registrarAlPerderSesion(alPerder);
+    await expect(solicitar("/a")).rejects.toMatchObject({ estado: 429, codigo: "demasiados_intentos" });
+    expect(alPerder).not.toHaveBeenCalled();
     expect(backend.cuantas("POST /auth/refrescar")).toBe(1);
   });
 

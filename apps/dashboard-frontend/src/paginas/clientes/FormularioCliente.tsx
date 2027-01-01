@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
 import { crearCliente, detalleCliente, listarClientes, modificarCliente, type Cliente } from "../../api/clientes";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { Campo } from "../../compartido/Campo";
 import type { CampoExtra } from "../../compartido/camposExtra";
+import { AVISO_DATOS_SENSIBLES } from "../../compartido/datosSensibles";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { pedirSalida } from "../../compartido/salidas";
 import { Hoja } from "../../compartido/ui/Hoja";
@@ -71,6 +72,7 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
     id: string;
   } | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const idAvisoExtras = useId();
   const formulario = useFocoEnElError<HTMLFormElement>(errores);
 
   // Solo lo que cambió respecto de lo guardado: es lo que se manda al editar.
@@ -194,11 +196,17 @@ export function FormularioCliente({ inicial, camposExtra, alGuardar, alCancelar,
             <Campo etiqueta="Nombre" error={errores.campos["name"]}>
               {(a) => <input {...a} value={nombre} maxLength={200} onChange={(e) => setNombre(e.target.value)} />}
             </Campo>
+            {camposExtra.length > 0 && (
+              <p id={idAvisoExtras} className="clientes-aviso-extras">
+                {AVISO_DATOS_SENSIBLES}
+              </p>
+            )}
             {camposExtra.map((c) => (
               <Campo key={c.key} etiqueta={c.label}>
                 {(a) => (
                   <input
                     {...a}
+                    aria-describedby={idAvisoExtras}
                     value={extraDe(c.key)}
                     maxLength={500}
                     onChange={(e) => setExtras((x) => ({ ...x, [c.key]: e.target.value }))}

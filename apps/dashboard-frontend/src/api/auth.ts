@@ -1,4 +1,4 @@
-import { solicitar, solicitarSinContenido } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
 import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
@@ -22,6 +22,15 @@ export interface Sesion {
 
 export type Negocio = Esquemas["NegocioOut"];
 
+/** Un pedido que abre sesión: si sale bien, lo pedido antes es de otra. */
+function ingresar<T>(ruta: string, cuerpo: unknown): Promise<T> {
+  return cambiandoDeSesion(async () => {
+    const respuesta = await solicitar<T>(ruta, { metodo: "POST", cuerpo });
+    cambiarDeSesion();
+    return respuesta;
+  });
+}
+
 /**
  * `turnstileToken` solo se manda si hay widget activo (sin site key el cuerpo queda como siempre). `invitacionId` es
  * la invitación que la cuenta quiere aceptar: deja ingresar a una que todavía no tiene ningún negocio.
@@ -34,15 +43,18 @@ export function login(
 ): Promise<RespuestaLogin> {
   // El negocio se elige en cada ingreso.
   olvidarNegocio();
-  return solicitar("/auth/login", {
-    metodo: "POST",
-    cuerpo: {
-      email,
-      password,
-      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-      ...(invitacionId ? { tenant_user_id: invitacionId } : {}),
-    },
+  return ingresar("/auth/login", {
+    email,
+    password,
+    ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+    ...(invitacionId ? { tenant_user_id: invitacionId } : {}),
   });
+}
+
+/** De quién es la sesión cuando `/auth/sesion` la rechaza, como a una cuenta invitada que todavía no tiene negocio. */
+export async function identificarCuenta(): Promise<void> {
+  const cuenta = await solicitar<Esquemas["CuentaOut"]>("/auth/cuenta");
+  recordarPersona(cuenta.user_id, "/auth/cuenta");
 }
 
 /** Los negocios de la cuenta; no hace falta haber elegido ninguno. */
@@ -61,7 +73,7 @@ export function aceptarInvitacionPendiente(tenantUserId: string): Promise<Esquem
 
 /** Renueva el token para que ya incluya el negocio recién aceptado. */
 export function refrescarSesion(): Promise<Esquemas["RefrescoOut"]> {
-  return solicitar("/auth/refrescar", { metodo: "POST" });
+  return renovandoEnComun(() => solicitar<Esquemas["RefrescoOut"]>("/auth/refrescar", { metodo: "POST" }));
 }
 
 export function enrolarMfa(): Promise<EnrolamientoMfa> {
@@ -77,9 +89,10 @@ export function verificarMfa(
 
 export function aceptarInvitacion(tokenHash: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
   olvidarNegocio();
-  return solicitar("/auth/invitacion/aceptar", {
-    metodo: "POST",
-    cuerpo: { token_hash: tokenHash, password, ...(turnstileToken ? { turnstile_token: turnstileToken } : {}) },
+  return ingresar("/auth/invitacion/aceptar", {
+    token_hash: tokenHash,
+    password,
+    ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
   });
 }
 
@@ -109,8 +122,16 @@ export function fijarContrasena(
   });
 }
 
+/** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
 export function cerrarSesion(): Promise<void> {
-  return solicitarSinContenido("/auth/logout", { metodo: "POST" });
+  return cambiandoDeSesion(async () => {
+    cambiarDeSesion();
+    try {
+      await solicitarSinContenido("/auth/logout", { metodo: "POST" });
+    } finally {
+      cambiarDeSesion();
+    }
+  });
 }
 
 function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
@@ -126,5 +147,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
-  return desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  recordarPersona(sesion.userId);
+  return sesion;
 }
