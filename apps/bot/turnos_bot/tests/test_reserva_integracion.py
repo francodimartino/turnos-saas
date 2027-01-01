@@ -520,7 +520,7 @@ async def _cliente_del_dashboard(db, tenant_id) -> uuid.UUID:
 
 
 async def test_bot_y_dashboard_simultaneos_sobre_el_mismo_horario_dejan_un_solo_turno(
-    pool_bot, db_superuser, conectar_como, locales
+    pool_bot, db_superuser, conectar_como, locales, esperar_bloqueada_por
 ):
     (a, la), _ = locales
     bot = Bot(pool_bot)
@@ -541,8 +541,8 @@ async def test_bot_y_dashboard_simultaneos_sobre_el_mismo_horario_dejan_un_solo_
     alta = asyncio.create_task(_alta_como_dashboard(dashboard, a.tenant_id, cliente, la, inicio, retener))
     await asyncio.wait_for(tomado.wait(), 10)
     confirmacion = asyncio.create_task(bot.boton(a, "3011", "rsv:ok"))
-    await asyncio.sleep(0.5)
-    assert not confirmacion.done()  # esperando el lock del profesional
+    # El bot usa un pool: se mira que alguien espere a la transacción del dashboard (el lock del profesional)
+    await esperar_bloqueada_por(db_superuser, dashboard, confirmacion)
     soltar.set()
     await alta
     respuesta = await asyncio.wait_for(confirmacion, 15)

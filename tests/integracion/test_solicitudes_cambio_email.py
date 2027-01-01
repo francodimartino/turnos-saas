@@ -64,7 +64,9 @@ async def _con_negocio(conn, tenant):
     return tx
 
 
-async def test_dos_confirmaciones_a_la_vez_solo_una_usa_la_solicitud(conectar_como, db_superuser, dos_negocios):
+async def test_dos_confirmaciones_a_la_vez_solo_una_usa_la_solicitud(
+    conectar_como, db_superuser, dos_negocios, esperar_bloqueada
+):
     token = _hash()
     await db_superuser.execute(INSERTAR, dos_negocios["a"], dos_negocios["ua"], "nuevo@a.test", token)
     c1 = await conectar_como("dashboard_service")
@@ -76,8 +78,7 @@ async def test_dos_confirmaciones_a_la_vez_solo_una_usa_la_solicitud(conectar_co
     try:
         primera = await c1.execute(marcar, token)
         segunda = asyncio.ensure_future(c2.execute(marcar, token))  # espera la fila que la primera tiene tomada
-        await asyncio.sleep(0.5)
-        assert not segunda.done()
+        await esperar_bloqueada(db_superuser, c2, segunda)
         await tx1.commit()
         resultado_segunda = await asyncio.wait_for(segunda, timeout=30)
         await tx2.commit()
@@ -90,7 +91,9 @@ async def test_dos_confirmaciones_a_la_vez_solo_una_usa_la_solicitud(conectar_co
     assert resultado_segunda == "UPDATE 0"
 
 
-async def test_dos_pedidos_a_la_vez_del_mismo_usuario_dejan_una_sola_vigente(conectar_como, db_superuser, dos_negocios):
+async def test_dos_pedidos_a_la_vez_del_mismo_usuario_dejan_una_sola_vigente(
+    conectar_como, db_superuser, dos_negocios, esperar_bloqueada
+):
     c1 = await conectar_como("dashboard_service")
     c2 = await conectar_como("dashboard_service")
     tx1 = await _con_negocio(c1, dos_negocios["a"])
@@ -100,7 +103,7 @@ async def test_dos_pedidos_a_la_vez_del_mismo_usuario_dejan_una_sola_vigente(con
         segunda = asyncio.ensure_future(
             c2.execute(INSERTAR, dos_negocios["a"], dos_negocios["ua"], "dos@a.test", _hash())
         )
-        await asyncio.sleep(0.5)
+        await esperar_bloqueada(db_superuser, c2, segunda)
         await tx1.commit()
         with pytest.raises(asyncpg.UniqueViolationError):
             await asyncio.wait_for(segunda, timeout=30)
