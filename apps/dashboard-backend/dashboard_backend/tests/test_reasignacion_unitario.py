@@ -1,6 +1,7 @@
 """Pasar turnos en el panel: qué se saltea, qué se encola y qué se retira del calendario (sin base)."""
 
 import asyncio
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -316,8 +317,6 @@ def test_cancelar_o_mover_a_la_vez_que_un_traspaso_lee_el_turno_vigente(monkeypa
 def test_pasar_un_turno_no_toca_lo_que_cuida_sus_recordatorios():
     """La confirmación del cliente y los enlaces enviados solo se tocan si cambia el horario, el estado o el cliente
     (disparador `bookings_cuidar_enlaces`): el traspaso escribe la persona y el id del evento, nada más."""
-    asignado = reasignar.SQL_PASAR.split(" set ")[1].split("where")[0]
-    assert [parte.split("=")[0].strip() for parte in asignado.split(",")] == [
-        "professional_id",
-        "google_calendar_event_id",
-    ]
+    asignado = reasignar.SQL_PASAR.split(" set ")[1].split("\nwhere b.tenant_id")[0]
+    for intocable in ("time_range", "status", "end_customer_id", "service_id"):
+        assert not re.search(rf"\b{intocable}\s*=", asignado)

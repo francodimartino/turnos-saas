@@ -14,8 +14,8 @@ AHORA = hora(9, 10)
 UTC = timezone.utc  # noqa: UP017 (también corre con Python 3.10)
 
 
-async def _ver(conn, ahora=AHORA):
-    return await h.ver_hoy(conn, conn.tenant, ahora)
+async def _ver(conn, ahora=AHORA, *, resuelve_turnos=False):
+    return await h.ver_hoy(conn, conn.tenant, ahora, resuelve_turnos=resuelve_turnos)
 
 
 def _hace(dias, h_=10):

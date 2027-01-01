@@ -358,7 +358,7 @@ Todas exigen `approve_bookings` **y** `view_bookings`; sin alguno de los dos, 40
 
 | Método y ruta | Cuerpo | Resultado |
 |---|---|---|
-| `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`). |
+| `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`), con quien lo atienda (409 `turno_sin_quien_lo_atienda`) y sin un cambio de horario vigente (409 `turno_con_cambio_pendiente`). |
 | `POST /mensajes/borradores/cambio` | `{booking_id}` | Igual, para turnos `pending` o `confirmed` sin empezar. |
 | `POST /mensajes/borradores/recuperacion` | `{end_customer_id}` | Igual, con la página de reservas del negocio (sin token). |
 | `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}], restantes}`: un aviso de hueco por persona compatible, de a 100 por pedido (primero quienes todavía no lo recibieron; `restantes` es cuántas de esas quedaron fuera). 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`, y 422 `parametros_invalidos` con fechas fuera de los años 2000 a 2100. |
@@ -513,6 +513,8 @@ obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/au
 Calendar, almacenamiento y base). Las respuestas HTTP no cambian. Ver `dashboard_backend/eventos.py`.
 
 ## Pasar turnos a otra persona
+
+`GET /profesionales` suma en cada fila `turnos_sin_resolver` (turnos futuros de quien ya no atiende; `null` si atiende o sin `view_bookings` y `approve_bookings`) y `GET /hoy` la tarea `sin_atencion` `{cantidad, profesionales[{id, name}], primero_at}`, primera y fuera del máximo de tres, con esos mismos permisos.
 
 `GET /profesionales/{id}/turnos-futuros` y `POST /profesionales/{id}/turnos-futuros/pasar` (`reasignacion.py`, ARCHITECTURE.md §7.1). `POST /staff/{id}/desactivar` admite `{"deja_de_atender": true}`. El evento del calendario anterior queda anotado para borrarse en la transacción del traspaso, y un turno se pasa a lo sumo 5 veces por día (`tope_diario_de_traspasos`).
 

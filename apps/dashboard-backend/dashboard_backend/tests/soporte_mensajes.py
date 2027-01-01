@@ -49,6 +49,8 @@ class ConnMensajes(ConnAgenda):
             "inicio": inicio or hora(15, dia=DIA),
             "service_name": "Corte",
             "professional_name": "Ana",
+            "profesional_atiende": True,
+            "cambio_pendiente_expira_at": None,
         }
         return identificador
 
