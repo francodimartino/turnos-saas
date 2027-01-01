@@ -1,7 +1,8 @@
-"""Quitar un permiso o el rol de owner se repite si la base corta por la carrera con una reconexión de Calendar.
+"""Quitar un permiso o el rol de owner se repite si la base corta la transacción por un cruce de candados.
 
-Las dos operaciones toman los mismos candados en orden inverso (ARCHITECTURE.md §7.1): Postgres puede cortar la quita
-con un deadlock. La ruta la repite entera; si no puede, responde un error, nunca un éxito.
+Guardar una conexión de Calendar y estas quitas toman los candados en el mismo orden (ARCHITECTURE.md §7.1), pero borrar
+o desactivar un perfil a la vez todavía puede cruzarse con ellas. La ruta repite la operación entera; si no puede,
+responde un error, nunca un éxito.
 """
 
 import uuid

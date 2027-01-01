@@ -137,3 +137,12 @@ async def test_limpiezas_de_calendar_pendientes_salen_una_por_evento_y_conexion(
     assert "public.list_calendar_scrubs_pending(1000)" in sql
     assert "distinct on (p.tenant_id, p.event_id, p.integration_id)" in sql
     assert "jsonb_build_object('intentos', intentos, 'integration_id', p.integration_id)" in sql
+
+
+async def test_una_limpieza_con_otra_conexion_todavia_pendiente_no_figura_como_cerrada():
+    conn = ConexionFalsa({"from public.audit_log": []})
+    await listar_limpiezas_calendar_fallidas(PoolFalso(conn), actor_id=ACTOR)
+    sql = conn.con("from public.audit_log")[0][0]
+    assert (
+        "not (h.action in ('calendar_scrub_resolved', 'calendar_scrub_discarded') and exists (select 1 from cola" in sql
+    )

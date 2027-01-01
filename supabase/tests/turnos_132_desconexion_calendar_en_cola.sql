@@ -4,7 +4,7 @@
 -- futuros, los ids de traspaso ni las limpiezas pendientes, ni los que se guarden después; al atenderlo no se revoca un permiso que usa otra
 -- conexión (otro negocio, o el mismo perfil que volvió a conectar); y solo `dashboard_service` la ejecuta.
 begin;
-select plan(20);
+select plan(22);
 
 -- A: Ana (1), con cuenta del panel, y Beto (2), sin cuenta. B: Carla (9), con la misma cuenta de Google que Ana.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000013200c1', 'ana.132@ejemplo.invalid');
@@ -84,6 +84,16 @@ $$;
 select is(pg_temp.en_uso(), true, 'otro negocio usa la misma cuenta de Google: no se revoca');
 delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000013200b9';
 select is(pg_temp.en_uso(), false, 'sin otra conexión, se revoca');
+-- Un retiro pendiente de otro negocio con la misma cuenta de Google, con eventos por borrar, también la usa.
+insert into public.calendar_retiros (id, tenant_id, professional_id, cuenta_google, proximo_intento_at, vence_at)
+values ('00000000-0000-0000-0000-000001320091', '00000000-0000-0000-0000-0000013200a2',
+        '00000000-0000-0000-0000-0000013200b9', 'google-local', now() + interval '1 hour', now() + interval '1 day');
+insert into public.calendar_retiro_eventos (retiro_id, tenant_id, booking_id, event_id)
+values ('00000000-0000-0000-0000-000001320091', '00000000-0000-0000-0000-0000013200a2', gen_random_uuid(), 'de-b-132');
+select is(pg_temp.en_uso(), true, 'otro negocio tiene un retiro pendiente de esa cuenta con eventos: no se revoca');
+delete from public.calendar_retiro_eventos where retiro_id = '00000000-0000-0000-0000-000001320091';
+select is(pg_temp.en_uso(), false, 'sin eventos por borrar, ese retiro ya no lo impide');
+delete from public.calendar_retiros where id = '00000000-0000-0000-0000-000001320091';
 do $$ begin perform pg_temp.conectar(1, 'google-local'); end $$;
 select is(pg_temp.en_uso(), true, 'volvió a conectar la misma cuenta antes de atenderlo: no se revoca');
 do $$ begin perform pg_temp.desconectar(1); perform pg_temp.conectar(1); end $$;

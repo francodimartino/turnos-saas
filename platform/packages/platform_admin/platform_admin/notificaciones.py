@@ -7,7 +7,7 @@ operativos únicamente: `last_error` no lleva el texto enviado (§2.10).
 Limpiezas de Calendar: las pendientes salen una POR EVENTO Y CONEXIÓN (el mismo id puede estar en dos
 calendarios), según `list_calendar_scrubs_pending`, la misma regla con la que se descartan; cada una muestra su fila de
 fallo más nueva, `metadata.integration_id` (nulo si no se conoce la conexión) y en `metadata.intentos` sus fallos sin
-resolver. Las cerradas salen una por evento, con la fila más nueva en `audit_log` (por `chain_seq`):
+resolver. Las cerradas salen una por evento sin nada pendiente, con la fila más nueva en `audit_log` (por `chain_seq`):
 `calendar_scrub_resolved` = resuelta, `calendar_scrub_discarded` = descartada a mano por un platform admin. Las
 pendientes van primero, así que el tope de filas nunca las deja afuera por culpa de las resueltas.
 """
@@ -53,13 +53,15 @@ _SQL_SCRUBS = (
     "with f as ("
     " select a.*, coalesce(a.metadata ->> 'event_id', a.id::text) as k"
     "   from public.audit_log a where a.action = any($1::text[])"
+    "), cola as ("
+    " select * from public.list_calendar_scrubs_pending(1000)"
     "), pend as ("
     # una fila por evento y conexión pendientes: la de fallo más nueva de esa conexión (o sin conexión anotada)
     " select distinct on (p.tenant_id, p.event_id, p.integration_id)"
     "   md5(concat_ws('/', p.tenant_id, p.event_id, p.integration_id))::uuid as id, f.tenant_id, f.actor_type,"
     "   f.actor_id, f.action, f.entity, f.entity_id, coalesce(f.metadata, '{}'::jsonb)"
     "   || jsonb_build_object('intentos', intentos, 'integration_id', p.integration_id) as metadata, f.created_at, f.k"
-    "   from public.list_calendar_scrubs_pending(1000) p"
+    "   from cola p"
     "   join lateral ("
     "     select f.*, count(*) over () as intentos from f"
     "      where f.tenant_id = p.tenant_id and f.k = p.event_id and f.created_at >= p.first_failed_at"
@@ -87,6 +89,9 @@ _SQL_SCRUBS = (
     "   coalesce(metadata, '{}'::jsonb) || jsonb_build_object('intentos', intentos), created_at"
     "   from h where rn = 1"
     "    and not exists (select 1 from pend where pend.tenant_id = h.tenant_id and pend.k = h.k)"
+    # una conexión anotada que todavía no falló no tiene fila propia, pero el evento tampoco está cerrado
+    "    and not (h.action in ('calendar_scrub_resolved', 'calendar_scrub_discarded') and exists (select 1 from cola"
+    "      where cola.tenant_id = h.tenant_id and cola.event_id = h.k))"
     ") t "
     "order by (action in ('calendar_scrub_resolved', 'calendar_scrub_discarded')), created_at desc, id desc limit $2"
 )
