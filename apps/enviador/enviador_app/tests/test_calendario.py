@@ -1343,3 +1343,32 @@ async def test_una_instancia_vencida_con_un_fallo_transitorio_no_reprograma_la_f
     m.reclamo_de_fila[f["id"]] = 2
     salida = await _procesar(proc, f)
     assert salida.tipo == "cerrada" and m.cierres == [] and m.fallos_calendario == []
+
+
+@pytest.mark.parametrize("se_corta", [False, True])
+async def test_si_al_reescribir_el_evento_el_turno_pasa_a_otra_persona_no_queda_en_la_anterior(se_corta):
+    f, m, t, g, proc = _escenario(evento_id="evento-viejo")
+    g.eventos["evento-viejo"] = {}
+
+    async def lo_pasan_a_otra_persona():
+        g.tras_reescribir = None
+        t["profesional_id"], t["evento_id"] = OTRA_PERSONA, None
+        if se_corta:  # Google lo escribió y la respuesta se perdió
+            raise httpx.ReadTimeout("tardó")
+
+    g.tras_reescribir = lo_pasan_a_otra_persona
+    await _procesar(proc, f)
+    assert "evento-viejo" not in g.eventos and "DELETE" in g.metodos()
+    assert m.sobrantes == []
+
+
+async def test_si_la_persona_nueva_ya_guardo_el_mismo_id_se_retira_el_de_la_anterior():
+    f, m, t, g, proc = _escenario()
+    propio = id_evento_de_turno(t["booking_id"])
+
+    async def lo_pasan_y_sincronizan():
+        t["profesional_id"], t["evento_id"] = OTRA_PERSONA, propio
+
+    g.tras_crear = lo_pasan_y_sincronizan
+    await _procesar(proc, f)
+    assert "DELETE" in g.metodos()

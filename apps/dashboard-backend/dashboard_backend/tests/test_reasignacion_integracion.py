@@ -353,3 +353,54 @@ async def test_al_pasar_un_turno_siguen_el_recordatorio_enviado_la_confirmacion_
         "a" * 64,
     )
     assert (enlace["vence_at"], enlace["revocado_at"]) == (INICIO, None)
+
+
+async def test_el_listado_trae_solo_los_turnos_vivos_y_solo_a_quien_puede_tomarlos(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,
+):
+    juanita, pedro = negocio["profesional"], negocio["pedro"]
+    inactiva = await _persona(db_superuser, negocio, "Inactiva")
+    await db_superuser.execute("update public.professionals set is_active = false where id = $1", inactiva)
+    sin_servicio = await _persona(db_superuser, negocio, "Sin servicio")
+    await db_superuser.execute("delete from public.professional_services where professional_id = $1", sin_servicio)
+    ocupada = await _persona(db_superuser, negocio, "Ocupada")
+    await _turno(db_superuser, {**negocio, "profesional": ocupada}, INICIO)
+
+    primero = await _turno(db_superuser, negocio, INICIO)
+    segundo = await _turno(db_superuser, negocio, INICIO + timedelta(hours=1), "pending")
+    tercero = await _turno(db_superuser, negocio, INICIO + timedelta(hours=2))
+    await _turno(db_superuser, negocio, INICIO - timedelta(days=60))  # ya pasó
+    await _turno(db_superuser, negocio, INICIO + timedelta(hours=3), "cancelled")
+    vencido = await _turno(db_superuser, negocio, INICIO + timedelta(hours=4), "pending")
+    await db_superuser.execute(
+        "update public.bookings set pending_expires_at = now() - interval '1 minute' where id = $1", vencido
+    )
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    ruta = f"/profesionales/{juanita}/turnos-futuros"
+
+    async def pedir(**parametros):
+        r = await http(app).get(ruta, headers=_h(escenario, "owner"), params=parametros)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    todo = await pedir()
+    assert todo["total"] == 3
+    assert [t["id"] for t in todo["turnos"]] == [str(primero), str(segundo), str(tercero)]
+    por_turno = {t["id"]: [p["id"] for p in t["pueden_tomarlo"]] for t in todo["turnos"]}
+    assert por_turno[str(primero)] == [str(pedro)]  # a esa hora Ocupada tiene un turno
+    assert sorted(por_turno[str(tercero)]) == sorted([str(pedro), str(ocupada)])
+
+    pagina = await pedir(limite=1, desde=1)
+    assert pagina["total"] == 3 and [t["id"] for t in pagina["turnos"]] == [str(segundo)]
+    elegidos = await pedir(turno_id=[str(tercero), str(vencido)])
+    assert [t["id"] for t in elegidos["turnos"]] == [str(tercero)]
+
+    # otro negocio: ni su gente ni sus turnos se pueden pedir desde este
+    ajeno = escenario["b"]
+    await _turno(db_superuser, ajeno, INICIO)
+    r = await http(app).get(f"/profesionales/{ajeno['profesional']}/turnos-futuros", headers=_h(escenario, "owner"))
+    assert r.status_code == 404, r.text
+    assert str(ajeno["profesional"]) not in json.dumps(todo)

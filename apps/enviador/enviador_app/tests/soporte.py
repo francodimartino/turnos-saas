@@ -470,6 +470,7 @@ class GoogleSimulado:
         self.errores = []  # estados HTTP que devuelven los próximos pedidos a la API de eventos (uno por pedido)
         self.error_de_red = None
         self.tras_crear = None  # corrutina que corre después de que Google creó el evento y antes de contestar
+        self.tras_reescribir = None  # lo mismo, después de aplicar un PUT
         self.demora = 0.0  # lo que tarda en contestar un pedido de eventos (3600 = no contesta)
         self.creados = 0
         self.cliente = httpx.AsyncClient(transport=httpx.MockTransport(self._responder_async))
@@ -507,6 +508,8 @@ class GoogleSimulado:
         if req.method == "PUT":
             if evento in self.eventos:
                 self.eventos[evento] = cuerpo
+                if self.tras_reescribir is not None:
+                    await self.tras_reescribir()
                 return httpx.Response(200, json={"id": evento})
             return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
         if req.method == "PATCH":  # lo que hace `anonimizar_eventos`

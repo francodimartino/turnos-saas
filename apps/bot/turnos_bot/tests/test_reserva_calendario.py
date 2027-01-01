@@ -26,6 +26,8 @@ UTC = timezone.utc  # noqa: UP017
 TENANT = uuid.uuid4()
 BOOKING = uuid.uuid4()
 PROFESIONAL = uuid.uuid4()
+OTRA = uuid.uuid4()
+INTEGRACION = uuid.uuid4()
 INICIO = datetime(2026, 10, 6, 14, 0, tzinfo=UTC)
 
 
@@ -33,13 +35,24 @@ class ConnFalsa(TransaccionPorExecute):
     def __init__(self, fila) -> None:
         self.fila = fila
         self.ejecutados: list[tuple] = []
+        self.persona = PROFESIONAL  # quién atiende el turno cuando se vuelve a mirar
+        self.anotados: list[tuple] = []
+        self.filas_afectadas = 1
 
     async def fetchrow(self, sql, *args):
         return self.fila
 
     async def execute(self, sql, *args):
         self.ejecutados.append((" ".join(sql.split()), args))
-        return "UPDATE 1"
+        return f"UPDATE {self.filas_afectadas}"
+
+    async def fetchval(self, sql, *args):
+        if "find_integration" in sql:
+            return INTEGRACION
+        if "write_audit_log" in sql:
+            self.anotados.append(args)
+            return uuid.uuid4()
+        return self.persona
 
 
 def fila(status="confirmed", evento=None):
@@ -100,7 +113,7 @@ async def test_crea_el_evento_y_guarda_el_id_en_el_booking(montar):
     assert "+5491100000000" not in repr(evento)
     ((sql, args),) = conn.ejecutados
     assert "update public.bookings set google_calendar_event_id" in sql
-    assert args == (BOOKING, TENANT, "evt-123")
+    assert args == (BOOKING, TENANT, "evt-123", PROFESIONAL)
 
 
 @pytest.mark.parametrize("accion", [AccionSync.SIN_CONEXION, AccionSync.IGNORADO])
@@ -163,3 +176,28 @@ async def test_el_evento_nuevo_se_crea_con_el_id_determinístico_del_turno(monta
     ((_, evento),) = servicio.pedidos
     assert evento.id_a_crear == id_evento_de_turno(BOOKING)
     assert evento.id_a_crear == BOOKING.hex
+
+
+class PasaAOtraPersona(CalendarioFalso):
+    def __init__(self, conn) -> None:
+        super().__init__(ResultadoSync(AccionSync.CREADO, "evt-1"))
+        self.conn, self.retirados = conn, []
+
+    async def sincronizar_evento(self, profesional_id, evento):
+        self.conn.persona = OTRA
+        return await super().sincronizar_evento(profesional_id, evento)
+
+    async def retirar_evento(self, profesional_id, id_externo):
+        self.retirados.append((profesional_id, id_externo))
+        return ResultadoSync(AccionSync.BORRADO, None)
+
+
+async def test_si_pasa_a_otra_persona_mientras_se_crea_no_se_guarda_y_se_retira_del_anterior(montar):
+    conn = ConnFalsa(fila())
+    conn.filas_afectadas = 0
+    montar(conn)
+    servicio = PasaAOtraPersona(conn)
+    await calendario.sincronizar_reserva(TENANT, BOOKING)(recursos(lambda c, h: servicio))
+    [(sql, args)] = [e for e in conn.ejecutados if e[0].startswith("update")]
+    assert "professional_id = $4" in sql and args[-1] == PROFESIONAL
+    assert servicio.retirados == [(PROFESIONAL, "evt-1")]
