@@ -1381,20 +1381,35 @@ async def test_si_la_persona_nueva_ya_guardo_el_mismo_id_se_retira_el_de_la_ante
     assert "DELETE" in g.metodos()
 
 
-def _de_traspaso(f, profesional, reemplazado="evento-de-antes"):
+def _de_traspaso(f, profesional, evento):
     datos = json.loads(f["params"])
-    f["params"] = json.dumps({**datos, "profesional_id": str(profesional), "evento_reemplazado": reemplazado})
+    f["params"] = json.dumps({**datos, "profesional_id": str(profesional), "evento_id": evento})
 
 
-async def test_la_fila_de_un_traspaso_crea_con_el_mismo_id_que_el_panel():
-    f, m, t, g, proc = _escenario()
-    _de_traspaso(f, t["profesional_id"])
+async def test_la_fila_de_un_traspaso_crea_con_el_id_que_guardo_el_turno():
+    f, m, t, g, proc = _escenario(id_traspaso="a" * 32)
+    _de_traspaso(f, t["profesional_id"], "a" * 32)
     await _procesar(proc, f)
-    assert list(g.eventos) == [id_evento_de_turno(t["booking_id"], "evento-de-antes")]
+    assert list(g.eventos) == ["a" * 32]
 
 
-async def test_la_fila_de_un_traspaso_que_ya_no_es_el_vigente_no_toca_google():
-    f, m, t, g, proc = _escenario()
-    _de_traspaso(f, OTRA_PERSONA)
+async def test_la_fila_de_un_traspaso_superado_retira_lo_que_pudo_crear_en_su_destino():
+    f, m, t, g, proc = _escenario(id_traspaso="a" * 32)
+    m.calendario_conectado.add(OTRA_PERSONA)
+    m.refresh_tokens[OTRA_PERSONA] = json.dumps({"refresh_token": "refresh-de-prueba"})
+    g.eventos["b" * 32] = {"summary": "Corte de pelo — Ana Perez"}  # creado con la respuesta perdida
+    _de_traspaso(f, OTRA_PERSONA, "b" * 32)
     await _procesar(proc, f)
-    assert g.pedidos == [] and _cierre(m, f)[0] == "sent"
+    assert g.eventos == {} and _cierre(m, f)[0] == "sent"
+    assert m.sobrantes == []
+
+
+async def test_la_fila_superada_que_no_puede_retirar_lo_deja_anotado_en_su_destino():
+    f, m, t, g, proc = _escenario(id_traspaso="a" * 32)
+    _de_traspaso(f, OTRA_PERSONA, "b" * 32)
+    g.error_de_red = httpx.ReadTimeout("tardó")
+    m.calendario_conectado.add(OTRA_PERSONA)
+    m.refresh_tokens[OTRA_PERSONA] = json.dumps({"refresh_token": "refresh-de-prueba"})
+    await _procesar(proc, f)
+    assert [(s[2], s[3]) for s in m.sobrantes] == [("b" * 32, "traspaso")]
+    assert m.calendarios_de_sobrantes == [OTRA_PERSONA]

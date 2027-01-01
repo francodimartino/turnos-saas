@@ -69,7 +69,7 @@ from platform_calendar import (
 )
 from platform_secrets import Secreto, crear_almacen
 from platform_tenancy import ConexionBajoDemanda, tenant_tx
-from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
+from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno, id_para_crear
 
 from enviador_app.config import PLAZO_CALENDARIO_SEG
 from enviador_app.espera import esperar_hasta_el_final
@@ -97,6 +97,7 @@ MOTIVO_EVENTO_SIN_GUARDAR = "evento_sin_guardar"
 MOTIVO_CAMBIANTE = "turno_cambiante"
 MOTIVO_SIN_INTEGRACION = "sin_integracion"
 MOTIVO_RECLAMO_PERDIDO = "reclamo_perdido"
+MOTIVO_TRASPASO = "traspaso"  # la limpieza lo borra aunque el turno haya vuelto a esa persona
 _MOTIVOS_DE_CREACION_DUDOSA = frozenset(
     {MOTIVO_RED, MOTIVO_PLAZO, MOTIVO_EVENTO_SIN_GUARDAR, MOTIVO_INESPERADO, MOTIVO_CAMBIANTE}
 )
@@ -119,12 +120,12 @@ class TurnoDeCalendario:
     # La regla de la base (`leer_turno_calendar`): el evento puede tener un nombre que ya no debe estar, porque el turno
     # está cancelado o la ficha anonimizada, en cualquier estado del turno. Acá no se recalcula.
     a_limpiar: bool
-    evento_reemplazado: str | None = None  # el de la persona anterior, en la fila que encola un traspaso
+    id_traspaso: str | None = None  # con qué id se crea su evento desde el último traspaso
 
     @property
     def id_fijo(self) -> str:
         """El id con el que se crea el evento de este turno, el mismo que usa quien hizo el cambio."""
-        return id_evento_de_turno(self.turno_id, self.evento_reemplazado)
+        return id_para_crear(self.turno_id, self.id_traspaso)
 
     @classmethod
     def desde_fila(cls, fila: Any) -> "TurnoDeCalendario":
@@ -139,6 +140,7 @@ class TurnoDeCalendario:
             cliente=fila["cliente"],
             cliente_anonimizado=bool(fila["cliente_anonimizado"]),
             a_limpiar=bool(fila["a_limpiar"]),
+            id_traspaso=fila.get("id_traspaso"),
         )
 
 
@@ -265,16 +267,19 @@ class SincronizadorCalendario:
         cortan (plazo de la fila o apagado): nada queda a medias, y el reintento no duplica el evento."""
         tenant, outbox, reclamo = fila["tenant_id"], fila["id"], fila["attempts"]
         base = ConexionBajoDemanda(lambda: tenant_tx(self._pool, tenant))
-        destino, reemplazado = _datos_del_traspaso(fila)
+        destino, anotado = _datos_del_traspaso(fila)
         esperado: TurnoDeCalendario | None = None
         ultimo: ResultadoCalendario | None = None
         for _ in range(MAX_PASADAS):
             turno = await self._leer(base, outbox)
             if turno is None:
                 return ResultadoCalendario("sin_turno")
-            if destino is not None and str(turno.profesional_id) != destino:
-                return ResultadoCalendario("ignorado", turno.evento_id)  # otro traspaso posterior encoló la suya
-            turno = replace(turno, evento_reemplazado=reemplazado)
+            if anotado is not None and turno.id_traspaso != anotado:
+                # Otro traspaso posterior encoló la suya. Un intento anterior de esta fila (o la creación inmediata)
+                # pudo crear el evento sin que nadie guardara su id: se retira de la agenda de su destino.
+                anterior = replace(turno, profesional_id=uuid.UUID(destino))
+                await self._retirar_del_anterior(base, outbox, anterior, anotado, MOTIVO_TRASPASO)
+                return ResultadoCalendario("ignorado", turno.evento_id)
             if esperado is not None and turno == esperado and ultimo is not None:
                 return ultimo  # lo aplicado sigue siendo el estado del turno
             ultimo, evento, reintentar = await self._aplicar(base, outbox, reclamo, turno)
@@ -430,7 +435,12 @@ class SincronizadorCalendario:
         return ResultadoCalendario("sincronizado", actual.evento_id), actual.evento_id, True
 
     async def _retirar_del_anterior(
-        self, base: ConexionBajoDemanda, outbox: uuid.UUID, turno: TurnoDeCalendario, evento: str
+        self,
+        base: ConexionBajoDemanda,
+        outbox: uuid.UUID,
+        turno: TurnoDeCalendario,
+        evento: str,
+        motivo: str = MOTIVO_RECLAMO_PERDIDO,
     ) -> None:
         """El turno cambió de persona mientras se creaba el evento: se borra del calendario donde se creó. Si no se
         puede, queda anotado a nombre de esa persona, no de la actual."""
@@ -442,7 +452,7 @@ class SincronizadorCalendario:
                 return
         except (FalloCalendario, ErrorConexionEliminada):
             pass
-        await self._dejar_para_la_limpieza(base, outbox, evento, turno.profesional_id)
+        await self._dejar_para_la_limpieza(base, outbox, evento, turno.profesional_id, motivo)
 
     def _servicio(self, base: ConexionBajoDemanda) -> ServicioCalendario:
         if self._google is None:
@@ -505,9 +515,7 @@ class SincronizadorCalendario:
                 if sobrante is None and _de_otra_persona(estado, turno):
                     sobrante = reescrito  # lo reescrito quedó en la agenda de quien ya no lo atiende
                 try:
-                    a_registrar += await self._reconciliar(
-                        base, estado, sobrante, turno.profesional_id, turno.evento_reemplazado
-                    )
+                    a_registrar += await self._reconciliar(base, estado, sobrante, turno.profesional_id)
                 except (FalloCalendario, ErrorConexionEliminada):
                     break
                 siguiente = await self._estado_del_reclamo(base, outbox, reclamo)
@@ -537,7 +545,6 @@ class SincronizadorCalendario:
         estado: Any,
         sobrante: str | None,
         origen: uuid.UUID,
-        reemplazado: str | None,
     ) -> list[str]:
         """Deja el evento como dice el turno ahora: confirmado, se reescribe con el cuerpo vigente (nombre anonimizado y
         horario incluidos); cancelado o anonimizado, se borra o se anonimiza. Un evento creado por esta pasada que no es
@@ -552,8 +559,6 @@ class SincronizadorCalendario:
                 await self._retirar_sobrante(servicio, estado, sobrante)
             return []
         actual = TurnoDeCalendario.desde_fila(estado)
-        if actual.profesional_id == origen:
-            actual = replace(actual, evento_reemplazado=reemplazado)
         retirado_del_anterior = False
         if sobrante and actual.profesional_id != origen:  # se creó en el calendario de quien ya no lo atiende
             servicio_anterior = servicio.retirar_evento(origen, sobrante)
@@ -592,13 +597,16 @@ class SincronizadorCalendario:
             raise FalloCalendario(MOTIVO_SIN_INTEGRACION, permanente=True, evento_a_limpiar=evento)
 
     async def _dejar_para_la_limpieza(
-        self, base: ConexionBajoDemanda, outbox: uuid.UUID, evento: str, profesional: uuid.UUID | None = None
+        self,
+        base: ConexionBajoDemanda,
+        outbox: uuid.UUID,
+        evento: str,
+        profesional: uuid.UUID | None = None,
+        motivo: str = MOTIVO_RECLAMO_PERDIDO,
     ) -> None:
         """Registra el evento que no se pudo reconciliar: la limpieza diaria lo retoma desde `audit_log`."""
         try:
-            registrado = await self._con_plazo(
-                base.fetchval(_SQL_SOBRANTE, outbox, evento, MOTIVO_RECLAMO_PERDIDO, profesional)
-            )
+            registrado = await self._con_plazo(base.fetchval(_SQL_SOBRANTE, outbox, evento, motivo, profesional))
         except Exception as error:  # noqa: BLE001 - sin poder registrarlo solo queda el log
             log.error("sobrante_sin_registrar", extra={"outbox_id": str(outbox), "error": type(error).__name__})
             return
@@ -639,12 +647,12 @@ class SincronizadorCalendario:
 
 
 def _datos_del_traspaso(fila: Any) -> tuple[str | None, str | None]:
-    """A quién pasó el turno y qué evento reemplaza, si la fila la encoló un traspaso."""
+    """A quién pasó el turno y con qué id se crea su evento, si la fila la encoló un traspaso."""
     datos = fila["params"]
     if isinstance(datos, str):
         datos = json.loads(datos)
-    destino, reemplazado = datos.get("profesional_id"), datos.get("evento_reemplazado")
-    return (str(destino) if destino else None), (str(reemplazado) if reemplazado else None)
+    destino, evento = datos.get("profesional_id"), datos.get("evento_id")
+    return (str(destino), str(evento)) if destino and evento else (None, None)
 
 
 def _de_otra_persona(estado: Any, turno: TurnoDeCalendario) -> bool:

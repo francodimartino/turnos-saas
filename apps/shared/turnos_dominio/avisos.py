@@ -174,7 +174,7 @@ async def encolar_sincronizacion_calendario(
     booking_id: uuid.UUID,
     primer_intento_en_segundos: int = PRIMER_INTENTO_NEGOCIO_EN_SEGUNDOS,
     profesional_id: uuid.UUID | None = None,
-    evento_reemplazado: str | None = None,
+    evento_id: str | None = None,
 ) -> uuid.UUID:
     """Encola en el outbox la sincronización del evento de Google Calendar del turno, en la transacción de `conn`.
 
@@ -184,15 +184,15 @@ async def encolar_sincronizacion_calendario(
     Quien llama encola solo cuando el cambio puede tocar el calendario (un turno confirmado, un cambio de horario ya
     aplicado, una cancelación de un turno confirmado) y en la misma transacción del cambio: un rollback no la deja.
 
-    Un traspaso suma a quién pasó el turno y qué evento reemplaza: el enviador crea con el mismo id que el panel y no
-    hace nada si el turno ya es de otra persona (ese traspaso encoló la suya).
+    Un traspaso suma a quién pasó el turno y con qué id se crea su evento: si al procesarla el turno ya tuvo otro
+    traspaso, el enviador retira ese id del calendario de esa persona (un intento anterior pudo crearlo).
     """
     _validar_demora(primer_intento_en_segundos)
     params = {"booking_id": str(booking_id)}
     if profesional_id is not None:
         params["profesional_id"] = str(profesional_id)
-    if evento_reemplazado is not None:
-        params["evento_reemplazado"] = evento_reemplazado
+    if evento_id is not None:
+        params["evento_id"] = evento_id
     return await encolar_aviso_al_negocio(
         conn,
         template=PLANTILLA_SINCRONIZACION_CALENDARIO,

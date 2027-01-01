@@ -30,7 +30,8 @@ CAMBIO_PENDIENTE_OCUPADO = "cambio_pendiente_ocupado"
 
 # El id del evento de calendario es de la persona anterior: se borra del turno y se retira después del COMMIT.
 SQL_PASAR = """
-update public.bookings set professional_id = $3, google_calendar_event_id = null
+update public.bookings set professional_id = $3, google_calendar_event_id = null,
+  calendar_id_traspaso = replace(gen_random_uuid()::text, '-', '')
 where tenant_id = $1 and id = $2 and status in ('pending', 'confirmed')
 returning id
 """

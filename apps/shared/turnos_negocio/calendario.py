@@ -35,6 +35,12 @@ def id_evento_de_turno(turno_id: uuid.UUID, evento_anterior: str | None = None) 
     return hashlib.sha256(f"{turno_id.hex}:{evento_anterior}".encode()).hexdigest()[:32]
 
 
+def id_para_crear(turno_id: uuid.UUID, id_de_traspaso: str | None = None) -> str:
+    """El id con el que se crea el evento de un turno: el que guardó su último traspaso (`calendar_id_traspaso`) o, si
+    nunca cambió de persona, el del turno. Lo usan todos los que crean, así nadie puede dejar un evento con otro id."""
+    return id_de_traspaso or id_evento_de_turno(turno_id)
+
+
 def es_id_de_evento_valido(texto: str) -> bool:
     """El texto cumple lo que Google acepta como id de un evento nuevo."""
     return _ID_DE_EVENTO_VALIDO.fullmatch(texto) is not None

@@ -20,7 +20,7 @@ from platform_notifications import encolar_aviso
 from platform_tenancy import ConexionBajoDemanda
 from turnos_dominio.avisos import encolar_avisos_liberados, encolar_sincronizacion_calendario, leer_ficha_para_aviso
 from turnos_dominio.reasignar import motivos_para_no_tomar, pasar_turno
-from turnos_negocio.calendario import id_evento_de_turno
+from turnos_negocio.calendario import id_evento_de_turno, id_para_crear
 from turnos_negocio.calendario_traspaso import SQL_INTEGRACION, limpieza_de_traspaso, reponer_si_lo_guarda
 from turnos_negocio.reasignacion import PLANTILLA_TURNO_REASIGNADO
 
@@ -68,10 +68,11 @@ class ProfesionalNoEncontrado(Exception):
 class Pasado:
     cambio: CambioConfirmado
     anterior: uuid.UUID
-    evento_anterior: str | None
+    eventos_anteriores: tuple[str, ...]
     integracion: uuid.UUID | None
     destino: uuid.UUID
     aviso: str
+    evento_guardado: str | None = None  # el único de `eventos_anteriores` que se sabe creado
 
 
 async def _exigir_profesional(conn: Any, tenant_id: uuid.UUID, profesional_id: uuid.UUID) -> None:
@@ -136,26 +137,39 @@ async def _encolar_aviso(conn: Any, fila: Any, anterior: uuid.UUID) -> str:
     return "encolado" if outbox is not None else "cliente_anonimizado"
 
 
-async def _anotar_evento_anterior(conn: Any, fila: Any, anterior: uuid.UUID) -> tuple[str | None, uuid.UUID | None]:
-    """Deja anotado, en la transacción del traspaso, el evento que hay que sacar del calendario de la persona anterior:
-    si el proceso se corta después del COMMIT, lo borra la limpieza diaria. Sin id guardado, un turno confirmado puede
-    tener igual el evento de id determinístico (una creación en vuelo). Devuelve `(evento, conexión)`."""
-    evento = fila["google_calendar_event_id"]
-    if evento is None and fila["status"] == "confirmed":
-        evento = id_evento_de_turno(fila["id"])
-    if evento is None:
-        return None, None
+def _eventos_posibles(fila: Any) -> tuple[str, ...]:
+    """Todos los ids con los que puede haber un evento de este turno en la agenda de quien lo tiene. Con id guardado:
+    ese y el que lo reemplaza si se había borrado a mano (una creación pudo perder la respuesta). Sin id guardado y
+    confirmado: el único con el que se crea. Borrar uno que no existe no hace nada."""
+    guardado = fila["google_calendar_event_id"]
+    if guardado:
+        return (guardado, id_evento_de_turno(fila["id"], guardado))
+    if fila["status"] == "confirmed":
+        return (id_para_crear(fila["id"], fila.get("calendar_id_traspaso")),)
+    return ()
+
+
+async def _anotar_evento_anterior(
+    conn: Any, fila: Any, anterior: uuid.UUID
+) -> tuple[tuple[str, ...], uuid.UUID | None]:
+    """Deja anotados, en la transacción del traspaso, los eventos que hay que sacar del calendario de la persona
+    anterior: si el proceso se corta después del COMMIT, los borra la limpieza diaria.
+    Devuelve `(eventos, conexión)`."""
+    eventos = _eventos_posibles(fila)
+    if not eventos:
+        return (), None
     integracion = await conn.fetchval(SQL_INTEGRACION, anterior)
     if integracion is None:  # no hay calendario al que hablarle
-        return fila["google_calendar_event_id"], None
-    await registrar(
-        conn,
-        "calendar_scrub_pending",
-        "bookings",
-        fila["id"],
-        limpieza_de_traspaso(fila["id"], anterior, evento, integracion),
-    )
-    return evento, integracion
+        return (eventos if fila["google_calendar_event_id"] else ()), None
+    for evento in eventos:
+        await registrar(
+            conn,
+            "calendar_scrub_pending",
+            "bookings",
+            fila["id"],
+            limpieza_de_traspaso(fila["id"], anterior, evento, integracion),
+        )
+    return eventos, integracion
 
 
 async def pasar(
@@ -193,12 +207,10 @@ async def pasar(
             turno_id,
             {"de": str(profesional_id), "a": str(destino)},
         )
-        evento, integracion = await _anotar_evento_anterior(conn, fila, profesional_id)
+        eventos, integracion = await _anotar_evento_anterior(conn, fila, profesional_id)
         aviso = await _encolar_aviso(conn, fila, profesional_id)
         avisos_liberados = await encolar_avisos_liberados(conn, liberados, origen="panel")
         nueva = dict(await conn.fetchrow(t.SQL_TURNO, tenant, turno_id))
-        # el evento nuevo no puede reusar el id de uno que se retira (Google no deja)
-        nueva["evento_reemplazado"] = fila["google_calendar_event_id"] or str(profesional_id)
         if nueva["status"] == "confirmed":
             # Si el proceso se corta o Google falla, el enviador crea el evento de la persona nueva. Con el mismo id que
             # la creación inmediata (no duplica) y un minuto después, para que esa termine antes.
@@ -207,7 +219,7 @@ async def pasar(
                 booking_id=turno_id,
                 primer_intento_en_segundos=ESPERA_DE_LA_SINCRONIZACION_SEG,
                 profesional_id=destino,
-                evento_reemplazado=nueva["evento_reemplazado"],
+                evento_id=nueva["calendar_id_traspaso"],
             )
         cambio = CambioConfirmado(
             nueva,
@@ -218,23 +230,33 @@ async def pasar(
             plantilla=None,
             liberados=avisos_liberados,
         )
-        pasados.append(Pasado(cambio, profesional_id, evento, integracion, destino, aviso))
+        guardado = fila["google_calendar_event_id"]
+        pasados.append(Pasado(cambio, profesional_id, eventos, integracion, destino, aviso, guardado))
     restantes = await conn.fetchval(SQL_CONTAR, tenant, profesional_id)
     return pasados, no_pasados, restantes
 
 
 async def _retirar_evento_anterior(pool: Any, sesion: Any, fabrica: FabricaCalendario, pasado: Pasado) -> str | None:
-    """Saca ya el evento del calendario de la persona anterior y cierra lo anotado. Si no se puede, queda anotado para
-    la limpieza diaria; nunca lanza."""
-    if pasado.evento_anterior is None:
+    """Saca ya los eventos del calendario de la persona anterior. Solo cierra lo anotado del evento guardado: los
+    demás pueden estar creándose todavía, así que quedan para que la limpieza diaria los vuelva a borrar, igual que lo
+    que no se pueda borrar ahora. Nunca lanza."""
+    if not pasado.eventos_anteriores:
         return None
     if pasado.integracion is None:
         return "sin_conexion"
+    resultados = [await _retirar_uno(pool, sesion, fabrica, pasado, evento) for evento in pasado.eventos_anteriores]
+    for peor in ("error", "sin_conexion", "borrado"):
+        if peor in resultados:
+            return peor
+    return resultados[0]
+
+
+async def _retirar_uno(pool: Any, sesion: Any, fabrica: FabricaCalendario, pasado: Pasado, evento: str) -> str:
     turno_id = pasado.cambio.fila["id"]
-    anotado = limpieza_de_traspaso(turno_id, pasado.anterior, pasado.evento_anterior, pasado.integracion)
+    anotado = limpieza_de_traspaso(turno_id, pasado.anterior, evento, pasado.integracion)
     try:
         async with fabrica(ConexionBajoDemanda(lambda: abrir_tx(pool, sesion))) as servicio:
-            resultado = await servicio.retirar_evento(pasado.anterior, pasado.evento_anterior)
+            resultado = await servicio.retirar_evento(pasado.anterior, evento)
     except Exception as exc:  # noqa: BLE001 - el turno ya se pasó; Google caído o Calendar sin configurar
         motivo = type(exc).__name__
         _log.error("calendar_retiro_fallo", extra={"motivo": motivo})
@@ -242,10 +264,11 @@ async def _retirar_evento_anterior(pool: Any, sesion: Any, fabrica: FabricaCalen
         await auditar_aparte(pool, sesion, "calendar_scrub_failed", turno_id, {**anotado, "error": motivo})
         return "error"
     if resultado.accion.value != "sin_conexion":  # sin conexión no se borró nada: lo anotado sigue pendiente
-        await auditar_aparte(pool, sesion, "calendar_scrub_resolved", turno_id, anotado)
+        if evento == pasado.evento_guardado:
+            await auditar_aparte(pool, sesion, "calendar_scrub_resolved", turno_id, anotado)
         try:
             base = ConexionBajoDemanda(lambda: abrir_tx(pool, sesion))
-            await reponer_si_lo_guarda(base, sesion.tenant_id, turno_id, pasado.evento_anterior)
+            await reponer_si_lo_guarda(base, sesion.tenant_id, turno_id, evento)
         except Exception as exc:  # noqa: BLE001 - el turno ya se pasó
             _log.error("calendar_reposicion_fallo", extra={"motivo": type(exc).__name__})
     return resultado.accion.value
