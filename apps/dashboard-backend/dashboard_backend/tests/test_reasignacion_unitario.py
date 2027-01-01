@@ -1,6 +1,7 @@
 """Pasar turnos en el panel: qué se saltea, qué se encola y qué se retira del calendario (sin base)."""
 
 import asyncio
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,8 @@ from dashboard_backend.esquemas_reasignacion import PasarTurnos
 
 TENANT, ANTERIOR, DESTINO, OTRO = (uuid.UUID(int=n) for n in range(1, 5))
 INTEGRACION = uuid.UUID(int=55)
+NUEVO_ID = "f" * 32  # el que `SQL_PASAR` guarda en el turno
+DERIVADO = id_evento_de_turno(uuid.UUID(int=101), "evento-viejo")  # el que lo reemplaza si se había borrado a mano
 FUTURO = datetime(2038, 1, 5, 18, tzinfo=timezone.utc)  # noqa: UP017
 
 
@@ -68,7 +71,8 @@ def dobles(monkeypatch):
         hecho["pasados"].append(turno["id"])
         if destino == OTRO:
             return "ocupado", ()
-        conn.turnos[turno["id"]] = {**turno, "professional_id": destino, "google_calendar_event_id": None}
+        nuevo = {"professional_id": destino, "google_calendar_event_id": None, "calendar_id_traspaso": NUEVO_ID}
+        conn.turnos[turno["id"]] = {**turno, **nuevo}
         return None, ()
 
     async def aviso(conn, fila, anterior):
@@ -123,8 +127,8 @@ def test_pasa_los_que_puede_y_explica_los_demas_sin_cancelar(dobles):
     assert dobles["avisos"] == [(uuid.UUID(int=101), ANTERIOR)]
     assert dobles["auditoria"] == ["booking_reassigned"]
     hecho = pasados[0]
-    assert hecho.evento_anterior == "evento-viejo"
-    assert hecho.cambio.fila["evento_reemplazado"] == "evento-viejo"
+    assert hecho.eventos_anteriores == ("evento-viejo", DERIVADO)
+    assert hecho.evento_guardado == "evento-viejo"
     assert hecho.cambio.plantilla is None  # el aviso no sale en el momento: lo manda el enviador
 
 
@@ -134,17 +138,18 @@ def test_un_profesional_de_otro_negocio_no_existe(dobles):
 
 
 @pytest.mark.parametrize(
-    ("turno", "evento"),
+    ("turno", "eventos"),
     [
-        (fila(1), "evento-viejo"),
-        (fila(1, google_calendar_event_id=None), id_evento_de_turno(uuid.UUID(int=101))),  # creación en vuelo
-        (fila(1, google_calendar_event_id=None, status="pending"), None),
+        (fila(1), ("evento-viejo", DERIVADO)),
+        (fila(1, google_calendar_event_id=None), (id_evento_de_turno(uuid.UUID(int=101)),)),  # creación en vuelo
+        (fila(1, google_calendar_event_id=None, calendar_id_traspaso="a" * 32), ("a" * 32,)),  # ya se había pasado
+        (fila(1, google_calendar_event_id=None, status="pending"), ()),
     ],
 )
-def test_el_evento_anterior_queda_anotado_en_la_transaccion_del_traspaso(dobles, turno, evento):
+def test_el_evento_anterior_queda_anotado_en_la_transaccion_del_traspaso(dobles, turno, eventos):
     pasados, _, _ = asyncio.run(r.pasar(Conn([turno]), Sesion(), ANTERIOR, [(turno["id"], DESTINO)]))
 
-    assert pasados[0].evento_anterior == evento
+    assert pasados[0].eventos_anteriores == eventos
     esperado = [
         {
             "event_id": evento,
@@ -153,8 +158,30 @@ def test_el_evento_anterior_queda_anotado_en_la_transaccion_del_traspaso(dobles,
             "booking_id": str(turno["id"]),
             "motivo": "traspaso",
         }
+        for evento in eventos
     ]
-    assert dobles["limpiezas"] == (esperado if evento else [])
+    assert dobles["limpiezas"] == esperado
+
+
+@pytest.mark.parametrize(("estado", "encola"), [("confirmed", True), ("pending", False)])
+def test_solo_un_turno_confirmado_encola_la_sincronizacion_de_la_persona_nueva(dobles, monkeypatch, estado, encola):
+    encoladas = []
+
+    async def encolar(conn, **datos):
+        encoladas.append(datos)
+
+    monkeypatch.setattr(r, "encolar_sincronizacion_calendario", encolar)
+    turno = fila(1, status=estado)
+
+    asyncio.run(r.pasar(Conn([turno]), Sesion(), ANTERIOR, [(turno["id"], DESTINO)]))
+
+    pedido = {
+        "booking_id": turno["id"],
+        "primer_intento_en_segundos": 60,
+        "profesional_id": DESTINO,
+        "evento_id": NUEVO_ID,
+    }
+    assert encoladas == ([pedido] if encola else [])
 
 
 def test_sin_calendario_conectado_no_hay_nada_que_anotar(dobles):
@@ -202,7 +229,7 @@ def test_el_retiro_inmediato_cierra_lo_anotado_solo_si_borro(monkeypatch, respue
 
     monkeypatch.setattr(r, "auditar_aparte", auditar)
     cambio = r.CambioConfirmado(fila(1), "confirmed", FUTURO, FUTURO, sincronizar=True, plantilla=None)
-    pasado = r.Pasado(cambio, ANTERIOR, "evento-viejo", uuid.UUID(int=55), DESTINO, "encolado")
+    pasado = r.Pasado(cambio, ANTERIOR, ("evento-viejo",), INTEGRACION, DESTINO, "encolado", "evento-viejo")
 
     assert asyncio.run(r._retirar_evento_anterior(None, Sesion(), fabrica, pasado)) == estado
 
@@ -216,6 +243,31 @@ def test_el_pedido_tiene_tope():
     for cantidad in (0, r.TOPE_POR_PEDIDO + 1):
         with pytest.raises(ValueError):
             PasarTurnos(asignaciones=[una] * cantidad)
+
+
+def test_lo_que_puede_estar_creandose_se_borra_pero_queda_anotado(monkeypatch):
+    auditado, retirados = [], []
+
+    class Servicio:
+        async def retirar_evento(self, profesional, evento):
+            retirados.append(evento)
+            return SimpleNamespace(accion=SimpleNamespace(value="borrado"))
+
+    @asynccontextmanager
+    async def fabrica(conn):
+        yield Servicio()
+
+    async def auditar(pool, sesion, accion, turno, meta):
+        auditado.append((accion, meta["event_id"]))
+
+    monkeypatch.setattr(r, "auditar_aparte", auditar)
+    cambio = r.CambioConfirmado(fila(1), "confirmed", FUTURO, FUTURO, sincronizar=True, plantilla=None)
+    pasado = r.Pasado(cambio, ANTERIOR, ("evento-viejo", DERIVADO), INTEGRACION, DESTINO, "x", "evento-viejo")
+
+    assert asyncio.run(r._retirar_evento_anterior(None, Sesion(), fabrica, pasado)) == "borrado"
+
+    assert retirados == ["evento-viejo", DERIVADO]
+    assert auditado == [("calendar_scrub_resolved", "evento-viejo")]
 
 
 @pytest.mark.parametrize(("evento", "retiros"), [(None, []), ("evento-viejo", ["evento-viejo"])])
@@ -260,7 +312,12 @@ def test_solo_retira_del_calendario_anterior_si_el_turno_todavia_tiene_evento(mo
 
     hechos = asyncio.run(
         r.cerrar_pasados(
-            None, Sesion(), None, None, fabrica, [r.Pasado(cambio, ANTERIOR, evento, uuid.UUID(int=55), DESTINO, "x")]
+            None,
+            Sesion(),
+            None,
+            None,
+            fabrica,
+            [r.Pasado(cambio, ANTERIOR, (evento,) if evento else (), INTEGRACION, DESTINO, "x", evento)],
         )
     )
 
@@ -315,9 +372,10 @@ def test_cancelar_o_mover_a_la_vez_que_un_traspaso_lee_el_turno_vigente(monkeypa
 
 def test_pasar_un_turno_no_toca_lo_que_cuida_sus_recordatorios():
     """La confirmación del cliente y los enlaces enviados solo se tocan si cambia el horario, el estado o el cliente
-    (disparador `bookings_cuidar_enlaces`): el traspaso escribe la persona y el id del evento, nada más."""
+    (disparador `bookings_cuidar_enlaces`): el traspaso escribe la persona y los ids del evento, nada más."""
     asignado = reasignar.SQL_PASAR.split(" set ")[1].split("where")[0]
-    assert [parte.split("=")[0].strip() for parte in asignado.split(",")] == [
+    assert re.findall(r"(?:^|,)\s*(\w+)\s*=", asignado) == [
         "professional_id",
         "google_calendar_event_id",
+        "calendar_id_traspaso",
     ]

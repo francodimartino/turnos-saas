@@ -62,6 +62,7 @@ def fila(status="confirmed", evento=None, anonimizado=False):
         "status": status,
         "professional_id": PROFESIONAL,
         "google_calendar_event_id": evento,
+        "calendar_id_traspaso": None,
         "inicio": INICIO,
         "fin": INICIO + timedelta(minutes=30),
         "servicio": "Corte",
@@ -178,6 +179,15 @@ async def test_el_evento_nuevo_se_crea_con_el_id_determinístico_del_turno_y_uno
     await correr(servicio)
     ((_, viejo),) = servicio.sincronizados
     assert viejo.id_externo == "evt-viejo-de-google"  # un id que el turno ya tenía se conserva: manda sobre el nuevo
+
+
+async def test_un_turno_que_se_paso_de_persona_se_crea_con_el_id_que_guardo_el_traspaso(montar):
+    conn = ConnFalsa({**fila("confirmed"), "calendar_id_traspaso": "a" * 32})
+    montar(conn)
+    servicio = CalendarioFalso(ResultadoSync(AccionSync.CREADO, "a" * 32))
+    await correr(servicio)
+    ((_, nuevo),) = servicio.sincronizados
+    assert nuevo.id_a_crear == "a" * 32
 
 
 # --- El turno pasa a otra persona mientras se habla con Google ----------------------------------------------------

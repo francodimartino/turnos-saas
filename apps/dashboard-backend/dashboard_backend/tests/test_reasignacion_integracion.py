@@ -151,6 +151,19 @@ async def test_la_baja_retira_del_google_anterior_y_al_pasar_se_crea_en_el_de_la
     )
     assert (fila["professional_id"], fila["google_calendar_event_id"]) == (pedro, "evt-nuevo")
     assert await _avisos(db_superuser, negocio) == 1
+    # y queda encolada la sincronización de respaldo, con el id que el traspaso guardó en el turno y un minuto después
+    encolada = await db_superuser.fetchrow(
+        "select o.params ->> 'evento_id' as evento, b.calendar_id_traspaso as guardado, "
+        "o.next_attempt_at > now() + interval '30 seconds' as despues "
+        "from public.notification_outbox o join public.bookings b on b.id = $2 "
+        "where o.tenant_id = $1 and o.template = 'sincronizacion_calendar' and o.params ->> 'profesional_id' = $3",
+        negocio["tenant"],
+        turno,
+        str(pedro),
+    )
+    assert encolada is not None
+    assert encolada["evento"] == encolada["guardado"] and len(encolada["evento"]) == 32
+    assert encolada["despues"]
 
 
 async def test_el_horario_que_le_queda_a_quien_sigue_activo_vuelve_a_estar_libre(

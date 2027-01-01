@@ -23,7 +23,7 @@ from platform_auth import SesionDashboard
 from platform_calendar import AccionSync, ErrorCalendar, ErrorConfiguracionCalendar, ResultadoSync
 from platform_tenancy import ConexionBajoDemanda
 from turnos_dominio import AvisoLiberado
-from turnos_negocio.calendario import id_evento_de_turno
+from turnos_negocio.calendario import id_para_crear
 from turnos_negocio.calendario_traspaso import retirar_del_anterior, ya_es_de_otra_persona
 
 from dashboard_backend import turnos as t
@@ -146,7 +146,7 @@ async def sincronizar_calendario(
             motivo = type(exc).__name__
     elif motivo is not None and cambio.estado == "confirmed":
         # Google pudo escribir aunque la respuesta no haya llegado.
-        posible = anterior or id_evento_de_turno(fila["id"], fila.get("evento_reemplazado"))
+        posible = anterior or id_para_crear(fila["id"], fila.get("calendar_id_traspaso"))
         try:
             await _soltar_si_sobra(pool, sesion, fabrica, fila, posible)
         except Exception as exc:  # noqa: BLE001
