@@ -128,8 +128,13 @@ select is(pg_temp.alta('tenant_id, pending_invite_email',
   $v$'00000000-0000-0000-0000-0000000120a2', 'ajeno-120@ejemplo.invalid'$v$), 'err 42501',
   'en otro negocio no entra');  -- 23
 -- Con cuenta la fila es un alta común: el disparador anula el email antes de que la policy lo evalúe
-select pg_temp.alta('tenant_id, auth_user_id, pending_invite_email',
-  $v$'00000000-0000-0000-0000-0000000120a1', '00000000-0000-0000-0000-0000000120c8', 'con-cuenta-120@ejemplo.invalid'$v$);
+-- Sin `select` suelto: el 'ok' que devuelve se contaría como una prueba más
+do $$
+begin
+  perform pg_temp.alta('tenant_id, auth_user_id, pending_invite_email',
+    $v$'00000000-0000-0000-0000-0000000120a1', '00000000-0000-0000-0000-0000000120c8', 'con-cuenta-120@ejemplo.invalid'$v$);
+end
+$$;
 select ok((select pending_invite_email is null from public.tenant_users
             where auth_user_id = '00000000-0000-0000-0000-0000000120c8'),
   'con auth_user_id el email no se guarda');  -- 24
