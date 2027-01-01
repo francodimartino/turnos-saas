@@ -22,14 +22,17 @@ class ErrorPg(Exception):
 
 
 class ConnFalsa(TransaccionPorExecute):
-    def __init__(self, error=None, fila=None, activos=0, ultima_hora=0, liberados=(), pack=True):
+    def __init__(self, error=None, fila=None, activos=0, ultima_hora=0, liberados=(), pack=True, borradas=(0, 0)):
         self.error, self.fila, self.conteo, self.pack = error, fila, (activos, ultima_hora), pack
         self.liberados = list(liberados)
         self.sentencias: list[str] = []
         self.sql: list[str] = []
+        self.borradas = borradas
+        self.argumentos: dict[str, tuple] = {}
 
     async def execute(self, sql, *args):
         self.sql.append(sql)
+        self.argumentos[sql] = args
         self.sentencias.append("lock" if "pg_advisory_xact_lock" in sql else sql)
 
     async def fetch(self, sql, *args):
@@ -42,6 +45,10 @@ class ConnFalsa(TransaccionPorExecute):
         if "booking_packs" in sql:
             self.sentencias.append("pack")
             return {"id": uuid.uuid4()} if self.pack else None
+        if "contar_reservas_de_fichas_borradas" in sql:
+            self.sentencias.append("conteo_borradas")
+            self.argumentos[sql] = args
+            return self.borradas
         if "count(*)" in sql:
             self.sentencias.append("conteo")
             return self.conteo
@@ -51,6 +58,7 @@ class ConnFalsa(TransaccionPorExecute):
         return self.fila
 
 
+UNA_HORA_ANTES = AHORA - timedelta(minutes=60)
 FILA = {"id": uuid.uuid4(), "status": "confirmed", "pending_expires_at": None}
 DATOS = {
     "tenant_id": uuid.uuid4(),
@@ -85,6 +93,42 @@ async def test_orden_con_las_reglas_del_bot_lock_cliente_lock_profesional_limite
     await alta.crear_turno(conn, **DATOS, estado="confirmed", limites=LIMITES, liberar_vencidos=True, ahora=AHORA)
     assert _palabras(conn) == ["savepoint", "lock", "lock", "conteo", "liberar", "escritura", "release"]
     assert "turnos_cliente" in conn.sql[1] and "turnos_profesional" in conn.sql[2]
+
+
+async def test_con_la_cuenta_del_canal_toma_su_lock_primero_y_cuenta_tambien_las_fichas_borradas():
+    conn = ConnFalsa(fila=FILA, activos=1, ultima_hora=1, borradas=(0, 1))
+    await alta.crear_turno(
+        conn, **DATOS, estado="confirmed", limites=LIMITES, cuenta_de_canal=("telegram", "77"), ahora=AHORA
+    )
+    assert _palabras(conn) == ["savepoint", "lock", "lock", "lock", "conteo", "conteo_borradas", "escritura", "release"]
+    assert "turnos_cuenta" in conn.sql[1] and "turnos_cliente" in conn.sql[2]
+    assert conn.argumentos[alta.SQL_BLOQUEAR_CUENTA] == (str(DATOS["tenant_id"]), "telegram", "77")
+    assert conn.argumentos[alta.SQL_CONTAR_RESERVAS_DE_FICHAS_BORRADAS] == ("telegram", "77", AHORA, UNA_HORA_ANTES)
+
+
+@pytest.mark.parametrize(
+    ("propias", "borradas", "motivo"),
+    [
+        ((0, 0), (LIMITES.max_activos_por_cliente, 0), limites.MOTIVO_TOPE_ACTIVOS),
+        ((1, 0), (LIMITES.max_activos_por_cliente - 1, 0), limites.MOTIVO_TOPE_ACTIVOS),
+        ((0, 0), (0, LIMITES.max_por_hora), limites.MOTIVO_LIMITE_POR_HORA),
+        ((0, 1), (0, LIMITES.max_por_hora - 1), limites.MOTIVO_LIMITE_POR_HORA),
+    ],
+)
+async def test_los_turnos_de_las_fichas_borradas_de_la_cuenta_suman_a_los_dos_topes(propias, borradas, motivo):
+    conn = ConnFalsa(fila=FILA, activos=propias[0], ultima_hora=propias[1], borradas=borradas)
+    with pytest.raises(limites.ReservaRechazada) as error:
+        await alta.crear_turno(
+            conn, **DATOS, estado="confirmed", limites=LIMITES, cuenta_de_canal=("telegram", "77"), ahora=AHORA
+        )
+    assert error.value.motivo == motivo
+    assert "escritura" not in conn.sentencias
+
+
+async def test_sin_limites_la_cuenta_del_canal_no_bloquea_ni_cuenta():
+    conn = ConnFalsa(fila=FILA, borradas=(99, 99))
+    await alta.crear_turno(conn, **DATOS, estado="confirmed", cuenta_de_canal=("telegram", "77"))
+    assert _palabras(conn) == ["savepoint", "lock", "escritura", "release"]
 
 
 async def test_con_pack_consume_una_sesion_despues_del_lock_y_antes_de_insertar():
@@ -244,6 +288,8 @@ def test_el_modulo_declara_todas_sus_sentencias():
         "SQL_INSERTAR_TURNO_CON_ID",
         "SQL_MOVER_TURNO",
         "SQL_LIBERAR_VENCIDOS",
+        "SQL_BLOQUEAR_CUENTA",
+        "SQL_CONTAR_RESERVAS_DE_FICHAS_BORRADAS",
     }
 
 
@@ -253,6 +299,9 @@ def test_toda_sentencia_filtra_por_tenant_id_explicito(nombre):
     if nombre == "SQL_LIBERAR_VENCIDOS":
         # Función de la base: resuelve el tenant desde el profesional y corre bajo RLS; no recibe tenant_id.
         assert re.search(r"release_expired_pending_overlaps\(\$1,", sql)
+    elif nombre == "SQL_CONTAR_RESERVAS_DE_FICHAS_BORRADAS":
+        # Función de la base: toma el negocio del contexto de la transacción; no recibe tenant_id.
+        assert re.search(r"contar_reservas_de_fichas_borradas\(\$1, \$2, \$3, \$4\)", sql)
     elif sql.lstrip().lower().startswith("insert"):
         assert "(tenant_id," in sql and "values ($1," in sql
     elif "pg_advisory_xact_lock" in sql:

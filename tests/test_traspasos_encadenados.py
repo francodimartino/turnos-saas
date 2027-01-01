@@ -6,6 +6,9 @@ creación (bien, respuesta perdida, proceso cortado antes de guardar, Google ca�
 fila encolada se procesa antes o después del traspaso siguiente, y cómo le va; y una cancelación en el medio. La
 limpieza diaria se modela acá con la regla de `calendar_scrub_debe_limpiarse` (la real es SQL).
 
+Aparte, con cada persona sin Calendar (nunca lo tuvo, o lo desconectó en el medio), ninguna limpieza queda anotada a
+nombre de quien nunca lo tuvo.
+
 También recorre el retiro del momento del traspaso con Google andando o caído, y que el enviador vuelva a anotar
 después, con otro motivo, lo de la persona anterior.
 
@@ -52,8 +55,11 @@ class Mundo:
         self.agendas: dict = {p: {} for p in (A, B, C)}
         self.en_vuelo: list = []
         self.filas: list = []
+        self.conectados_al_encolar: dict = {}
         self.anotadas: list = []
         self.servicio = Servicio(self, "bien")
+        self.conectados = {A, B, C}  # quienes tienen Google Calendar conectado ahora
+        self.nunca: set = set()  # quienes no lo tuvieron nunca: nada puede quedar anotado a su nombre
 
     def fila_del_turno(self):
         return {
@@ -103,6 +109,8 @@ class Servicio:
         self.m, self.suerte = mundo, suerte
 
     async def sincronizar_evento(self, profesional, evento):
+        if profesional not in self.m.conectados:
+            return ResultadoSync(AccionSync.SIN_CONEXION, None)
         agenda = self.m.agendas[profesional]
         if self.suerte == "caido":
             raise ErrorRedCalendar("sin red")
@@ -122,6 +130,8 @@ class Servicio:
     async def retirar_evento(self, profesional, ident):
         if not ident:
             return ResultadoSync(AccionSync.IGNORADO, None)
+        if profesional not in self.m.conectados:
+            return ResultadoSync(AccionSync.SIN_CONEXION, None)
         if self.suerte == "caido":
             raise ErrorRedCalendar("sin red")
         if self.m.agendas[profesional].get(ident) == "vivo":
@@ -159,7 +169,9 @@ class Conexion:
         t = self.m.turno
         if "encolar_aviso_negocio" in sql:
             params = args[1] if isinstance(args[1], str) else json.dumps(args[1])
-            self.m.filas.append({"tenant_id": TENANT, "id": uuid.uuid4(), "attempts": 0, "params": params})
+            fila = {"tenant_id": TENANT, "id": uuid.uuid4(), "attempts": 0, "params": params}
+            self.m.filas.append(fila)
+            self.m.conectados_al_encolar[fila["id"]] = set(self.m.conectados)
             return self.m.filas[-1]["id"]
         if "write_audit_log" in sql:
             accion, datos = args[0], json.loads(args[3])
@@ -173,13 +185,17 @@ class Conexion:
                 ]
             return uuid.uuid4()
         if "find_integration" in sql:
-            return _conexion_de(args[0])
+            return _conexion_de(args[0]) if args[0] in self.m.conectados else None
         if sql == enviador._SQL_GUARDAR:
             _, _, nuevo, previo, persona = args
             return self._guardar(nuevo, previo, persona) == "UPDATE 1"
         if sql == enviador._SQL_SOBRANTE:
-            _, evento, motivo, persona = args
+            outbox, evento, motivo, persona = args
             persona = persona or t["professional_id"]
+            # como `registrar_sobrante_calendar`: el de un traspaso no se anota de quien no pudo crear el evento
+            antes = self.m.conectados_al_encolar.get(outbox, set())
+            if motivo == "traspaso" and persona not in self.m.conectados | antes:
+                return True
             anotada = {"event_id": evento, "professional_id": str(persona), "motivo": motivo}
             self.m.anotadas.append({**anotada, "integration_id": str(_conexion_de(persona))})
             return True
@@ -212,7 +228,7 @@ def armar(monkeypatch):
 
     class Almacen:
         async def buscar(self, tipo, profesional):
-            return _conexion_de(profesional)
+            return _conexion_de(profesional) if profesional in mundo["m"].conectados else None
 
     monkeypatch.setattr(reasignacion.t, "leer_bloqueado", leer_bloqueado)
     monkeypatch.setattr(reasignacion, "pasar_turno", pasar_turno)
@@ -269,8 +285,11 @@ def _limpiar(m):
     """La limpieza diaria: una decisión por evento y conexión, con el turno como está."""
     t = m.turno
     de_quien = {str(_conexion_de(p)): p for p in m.agendas}
-    for evento, conexion in {(a["event_id"], a["integration_id"]) for a in m.anotadas}:
-        persona = de_quien[conexion]
+    assert not [a for a in m.anotadas if uuid.UUID(a["professional_id"]) in m.nunca], m.anotadas
+    for evento, conexion in {(a["event_id"], a.get("integration_id")) for a in m.anotadas}:
+        persona = de_quien.get(conexion)
+        if persona not in m.conectados:
+            continue  # sin conexión no hay con qué borrar: de lo desconectado se ocupa el retiro
         que = accion(
             turno_id=TURNO,
             estado=t["status"],
@@ -295,7 +314,7 @@ async def _anotar_tarde(m, sincronizador, antes):
         m.servicio = Servicio(m, "bien")
 
 
-async def _correr(m, destinos, creaciones, filas, retiros, tarde, cancela_tras):
+async def _correr(m, destinos, creaciones, filas, retiros, tarde, cancela_tras, desconecta=None):
     _fabrica_de.mundo = m
     sincronizador = enviador.SincronizadorCalendario(None, google=object(), cliente_http=None)
     await _panel_sincroniza(m, creaciones[0])
@@ -309,6 +328,8 @@ async def _correr(m, destinos, creaciones, filas, retiros, tarde, cancela_tras):
         if tarde:
             await _anotar_tarde(m, sincronizador, antes)
         m.aterrizar()  # lo que seguía en vuelo llega después de que se retiró
+        if desconecta is not None and desconecta[1] == i:
+            m.conectados.discard(desconecta[0])
         await _panel_sincroniza(m, creaciones[i + 1])
         if filas[i] != "despues":
             for fila in list(m.filas):
@@ -355,6 +376,45 @@ def test_al_final_queda_un_solo_evento_en_la_agenda_de_quien_tiene_el_turno(arma
     malos, total = asyncio.run(recorrer())
     assert total == len(list(_combinaciones(destinos)))
     assert malos == [], f"{len(malos)} de {total} combinaciones, por ejemplo {malos[:3]}"
+
+
+def _sin_calendario(destinos):
+    """Quién no tiene Calendar y desde cuándo: nunca lo tuvo, o lo desconectó después de un traspaso."""
+    for persona in sorted({A, *destinos}):
+        yield persona, None
+        yield from ((persona, i) for i in range(len(destinos)))
+
+
+@pytest.mark.parametrize("cadena", list(CADENAS))
+def test_quien_no_tiene_calendario_no_queda_con_eventos_ni_con_limpiezas_imposibles(armar, cadena):
+    destinos = CADENAS[cadena]
+    pasos = len(destinos)
+
+    async def recorrer():
+        malos = []
+        for (persona, desde), creaciones, filas, cancela_tras in itertools.product(
+            _sin_calendario(destinos),
+            itertools.product(CREACIONES, repeat=pasos + 1),
+            itertools.product(FILAS, repeat=pasos),
+            (None, *range(pasos)),
+        ):
+            m = armar()
+            if desde is None:
+                m.conectados.discard(persona)
+                m.nunca = {persona}
+            desconecta = None if desde is None else (persona, desde)
+            retiros = ("bien",) * pasos
+            await _correr(m, destinos, creaciones, filas, retiros, False, cancela_tras, desconecta)
+            actual = m.turno["professional_id"]
+            esperado = [actual] if m.turno["status"] == "confirmed" and actual in m.conectados else []
+            # lo de la agenda desconectada lo borra el retiro, que acá no se modela
+            vivos = [p for p, _ in m.vivos() if p in m.conectados]
+            if vivos != esperado:
+                malos.append((persona, desde, creaciones, filas, cancela_tras, m.vivos()))
+        return malos
+
+    malos = asyncio.run(recorrer())
+    assert malos == [], f"{len(malos)} combinaciones, por ejemplo {malos[:3]}"
 
 
 @pytest.mark.parametrize("creacion", ["en_vuelo", "cortado", "perdida"])
