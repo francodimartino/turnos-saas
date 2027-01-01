@@ -4,6 +4,7 @@
  * La sesión viaja en cookies HttpOnly que el backend pone y lee; acá solo se pide `credentials: "include"`.
  * El JavaScript nunca ve ni guarda un token.
  */
+import { avisarCambioDeSesion, escucharAvisos, hayAvisoSinVer, reiniciarAvisos } from "./avisoDeSesion";
 
 
 export class ErrorApi extends Error {
@@ -67,7 +68,7 @@ function dispararRefresh(ruta: string): boolean {
 let refreshEnCurso: Promise<boolean> | null = null;
 /** Tras un refresh fallido no se vuelve a intentar hasta que alguna petición salga bien (evita ráfagas contra el rate limit). */
 let sesionPerdida = false;
-let alPerderSesion: (() => void) | null = null;
+let alPerderSesion: ((porAviso: boolean) => void) | null = null;
 let sesiones = 0;
 
 /**
@@ -82,7 +83,7 @@ export function contarSesiones(): number {
 let cambiosEnCurso = 0;
 /** La persona de la sesión de esta pestaña, según la última vez que se le preguntó al servidor. */
 let persona: string | null = null;
-let alCambiarDePersona: (() => void) | null = null;
+let alCambiarDePersona: ((porAviso: boolean) => void) | null = null;
 /** La última persona conocida de la pestaña: sobrevive a un ingreso, hasta saber quién es quien ingresó. */
 let ultima: string | null = null;
 let alIngresarOtra: (() => void) | null = null;
@@ -102,6 +103,10 @@ export function registrarAlIngresarOtra(callback: () => void): () => void {
 }
 /** Las cookies se renovaron y todavía no se confirmó de quién son: hasta confirmarlo no sale ningún pedido. */
 let sinComprobar = false;
+/** La comprobación pendiente la pidió el aviso de otra pestaña. */
+let porAviso = false;
+/** Cuántos avisos llegaron: una respuesta pedida antes del último no alcanza para darlo por comprobado. */
+let avisos = 0;
 
 export function recordarPersona(userId: string): void {
   // Otra persona sin que mediara un 401 (la sesión se volvió a pedir por otro motivo): es otra sesión.
@@ -111,11 +116,11 @@ export function recordarPersona(userId: string): void {
   ultima = userId;
   if (encima) alIngresarOtra?.();
   persona = userId;
-  if (otra) alCambiarDePersona?.();
+  if (otra) alCambiarDePersona?.(false);
 }
 
 /** La app registra acá qué hacer cuando la sesión renovada es de otra persona (ingresó en otra pestaña). */
-export function registrarAlCambiarDePersona(callback: () => void): () => void {
+export function registrarAlCambiarDePersona(callback: (porAviso: boolean) => void): () => void {
   alCambiarDePersona = callback;
   return () => {
     if (alCambiarDePersona === callback) alCambiarDePersona = null;
@@ -144,9 +149,11 @@ function pedirRefresco(): Promise<Response> {
 function darPorPerdida(): void {
   sesionPerdida = true;
   sesiones += 1;
+  const aviso = porAviso;
   persona = null;
   sinComprobar = false;
-  alPerderSesion?.();
+  porAviso = false;
+  alPerderSesion?.(aviso);
 }
 
 /**
@@ -158,6 +165,7 @@ function darPorPerdida(): void {
  */
 async function comprobarPersona(sesion: number, puedeRenovar = true): Promise<boolean> {
   if (!sinComprobar) return true;
+  const alPreguntar = avisos;
   const r = await enviar("/auth/sesion", "GET", undefined);
   if (sesion !== sesiones) return false;
   if (r.ok) {
@@ -166,7 +174,10 @@ async function comprobarPersona(sesion: number, puedeRenovar = true): Promise<bo
     if (!esObjeto(actual) || typeof actual["user_id"] !== "string")
       throw new ErrorApi(0, "sin_conexion", "No se pudo conectar con el servidor");
     if (actual["user_id"] === persona) {
+      // Con otro aviso en el medio, la respuesta puede ser de antes.
+      if (alPreguntar !== avisos) return comprobarPersona(sesion, puedeRenovar);
       sinComprobar = false;
+      porAviso = false;
       return true;
     }
   } else if (r.status === 401 && puedeRenovar) {
@@ -179,8 +190,16 @@ async function comprobarPersona(sesion: number, puedeRenovar = true): Promise<bo
     darPorPerdida();
     return false;
   } else if (r.status !== 401 && r.status !== 403) throw await errorDeRespuesta(r);
+  else if (porAviso && r.status === 403) {
+    // En la otra pestaña falta el segundo factor y todavía no se sabe de quién es (puede ser la misma persona): no
+    // sale nada hasta que lo complete, que vuelve a avisar, o cancele.
+    const error = await errorDeRespuesta(r);
+    if (sesion !== sesiones) return false;
+    if (error.codigo === "mfa_requerida") throw error;
+  }
+  const aviso = porAviso;
   cambiarDeSesion();
-  alCambiarDePersona?.();
+  alCambiarDePersona?.(aviso);
   return false;
 }
 
@@ -207,7 +226,47 @@ export function cambiarDeSesion(): void {
   sesiones += 1;
   persona = null;
   sinComprobar = false;
+  porAviso = false;
   refreshEnCurso = null;
+}
+
+/** Otra pestaña ingresó o salió: hasta saber de quién es ahora la sesión, no sale ni se entrega nada de esta. */
+function anotarAviso(): void {
+  if (persona === null) return;
+  avisos += 1;
+  sinComprobar = true;
+  porAviso = true;
+}
+
+/** Pregunta enseguida, sin esperar a que la pantalla pida algo. Si no se puede saber, se repite antes del próximo pedido. */
+function comprobarPorAviso(): void {
+  if (porAviso && sinComprobar && cambiosEnCurso === 0) void renovarSesion().catch(() => undefined);
+}
+
+/** La app la llama al montar la sesión. Devuelve cómo dejar de escuchar. */
+export function escucharOtrasPestanas(): () => void {
+  return escucharAvisos(
+    () => {
+      anotarAviso();
+      comprobarPorAviso();
+    },
+    () => {
+      if (hayAvisoSinVer()) anotarAviso();
+      comprobarPorAviso();
+    },
+  );
+}
+
+/** Un pedido que cambia las cookies: se avisa al resto salvo que el servidor lo haya rechazado. */
+export async function avisandoAlResto<T>(pedido: () => Promise<T>): Promise<T> {
+  try {
+    const respuesta = await pedido();
+    avisarCambioDeSesion();
+    return respuesta;
+  } catch (e) {
+    if (!(e instanceof ErrorApi && e.estado >= 400 && e.estado < 500)) avisarCambioDeSesion();
+    throw e;
+  }
 }
 
 /**
@@ -219,7 +278,7 @@ export async function terminarRefresco(): Promise<void> {
 }
 
 /** La app registra acá qué hacer cuando el refresh falla (llevar al login). Devuelve cómo desregistrarse. */
-export function registrarAlPerderSesion(callback: () => void): () => void {
+export function registrarAlPerderSesion(callback: (porAviso: boolean) => void): () => void {
   alPerderSesion = callback;
   return () => {
     if (alPerderSesion === callback) alPerderSesion = null;
@@ -269,6 +328,7 @@ async function enviar(ruta: string, metodo: string, cuerpo: unknown): Promise<Re
 /** Hace la petición (con el refresh ante un 401) y devuelve la respuesta ya validada como `ok`. */
 async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<Response> {
   const sesion = sesiones;
+  if (persona !== null && hayAvisoSinVer()) anotarAviso();
   if (persona !== null && (refreshEnCurso || sinComprobar) && usaLaSesion(ruta)) await antesDeEnviar(sesion);
   let respuesta = await enviar(ruta, metodo, cuerpo);
   // El 401 llega antes de ejecutar nada, así que reintentar una vez cualquier método es seguro.
@@ -277,6 +337,18 @@ async function ejecutar(ruta: string, metodo: string, cuerpo: unknown): Promise<
       // Sin saber de quién es la pestaña no se puede asegurar que las cookies sigan siendo suyas: lo que escribe no sale.
       if (persona === null && metodo !== "GET") throw new ErrorApi(401, "sesion_cambiada", "La sesión cambió. Probá de nuevo.");
       respuesta = await enviar(ruta, metodo, cuerpo);
+    }
+  }
+  // Llegó con un aviso sin comprobar: no se entrega hasta saber de quién es la sesión. Si no se puede saber, lo leído se
+  // descarta; lo que se guardó ya está hecho y se informa.
+  if (respuesta.status !== 401 && sesion === sesiones && usaLaSesion(ruta)) {
+    if (persona !== null && hayAvisoSinVer()) anotarAviso();
+    if (porAviso && sinComprobar) {
+      try {
+        await antesDeEnviar(sesion);
+      } catch (e) {
+        if (metodo === "GET" && sesion === sesiones) throw e;
+      }
     }
   }
   if (sesion !== sesiones && dispararRefresh(ruta)) {
@@ -306,12 +378,14 @@ export async function solicitarSinContenido(ruta: string, { metodo = "GET", cuer
 
 /** Solo para tests: deja el módulo como recién cargado. */
 export function reiniciarEstadoDeRefresh(): void {
+  reiniciarAvisos();
   refreshEnCurso = null;
   sesionPerdida = false;
   alPerderSesion = null;
   cambiosEnCurso = 0;
   persona = null;
   sinComprobar = false;
+  porAviso = false;
   alCambiarDePersona = null;
   ultima = null;
   alIngresarOtra = null;

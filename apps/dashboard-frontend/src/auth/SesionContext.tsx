@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   contarSesiones,
+  escucharOtrasPestanas,
   ErrorApi,
   registrarAlCambiarDePersona,
   registrarAlIngresarOtra,
@@ -319,9 +320,10 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login. También
     // pasa al cargar sin haber ingresado: ahí la invitación anotada es de quien va a ingresar y se conserva.
     // `ultimaPersona` cubre la sesión que se leyó y venció antes de llegar a aplicarse.
+    // Si fue el aviso de otra pestaña, una invitación sin marcar puede ser de quien está ingresando allá: se conserva.
     () =>
-      registrarAlPerderSesion(() =>
-        limpiarSesion(huboSesion.current || invitacionConSesion() || ultimaPersona() !== null),
+      registrarAlPerderSesion((porAviso) =>
+        limpiarSesion(invitacionConSesion() || (!porAviso && (huboSesion.current || ultimaPersona() !== null))),
       ),
     [limpiarSesion],
   );
@@ -329,8 +331,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(
     // Ingresó otra persona en otra pestaña: no queda nada de la anterior y se carga la sesión que hay ahora.
     () =>
-      registrarAlCambiarDePersona(() => {
-        limpiarSesion(huboSesion.current || invitacionConSesion());
+      registrarAlCambiarDePersona((porAviso) => {
+        limpiarSesion(invitacionConSesion() || (!porAviso && huboSesion.current));
         setEstado({ estado: "cargando" });
         void resolverSesion().then(aplicarSiSigue);
       }),
@@ -351,6 +353,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);
+
+  useEffect(() => escucharOtrasPestanas(), []);
 
   const salir = useCallback(async () => {
     try {

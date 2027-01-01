@@ -32,10 +32,11 @@ describe("restricciones de seguridad del frontend", () => {
   });
 
   it("no usa localStorage ni sessionStorage para la sesión", () => {
-    // Ninguna excepción guarda credenciales: el negocio de la pestaña, la invitación que falta aceptar y la vista
-    // de la agenda. Cada una puede usar solo su almacenamiento, y solo en su archivo.
+    // Ninguna excepción guarda credenciales: el negocio de la pestaña, la invitación que falta aceptar, la vista de la
+    // agenda y la marca al azar del aviso entre pestañas. Cada una puede usar solo su almacenamiento, y solo en su archivo.
     const permitidos: Record<string, RegExp> = {
       [join("src", "api", "negocioActivo.ts")]: /localStorage/,
+      [join("src", "api", "avisoDeSesion.ts")]: /sessionStorage/,
       [join("src", "auth", "invitacionPendiente.ts")]: /sessionStorage/,
       [join("src", "paginas", "turnos", "preferenciasLocales.ts")]: /sessionStorage/,
     };
@@ -51,10 +52,11 @@ describe("restricciones de seguridad del frontend", () => {
     expect(codigo.match(/localStorage\.setItem\([^)]*\)/g)).toEqual(["localStorage.setItem(CLAVE_VISTA, vista)"]);
   });
 
-  it("localStorage solo lo usan la invitación pendiente y las preferencias, y la invitación guarda su id por 2 horas", () => {
+  it("localStorage solo lo usan el aviso entre pestañas, la invitación pendiente y las preferencias, y la invitación guarda su id por 2 horas", () => {
     const sinComentarios = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const usan = fuentes.filter((f) => /localStorage/.test(sinComentarios(f)));
     expect(usan.map((f) => relative(RAIZ, f).replaceAll("\\", "/")).sort()).toEqual([
+      "src/api/avisoDeSesion.ts",
       "src/auth/invitacionPendiente.ts",
       "src/paginas/turnos/preferenciasLocales.ts",
     ]);

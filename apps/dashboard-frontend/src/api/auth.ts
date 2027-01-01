@@ -1,4 +1,5 @@
-import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, avisandoAlResto, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
+import { avisarCambioDeSesion } from "./avisoDeSesion";
 import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
@@ -25,7 +26,7 @@ export type Negocio = Esquemas["NegocioOut"];
 /** Un pedido que abre sesión: si sale bien, lo pedido antes es de otra. */
 function ingresar<T>(ruta: string, cuerpo: unknown): Promise<T> {
   return cambiandoDeSesion(async () => {
-    const respuesta = await solicitar<T>(ruta, { metodo: "POST", cuerpo });
+    const respuesta = await avisandoAlResto(() => solicitar<T>(ruta, { metodo: "POST", cuerpo }));
     cambiarDeSesion();
     return respuesta;
   });
@@ -84,7 +85,7 @@ export function verificarMfa(
   factorId: string,
   codigo: string,
 ): Promise<Esquemas["MFAVerificadaOut"]> {
-  return solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } });
+  return avisandoAlResto(() => solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } }));
 }
 
 export function aceptarInvitacion(tokenHash: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
@@ -111,15 +112,18 @@ export function fijarContrasena(
   codigo?: string,
   turnstileToken?: string,
 ): Promise<Esquemas["FijarContrasenaOut"]> {
-  return solicitar("/auth/recuperar/confirmar", {
-    metodo: "POST",
-    cuerpo: {
-      token_hash: tokenHash,
-      password,
-      ...(codigo ? { codigo } : {}),
-      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-    },
-  });
+  // Cambiar la contraseña por el enlace cierra la sesión de este navegador.
+  return avisandoAlResto(() =>
+    solicitar("/auth/recuperar/confirmar", {
+      metodo: "POST",
+      cuerpo: {
+        token_hash: tokenHash,
+        password,
+        ...(codigo ? { codigo } : {}),
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+      },
+    }),
+  );
 }
 
 /** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
@@ -130,6 +134,7 @@ export function cerrarSesion(): Promise<void> {
       await solicitarSinContenido("/auth/logout", { metodo: "POST" });
     } finally {
       cambiarDeSesion();
+      avisarCambioDeSesion();
     }
   });
 }

@@ -146,7 +146,8 @@ describe("elegir negocio al ingresar", () => {
     // El panel pide los datos en un efecto, que corre después de pintar el encabezado.
     await waitFor(() => expect(backend.de("GET /local/settings").map((p) => p.negocio)).toEqual([SUR.id]));
     expect(window.sessionStorage.getItem("negocio-activo")).toBe(SUR.id);
-    expect(window.localStorage.length).toBe(0);
+    // Del negocio elegido, nada: solo la marca del aviso entre pestañas que dejó el ingreso.
+    expect(Object.keys(window.localStorage)).toEqual(["marca-de-sesion"]);
   });
 
   it("con uno solo entra directo y no muestra ningún selector", async () => {
