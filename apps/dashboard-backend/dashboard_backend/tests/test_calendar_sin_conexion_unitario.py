@@ -20,7 +20,8 @@ from dashboard_backend.tests.soporte_turnos import ConnTurnos, app_con_pool, fil
 
 TENANT = uuid.uuid4()
 STAFF = uuid.uuid4()
-ESPERA_MAX_SEG = 0.5
+# Con la conexión retenida, la segunda adquisición no llega nunca: el plazo largo solo decide cuánto tarda en fallar.
+ESPERA_MAX_SEG = 60  # solo para que un pool agotado no cuelgue la prueba
 
 
 class PoolUno:
@@ -62,7 +63,7 @@ class GoogleLento:
     async def _llamar(self):
         self.llamadas += 1
         self.en_uso_durante_la_llamada.append(self.pool.en_uso)
-        await asyncio.sleep(0.05)  # Google tarda
+        await asyncio.sleep(0)  # Google tarda: cede el control con la llamada abierta
         async with self.pool.acquire():  # otro uso concurrente del pool durante la espera
             pass
         await self.conn_fabrica.fetchval("select 1")  # lectura del refresh token, en su propia transacción corta

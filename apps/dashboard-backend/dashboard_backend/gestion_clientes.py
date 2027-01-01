@@ -48,7 +48,16 @@ MOTIVO_INESPERADO = "error_inesperado"
 SQLSTATE_PRIVILEGIO_INSUFICIENTE = "42501"
 SQLSTATE_UNICIDAD = "23505"
 
+# Lo de la ficha que solo ve quien puede ver turnos.
+DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
+
 _log = logging.getLogger("dashboard_backend.clientes")
+
+
+def ficha_visible(ficha: dict[str, Any], *, puede_ver: bool) -> dict[str, Any]:
+    """La ficha que se le entrega a quien la escribe: entera si puede ver turnos; si no, con `DATOS_PRIVADOS` en
+    null."""
+    return ficha if puede_ver else {**ficha, **dict.fromkeys(DATOS_PRIVADOS)}
 
 
 class ErrorCliente(Exception):

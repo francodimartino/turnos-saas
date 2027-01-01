@@ -92,10 +92,6 @@ def fabrica_calendario(request: Request) -> Any:
     return request.app.state.calendario
 
 
-# Lo de la ficha que solo ve quien puede ver turnos.
-DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
-
-
 async def _puede_ver(tx: Transaccion) -> bool:
     try:
         await verificar_permiso(tx.conn, tx.sesion, PERMISO_VER)
@@ -105,13 +101,13 @@ async def _puede_ver(tx: Transaccion) -> bool:
 
 
 async def _ficha_segun_permiso(tx: Transaccion, ficha: dict[str, Any]) -> dict[str, Any]:
-    """La ficha que responde una escritura: entera y contada como lectura para quien ve turnos; si no, sin sus datos
-    privados."""
-    if not await _puede_ver(tx):
-        return {**ficha, **dict.fromkeys(DATOS_PRIVADOS)}
-    sesion, cliente_id = tx.sesion, ficha["id"]
-    tx.tras_confirmar(lambda: eventos.lectura_cliente(sesion, cliente_id))
-    return ficha
+    """La ficha que responde una escritura, con lo que el permiso deja ver (`g.ficha_visible`); a quien ve turnos le
+    cuenta como lectura."""
+    puede_ver = await _puede_ver(tx)
+    if puede_ver:
+        sesion, cliente_id = tx.sesion, ficha["id"]
+        tx.tras_confirmar(lambda: eventos.lectura_cliente(sesion, cliente_id))
+    return g.ficha_visible(ficha, puede_ver=puede_ver)
 
 
 def _traducir(e: Exception) -> HTTPException:
