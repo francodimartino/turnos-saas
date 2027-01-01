@@ -13,7 +13,7 @@ import uuid
 from platform_calendar import AccionSync, ErrorCalendar, ErrorConfiguracionCalendar
 from platform_tenancy import tenant_tx
 from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
-from turnos_negocio.calendario_traspaso import ya_es_de_otra_persona, retirar_del_anterior
+from turnos_negocio.calendario_traspaso import retirar_del_anterior, ya_es_de_otra_persona
 
 from turnos_bot.compartido import accion_de_calendario
 from turnos_bot.despachador import AccionPosterior, Recursos

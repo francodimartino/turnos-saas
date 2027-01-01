@@ -24,7 +24,7 @@ from platform_calendar import AccionSync, ErrorCalendar, ErrorConfiguracionCalen
 from platform_tenancy import ConexionBajoDemanda
 from turnos_dominio import AvisoLiberado
 from turnos_negocio.calendario import id_evento_de_turno
-from turnos_negocio.calendario_traspaso import ya_es_de_otra_persona, retirar_del_anterior
+from turnos_negocio.calendario_traspaso import retirar_del_anterior, ya_es_de_otra_persona
 
 from dashboard_backend import turnos as t
 from dashboard_backend.avisos_turnos import (
