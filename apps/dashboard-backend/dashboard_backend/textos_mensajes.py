@@ -5,8 +5,11 @@ limpia antes de entrar al texto: sin caracteres de control ni de formato y en un
 ficha no llegan acá: ninguna función de este módulo las recibe.
 
 El nombre de la persona lo escribe quien reserva y WhatsApp vuelve clickeable lo que parezca una dirección: si tiene
-forma de enlace o de dominio, una arroba, barras o dos puntos, el texto saluda sin nombre. Es solo para el saludo: la
-ficha y lo que muestra el panel no cambian.
+forma de enlace o de dominio, una arroba, barras o dos puntos, el texto saluda sin nombre. También saluda sin nombre si
+el campo trae un teléfono (seis o más cifras en total, aunque haya además un nombre) o si la primera palabra, sin los
+signos de sus bordes, es un rótulo suelto ("Cel", "Tel", "Wa", "Nro") o lleva algo que no sea letras, apóstrofos,
+guiones o puntos. Los puntos repetidos o que se ven igual cuentan como uno. Es solo para el saludo: la ficha y lo que
+muestra el panel no cambian.
 """
 
 import re
@@ -25,7 +28,44 @@ _PARECE_DIRECCION = re.compile(r"[/\\@:]|[^\W_]\.[^\W\d_]{2}|\d+(?:\.\d+){3}")
 # dominio), las barras de fracción y de división y los dos puntos de proporción y modificador.
 _SIGNOS_PARECIDOS = str.maketrans("\u3002\u2044\u2215\u29f8\u2236\ua789", ".///::")
 # Letras y símbolos que no se ven (rellenos hangul y patrón braille vacío). Las marcas combinantes se descartan aparte.
-_INVISIBLES = frozenset("\u115f\u1160\u2800")
+_INVISIBLES = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+# Marcas que no cambian lo que se ve: el unidor de grafemas y los selectores de variación.
+_MARCAS_INVISIBLES = re.compile("[\u034f\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# Lo que se ve como uno o varios puntos: guía de uno y de dos, suspensivos y los puntos de otro ancho.
+_PUNTOS_PARECIDOS = str.maketrans(dict.fromkeys("\u2024\u2025\u2026\u3002\ufe52\uff0e\uff61", "."))
+_PUNTOS_REPETIDOS = re.compile(r"\.{2,}")
+# Lo que puede acompañar a las letras de un nombre ("D'Angelo", "O’Connor", "Pérez-Gómez", "J.P.", "Gal·la").
+_SIGNOS_DE_UN_NOMBRE = frozenset("'\u2019-.\u00b7")
+# Con seis cifras o más, en total y con o sin separadores, el campo trae un teléfono.
+_CIFRAS_DE_UN_TELEFONO = 6
+# Los signos que se quitan de los dos bordes de la primera palabra.
+_SIGNOS_DE_BORDE = ".-'\u2019\u00b7,;:"
+# Rótulos de teléfono que quedaron sin el número ("Cel").
+_ROTULOS_DE_TELEFONO = frozenset(
+    [
+        "cel",
+        "celu",
+        "celular",
+        "tel",
+        "telefono",
+        "teléfono",
+        "fono",
+        "movil",
+        "móvil",
+        "wsp",
+        "wpp",
+        "wapp",
+        "whatsapp",
+        "tlf",
+        "tfno",
+        "wa",
+        "wp",
+        "wasap",
+        "nro",
+        "numero",
+        "número",
+    ]
+)
 
 
 def limpio(valor: str | None) -> str:
@@ -40,12 +80,42 @@ def _parece_direccion(nombre: str) -> bool:
     """Si el nombre tiene forma de enlace, dominio o correo, aun escrito con signos de otro ancho o con invisibles."""
     normalizado = limpio(unicodedata.normalize("NFKC", nombre)).translate(_SIGNOS_PARECIDOS)
     visible = "".join(c for c in normalizado if c not in _INVISIBLES and unicodedata.category(c) not in ("Mn", "Me"))
-    return _PARECE_DIRECCION.search(visible) is not None
+    return _PARECE_DIRECCION.search(_PUNTOS_REPETIDOS.sub(".", visible)) is not None
+
+
+def _es_un_nombre(palabra: str) -> bool:
+    """Letras, con sus tildes, y a lo sumo apóstrofos, guiones o puntos; al menos una letra."""
+    tras_una_letra = False
+    for c in palabra:
+        if c.isalpha():
+            tras_una_letra = True
+        elif not (tras_una_letra and unicodedata.category(c) in ("Mn", "Mc")):
+            if c not in _SIGNOS_DE_UN_NOMBRE:
+                return False
+            tras_una_letra = False
+    return any(c.isalpha() for c in palabra)
+
+
+def _nombre_de_pila(nombre: str | None) -> str:
+    """La primera palabra del nombre, sin invisibles, con los puntos repetidos en uno y sin signos en los bordes (el
+    saludo pone su punto). Vacía si el campo trae un teléfono o parece una dirección, o si esa palabra no sirve para
+    saludar."""
+    cifras = sum(c.isdigit() for c in unicodedata.normalize("NFKC", nombre or ""))
+    if cifras >= _CIFRAS_DE_UN_TELEFONO or _parece_direccion(nombre or ""):
+        return ""
+    visible = _MARCAS_INVISIBLES.sub("", "".join(c for c in limpio(nombre) if c not in _INVISIBLES))
+    partes = _PUNTOS_REPETIDOS.sub(".", visible.translate(_PUNTOS_PARECIDOS)).split()
+    if not partes:
+        return ""
+    palabra = partes[0].strip(_SIGNOS_DE_BORDE)
+    if unicodedata.normalize("NFKC", palabra).casefold() in _ROTULOS_DE_TELEFONO:
+        return ""
+    return palabra if _es_un_nombre(palabra) else ""
 
 
 def _saludo(nombre: str | None) -> str:
-    partes = [] if _parece_direccion(nombre or "") else limpio(nombre).split()
-    return f"Hola {partes[0]}." if partes else "Hola."
+    de_pila = _nombre_de_pila(nombre)
+    return f"Hola {de_pila}." if de_pila else "Hola."
 
 
 def _cuando(inicio: datetime) -> str:

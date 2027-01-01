@@ -118,6 +118,24 @@ for update
 # El máximo de la columna `notas` (check `end_customers_notas_largo`).
 MAX_LARGO_NOTAS = 1000
 
+# Lo que hace falta para anticipar con qué email queda la ficha al unir $2 (la que queda) con $3.
+SQL_FICHAS_PARA_UNIR = """
+select id, email, deleted_at from public.end_customers
+where tenant_id = $1 and id = any($2::uuid[])
+"""
+# En el orden en que la unión elige entre varios canales verificados: el más viejo y, a igual fecha, por id.
+SQL_CANALES_VERIFICADOS = """
+select end_customer_id, canal, identificador from public.canales_cliente
+where tenant_id = $1 and end_customer_id = any($2::uuid[]) and verificado_at is not null
+order by created_at, id
+"""
+# El email con el que quedaría la ficha ($2) ya es el de una tercera: la unión se rechaza.
+SQL_EMAIL_DE_UNA_TERCERA = """
+select 1 from public.end_customers
+where tenant_id = $1 and lower(email) = lower($2) and id <> all($3::uuid[])
+limit 1
+"""
+
 # SQLSTATE propios de `unir_end_customers`.
 UNION_FICHA_INEXISTENTE = "UF001"
 UNION_FICHA_ANONIMIZADA = "UF002"
@@ -146,6 +164,19 @@ def normalizar_email(valor: str) -> str:
     ):
         raise ErrorEmailInvalido("El email no es válido")
     return email
+
+
+def email_tras_unir(email_queda: str | None, email_absorbida: str | None, verificados: list[str]) -> str | None:
+    """El email con el que queda la ficha al unir, y por lo tanto el único con el que se entra desde la web.
+
+    Repite la regla de `unir_end_customers_core`: manda un canal de email verificado de cualquiera de las dos (entre
+    varios, el que ya es el email de la que queda y, si no, el primero de `verificados`); sin ninguno, el de la que
+    queda; si le falta, el de la otra. La prueba de integración de `/clientes/{id}/unir` la compara con la unión real.
+    """
+    propio = (email_queda or "").lower()
+    if verificados:
+        return propio if propio in verificados else verificados[0]
+    return email_queda if email_queda is not None else email_absorbida
 
 
 class ErrorExtraData(ValueError):

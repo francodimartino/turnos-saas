@@ -11,6 +11,7 @@ from turnos_dominio import enlace_turno as dominio
 
 from web_backend import consultas_acceso, dependencias, enlace_turno, reservas, tope_enlaces
 from web_backend.tests import test_aviso_hueco_unitario as hueco
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG, en_fila, hasta_que
 from web_backend.tests.soporte import CLAVE_HMAC, TENANT_A, app_de_prueba
 from web_backend.tests.test_enlace_turno_unitario import _pedir
 from web_backend.tests.test_reservas_unitario import IP
@@ -65,14 +66,19 @@ async def test_muchos_pedidos_de_una_ip_con_su_enlace_no_dejan_sin_conexion_a_ot
     app, _ = app_de_prueba()
     base, conexiones = BaseSimulada(), asyncio.Semaphore(CONEXIONES)
     soltar = asyncio.Event()
+    retenidos, sin_conexion = 0, False
 
     @asynccontextmanager
     async def transaccion(_pool, _tenant_id):
+        nonlocal sin_conexion
+        sin_conexion = sin_conexion or conexiones.locked()
         async with conexiones, base.transaccion() as conn:
             yield conn
 
     async def ver(_conn, *, tenant_id, **_):
+        nonlocal retenidos
         if tenant_id == TENANT_A:
+            retenidos += 1
             await soltar.wait()  # el pedido sigue en curso, con su conexión
         raise enlace_turno.EnlaceNoDisponible
 
@@ -80,10 +86,15 @@ async def test_muchos_pedidos_de_una_ip_con_su_enlace_no_dejan_sin_conexion_a_ot
     monkeypatch.setattr(enlace_turno, "ver", ver)
     muchos = [asyncio.create_task(_pedir(app, TOKEN)) for _ in range(4 * CONEXIONES)]
     try:
-        await asyncio.wait(muchos, timeout=1)
+        # Cada pedido de la IP queda retenido con su conexión, en fila por un lugar o respondido; o alguno encuentra
+        # el pool sin conexiones.
+        await hasta_que(lambda: sin_conexion or retenidos + en_fila(app) + sum(p.done() for p in muchos) == len(muchos))
+        assert not sin_conexion, "los pedidos de una IP agotaron el pool"
         # El otro negocio consigue conexión y responde sin esperar a los de la IP que acapara.
-        otro = await asyncio.wait_for(_pedir(app, TOKEN, slug="luna", ip="203.0.113.99"), timeout=2)
+        pedido = _pedir(app, TOKEN, slug="luna", ip="203.0.113.99")
+        otro = await asyncio.wait_for(pedido, timeout=CORTE_SI_SE_CUELGA_SEG)
         assert otro.status_code == 404
+        assert not sin_conexion
         assert not base.candado.locked()
     finally:
         soltar.set()
@@ -113,8 +124,9 @@ async def test_los_intentos_fallidos_simultaneos_no_pasan_el_tope(de):
 class ConnConCandados:
     """El doble en memoria, con un candado simulado por clave que dura lo que la transacción."""
 
-    def __init__(self, real, candados):
+    def __init__(self, real, candados, ajenos=(), retenida=None):
         self.real, self.candados, self.tomados = real, candados, []
+        self.ajenos, self.retenida = ajenos, retenida
 
     def __getattr__(self, nombre):
         return getattr(self.real, nombre)
@@ -126,6 +138,8 @@ class ConnConCandados:
         candado = self.candados.setdefault(args[0], asyncio.Lock())
         if sql == intento and candado.locked():
             return False
+        if candado.locked() and args[0] in self.ajenos:
+            self.retenida.set()  # se queda esperando un candado ajeno con la conexión tomada
         await candado.acquire()
         self.tomados.append(candado)
         return True
@@ -145,12 +159,13 @@ async def test_con_los_candados_de_la_red_ocupados_las_rutas_de_hueco_no_retiene
     for clave in ajenos:  # otra transacción de la misma red los tiene
         candados[clave] = asyncio.Lock()
         await candados[clave].acquire()
+    retenida = asyncio.Event()
 
     @asynccontextmanager
     async def transaccion(_pool, tenant_id):
         async with conexiones:
             pool.conn.acceso.tenant_del_contexto = str(tenant_id)
-            conn = ConnConCandados(pool.conn, candados)
+            conn = ConnConCandados(pool.conn, candados, ajenos, retenida)
             try:
                 yield conn
             finally:
@@ -164,11 +179,17 @@ async def test_con_los_candados_de_la_red_ocupados_las_rutas_de_hueco_no_retiene
 
     muchos = [asyncio.create_task(pedir()) for _ in range(4 * CONEXIONES)]
     try:
-        _, sin_terminar = await asyncio.wait(muchos, timeout=2)
-        assert sin_terminar == set()
+        # Nadie suelta los candados ajenos: todos terminan igual, sin haberlos esperado.
+        await hasta_que(lambda: retenida.is_set() or all(t.done() for t in muchos))
+        assert not retenida.is_set(), "un pedido espera un candado ajeno con una conexión tomada"
         estados = {t.result().status_code for t in muchos}
         assert esperado in estados and estados <= {esperado, 429}  # 429: además, el máximo de pedidos en curso
-        otro = await asyncio.wait_for(hueco._leer(app, "A" * 43, slug="luna", ip="203.0.113.99"), timeout=2)
+        # Terminados, no queda ninguna conexión, candado propio ni lugar de la IP tomado.
+        assert conexiones._value == CONEXIONES
+        assert [clave for clave, candado in candados.items() if candado.locked()] == ajenos
+        assert app.state.pedidos_simultaneos.cantidad_claves() == 0
+        pedido = hueco._leer(app, "A" * 43, slug="luna", ip="203.0.113.99")
+        otro = await asyncio.wait_for(pedido, timeout=CORTE_SI_SE_CUELGA_SEG)
         assert otro.status_code == 404
     finally:
         for tarea in muchos:

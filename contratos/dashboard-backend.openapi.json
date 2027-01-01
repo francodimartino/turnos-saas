@@ -5027,6 +5027,31 @@
         "title": "TurnosFuturosOut",
         "type": "object"
       },
+      "UnionAnticipadaOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "en_conflicto": {
+            "title": "En Conflicto",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "en_conflicto"
+        ],
+        "title": "UnionAnticipadaOut",
+        "type": "object"
+      },
       "UnionClientes": {
         "properties": {
           "absorber_id": {
@@ -6254,6 +6279,57 @@
       }
     },
     "/clientes/{cliente_id}/unir": {
+      "get": {
+        "operationId": "anticipar_union_clientes__cliente_id__unir_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cliente_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Cliente Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "absorber_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Absorber Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnionAnticipadaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Anticipar Union",
+        "tags": [
+          "clientes"
+        ]
+      },
       "post": {
         "operationId": "unir_clientes__cliente_id__unir_post",
         "parameters": [

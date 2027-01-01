@@ -955,3 +955,104 @@ async def test_la_lista_y_la_ficha_traen_las_visitas_solo_del_negocio_de_la_sesi
     otra = (await http(app).get(f"/clientes/{de_b}", headers=_h(escenario, "b_owner", "b", escribe=False))).json()
     assert (otra["visitas"], otra["ultima_visita"]) == (0, None)
     assert otra["proximo_turno"] is not None
+
+
+# --- con qué email se va a entrar después de unir ----------------------------------------------------------------
+
+# Cómo puede estar el email de una ficha: (columna, canales de email `(cuál, verificado)`), del más viejo al más nuevo.
+ESTADOS_DE_EMAIL = {
+    "sin_email": (None, ()),
+    "solo_columna": ("propio", ()),
+    "declarado": ("propio", (("propio", False),)),
+    "verificado": ("propio", (("propio", True),)),
+    "verificado_otro": ("propio", (("otro", True),)),
+    "solo_canal": (None, (("otro", True),)),
+    "dos_verificados": ("propio", (("otro", True), ("propio", True))),
+}
+
+
+async def _ficha_con_email(db, tenant, estado, marca):
+    columna, canales = ESTADOS_DE_EMAIL[estado]
+    emails = {"propio": f"propio-{marca}@correo.com", "otro": f"otro-{marca}@correo.com"}
+    ficha = await db.fetchval(
+        "insert into public.end_customers (tenant_id, name, email) values ($1, $2, $3) returning id",
+        tenant,
+        marca,
+        emails.get(columna),
+    )
+    for i, (cual, verificado) in enumerate(canales):
+        await db.execute(
+            "insert into public.canales_cliente (tenant_id, end_customer_id, canal, identificador, verificado_at, "
+            "created_at) values ($1, $2, 'email', $3, case when $4::boolean then now() end, "
+            "now() - make_interval(days => $5))",
+            tenant,
+            ficha,
+            emails[cual],
+            verificado,
+            10 - i,
+        )
+    return ficha
+
+
+async def _anticipar(app, escenario, queda, otra, quien="owner", tenant="a"):
+    return await http(app).get(
+        f"/clientes/{queda}/unir?absorber_id={otra}", headers=_h(escenario, quien, tenant, escribe=False)
+    )
+
+
+async def test_el_email_anticipado_es_el_que_deja_la_union_real(dashboard, escenario, db_superuser):
+    app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard))
+    a = escenario["a"]
+    rechazadas = unidas = 0
+    for i, de_queda in enumerate(ESTADOS_DE_EMAIL):
+        for j, de_otra in enumerate(ESTADOS_DE_EMAIL):
+            caso = f"{de_queda} + {de_otra}"
+            queda = await _ficha_con_email(db_superuser, a, de_queda, f"q{i}{j}")
+            otra = await _ficha_con_email(db_superuser, a, de_otra, f"o{i}{j}")
+
+            anticipo = await _anticipar(app, escenario, queda, otra)
+            assert anticipo.status_code == 200, f"{caso}: {anticipo.text}"
+            union = await _unir(app, escenario, queda, otra, quien="owner")
+
+            if anticipo.json()["en_conflicto"]:
+                assert anticipo.json()["email"] is None, caso
+                assert (union.status_code, union.json()["detail"]["codigo"]) == (409, "canal_en_conflicto"), caso
+                rechazadas += 1
+            else:
+                assert union.status_code == 200, f"{caso}: {union.text}"
+                real = await db_superuser.fetchval("select email from public.end_customers where id = $1", queda)
+                assert anticipo.json()["email"] == real, caso
+                unidas += 1
+    # Hay conflicto solo cuando las dos tienen un email verificado: 4 estados de cada lado.
+    assert (rechazadas, unidas) == (16, 33)
+
+
+async def test_anticipa_que_el_email_verificado_ya_es_de_una_tercera_ficha(dashboard, escenario, db_superuser):
+    app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard))
+    a = escenario["a"]
+    queda = await _ficha(db_superuser, a, "+5491155500301", "Queda")
+    otra = await _ficha(db_superuser, a, "+5491155500302", "Otra", canales=[("email", "tomado@correo.com", True)])
+    await _ficha(db_superuser, a, "+5491155500303", "Tercera", email="tomado@correo.com")
+
+    anticipo = await _anticipar(app, escenario, queda, otra)
+    assert anticipo.json() == {"email": None, "en_conflicto": True}
+    assert (await _unir(app, escenario, queda, otra)).status_code == 409
+
+
+async def test_anticipar_respeta_permisos_negocio_y_estado_de_las_fichas(dashboard, escenario, db_superuser):
+    app, _, _ = app_clientes(pool=_PoolDeUnaConexion(dashboard))
+    a = escenario["a"]
+    queda = await _ficha(db_superuser, a, "+5491155500311", "Queda", "queda@correo.com")
+    otra = await _ficha(db_superuser, a, "+5491155500312", "Otra", "otra@correo.com")
+
+    sin_permiso = await _anticipar(app, escenario, queda, otra, quien="sin")
+    assert sin_permiso.status_code == 403 and "correo.com" not in sin_permiso.text
+    ajeno = await _anticipar(app, escenario, queda, otra, quien="b_owner", tenant="b")
+    assert ajeno.status_code == 404 and "correo.com" not in ajeno.text
+    assert (await _anticipar(app, escenario, queda, queda)).status_code == 422
+    con_lectura = await _anticipar(app, escenario, queda, otra, quien="lectura")
+    assert con_lectura.json() == {"email": "queda@correo.com", "en_conflicto": False}
+
+    assert (await _unir(app, escenario, queda, otra)).status_code == 200
+    anonimizada = await _anticipar(app, escenario, queda, otra)
+    assert (anonimizada.status_code, anonimizada.json()["detail"]["codigo"]) == (409, "cliente_anonimizado")

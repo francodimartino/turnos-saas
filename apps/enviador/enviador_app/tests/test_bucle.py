@@ -7,7 +7,16 @@ import uuid
 
 from enviador_app.bucle import Contadores, Enviador
 from enviador_app.procesador import ResultadoCanal, SalidaFila
-from enviador_app.tests.soporte import EMAIL_CLIENTE, Mundo, Reportes, fila
+from enviador_app.tests.soporte import (
+    CORTE_SI_SE_CUELGA_SEG,
+    EMAIL_CLIENTE,
+    Mundo,
+    Reportes,
+    esperan,
+    fila,
+    hasta,
+    observar_semaforos,
+)
 
 TENANT = uuid.uuid4()
 
@@ -147,30 +156,30 @@ async def test_el_plazo_de_la_fila_la_corta_y_las_demas_siguen():
     class Lento(ProcesadorFalso):
         async def procesar(self, fila_, credenciales):
             if fila_["id"] == filas[0]["id"]:
-                await asyncio.sleep(10)
+                await asyncio.sleep(3600)
             return await super().procesar(fila_, credenciales)
 
     reportes = Reportes()
     proc = Lento()
-    env = _enviador(m, proc, reportes, plazo_fila_seg=0.05)
-    await env.ciclo(asyncio.Event())
+    # Holgado: la otra fila tiene que terminar dentro del plazo también con la máquina cargada.
+    env = _enviador(m, proc, reportes, plazo_fila_seg=5.0)
+    await asyncio.wait_for(env.ciclo(asyncio.Event()), CORTE_SI_SE_CUELGA_SEG)
     assert (env.contadores.enviadas, env.contadores.fallos) == (1, 1)
     assert proc.agotadas == [filas[0]["id"]]  # se le pide cerrar según lo entregado (en el último reclamo)
     assert reportes.items[0][1]["motivo"] == "plazo_agotado"
 
 
-async def test_la_concurrencia_esta_acotada():
+async def test_la_concurrencia_esta_acotada(monkeypatch):
+    cupos = observar_semaforos(monkeypatch)
     m = Mundo()
     m.cola = _filas(6)
 
-    class Medido(ProcesadorFalso):
-        async def procesar(self, fila_, credenciales):
-            await asyncio.sleep(0.02)
-            return await super().procesar(fila_, credenciales)
-
-    proc = Medido()
+    proc = ProcesadorFalso(bloqueo=asyncio.Event())
     env = _enviador(m, proc, lote=6, concurrencia=2)
-    await env.ciclo(asyncio.Event())
+    ciclo = asyncio.ensure_future(env.ciclo(asyncio.Event()))
+    await hasta(lambda: proc.en_curso + esperan(*cupos) == 6)  # las seis llegaron: en curso o esperando cupo
+    proc.bloqueo.set()
+    await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG)
     assert env.contadores.enviadas == 6 and proc.maximo_en_curso <= 2
 
 
@@ -233,27 +242,36 @@ async def test_una_nueva_racha_de_errores_se_vuelve_a_reportar():
 async def test_pedir_detener_durante_la_espera_corta_la_espera_y_termina():
     m = Mundo()
     detener = asyncio.Event()
-    env = _enviador(m, ProcesadorFalso(), intervalo_seg=30.0, espera_maxima_seg=60.0)
+    env = _enviador(m, ProcesadorFalso(), intervalo_seg=3600.0, espera_maxima_seg=3600.0)
     tarea = asyncio.ensure_future(env.correr(detener))
-    await asyncio.sleep(0.05)
+    await hasta(lambda: m.reclamos and env.ultimo_ciclo is not None)
+    await hasta(lambda: detener._waiters)  # el bucle ya está en la espera
     detener.set()
-    await asyncio.wait_for(tarea, 2)  # no espera los 30 s
+    await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)  # no espera la hora
 
 
-async def test_sigterm_a_mitad_de_lote_termina_la_fila_en_curso_y_devuelve_las_que_no_empezaron():
+async def test_sigterm_a_mitad_de_lote_termina_la_fila_en_curso_y_devuelve_las_que_no_empezaron(monkeypatch):
+    cupos = observar_semaforos(monkeypatch)
+    plazos, wait = [], asyncio.wait
+
+    async def wait_observado(tareas, **kwargs):
+        plazos.append(kwargs.get("timeout"))
+        return await wait(tareas, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", wait_observado)
     m = Mundo()
     m.cola = filas = _filas(3)
     bloqueo = asyncio.Event()
     proc = ProcesadorFalso(bloqueo=bloqueo)
     detener = asyncio.Event()
-    env = _enviador(m, proc, lote=3, concurrencia=1, plazo_apagado_seg=2.0)
+    env = _enviador(m, proc, lote=3, concurrencia=1, plazo_apagado_seg=3600.0)
     ciclo = asyncio.ensure_future(env.ciclo(detener))
-    await asyncio.sleep(0.05)
+    await hasta(lambda: proc.vistas and esperan(*cupos) == 2)
     assert len(proc.vistas) == 1  # la primera está en curso; las otras esperan su turno
     detener.set()
-    await asyncio.sleep(0.05)
+    await hasta(lambda: 3600.0 in plazos)  # el bucle vio el apagado y espera a la fila en curso
     bloqueo.set()  # la fila en curso termina dentro del plazo de apagado
-    assert await asyncio.wait_for(ciclo, 3) == 3
+    assert await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG) == 3
     assert proc.vistas == [filas[0]["id"]]  # las otras dos nunca empezaron
     assert sorted(proc.liberadas) == sorted(f["id"] for f in filas[1:])
     assert (env.contadores.enviadas, env.contadores.liberadas) == (1, 2)
@@ -267,9 +285,9 @@ async def test_sigterm_con_una_fila_que_no_termina_la_cancela_vencido_el_plazo_y
     reportes = Reportes()
     env = _enviador(m, proc, reportes, lote=2, concurrencia=1, plazo_apagado_seg=0.1)
     ciclo = asyncio.ensure_future(env.ciclo(detener))
-    await asyncio.sleep(0.05)
+    await hasta(lambda: proc.vistas)
     detener.set()
-    await asyncio.wait_for(ciclo, 3)
+    await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG)
     assert sorted(proc.liberadas) == sorted(f["id"] for f in filas)
     assert env.contadores.enviadas == 0 and env.contadores.fallos == 0 and reportes.items == []
     assert proc.en_curso == 0  # la tarea cancelada terminó
@@ -284,11 +302,12 @@ async def test_si_devolver_las_filas_falla_el_apagado_igual_termina():
             raise RuntimeError("base caída")
 
     detener = asyncio.Event()
-    env = _enviador(m, SinLiberar(bloqueo=asyncio.Event()), lote=2, concurrencia=1, plazo_apagado_seg=0.05)
+    proc = SinLiberar(bloqueo=asyncio.Event())
+    env = _enviador(m, proc, lote=2, concurrencia=1, plazo_apagado_seg=0.05)
     ciclo = asyncio.ensure_future(env.ciclo(detener))
-    await asyncio.sleep(0.05)
+    await hasta(lambda: proc.vistas)
     detener.set()
-    await asyncio.wait_for(ciclo, 3)
+    await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG)
     assert env.contadores.liberadas == 0
 
 

@@ -532,7 +532,7 @@ async def test_la_respuesta_completa_del_turno_reemplaza_a_la_provisional():
     _alta_turno(conn)
     cuerpo = _cuerpo_turno()
     primera = asyncio.create_task(http(app).post("/turnos", json=cuerpo, headers=_h()))
-    await asyncio.wait_for(calendario.llego.wait(), 10)
+    await asyncio.wait_for(calendario.llego.wait(), 60)  # solo para que no se cuelgue
     # el turno ya está creado y lo guardado es provisional (202): todavía no es una respuesta que se pueda repetir
     guardada = conn.claves[(TENANT, STAFF, CLAVE)]
     assert len(conn.turnos_insertados) == 1
@@ -557,7 +557,7 @@ async def test_un_segundo_pedido_con_el_turno_creado_y_la_respuesta_sin_guardar_
     _alta_turno(conn)
     cuerpo = _cuerpo_turno()
     primera = asyncio.create_task(http(app).post("/turnos", json=cuerpo, headers=_h()))
-    await asyncio.wait_for(calendario.llego.wait(), 10)
+    await asyncio.wait_for(calendario.llego.wait(), 60)  # solo para que no se cuelgue
     segunda = await http(app).post("/turnos", json=cuerpo, headers=_h())
     assert segunda.status_code == 409, segunda.text
     assert segunda.json()["detail"]["codigo"] == "pedido_en_curso"
