@@ -84,6 +84,14 @@ class UnionClientesOut(BaseModel):
     registros_envio: int
 
 
+class UnionAnticipadaOut(BaseModel):
+    """Lo que pasaría al unir dos fichas, antes de unirlas."""
+
+    # El único email con el que se va a poder entrar desde la web; null si no hay ninguno o si no se pueden unir.
+    email: str | None
+    en_conflicto: bool
+
+
 class CalendarioLimpiezaOut(BaseModel):
     """Resultado de limpiar Google Calendar tras anonimizar; `eventos` y `no_limpiados` son null si la etapa falló."""
 

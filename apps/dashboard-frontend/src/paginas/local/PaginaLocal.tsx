@@ -173,7 +173,7 @@ function FormularioLocal({ settings, puedeEditar, esOwner, alRever }: PropsFormu
       <fieldset className="ajustes-tarjeta" disabled={!puedeEditar || enviando}>
         <div className="ajustes-pila local-extras" role="group" aria-label="Datos adicionales de clientes">
           <h2>Datos adicionales de clientes</h2>
-          <p>Campos extra que se piden o cargan al registrar a un cliente (por ejemplo, obra social). {AVISO_DATOS_SENSIBLES}</p>
+          <p>Campos extra que se piden o cargan al registrar a un cliente. Por ejemplo: cómo nos conoció. {AVISO_DATOS_SENSIBLES}</p>
           {extras.map((x, i) => (
             <div className="local-extra" key={i}>
               <input

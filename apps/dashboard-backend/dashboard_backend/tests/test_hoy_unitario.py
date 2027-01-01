@@ -295,6 +295,18 @@ async def test_sin_confirmar_son_solo_los_que_todavia_no_empezaron():
     assert [d["customer_name"] for d in tarea["destinatarios"]] == ["Futuro"]
 
 
+async def test_sin_confirmar_no_lista_a_quien_pidio_cambiar_el_horario():
+    conn = ConnHoy()
+    ana = conn.profesional("Ana", (9, 18))
+    pidio = conn.turno(ana, hora(15), hora(16), nombre="Pidió cambio", recordatorios=1)
+    pidio["propuesto_inicio"], pidio["propuesto_fin"] = hora(17), hora(18)
+    conn.turno(ana, hora(16), hora(17), nombre="Falta", recordatorios=1)
+
+    tarea = _tarea(await _ver(conn), "confirmar")
+
+    assert (tarea["cantidad"], [d["customer_name"] for d in tarea["destinatarios"]]) == (1, ["Falta"])
+
+
 async def test_sin_nadie_por_confirmar_no_hay_tarea_y_la_de_recuperar_ocupa_el_lugar():
     conn = ConnHoy()
     ana = conn.profesional("Ana", (9, 18))

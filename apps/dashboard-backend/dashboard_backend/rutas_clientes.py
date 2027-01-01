@@ -8,6 +8,7 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
                                            (cada ficha entregada, en el listado o el detalle, cuenta para la alerta
                                            de lectura masiva)
   POST  /clientes, PATCH /clientes/{id}    `manage_customers`  (alta y corrección de datos)
+  GET   /clientes/{id}/unir                `view_bookings`     (con qué email quedaría la ficha al unirla con otra)
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona)
   POST  /clientes/{id}/telefono/confirmar  `manage_customers`  (dar por comprobado un teléfono escrito en la web; el
                                            409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`)
@@ -68,6 +69,7 @@ from dashboard_backend.respuestas_clientes import (
     ClienteFichaOut,
     ClienteOut,
     ListaClientesOut,
+    UnionAnticipadaOut,
     UnionClientesOut,
 )
 
@@ -229,6 +231,17 @@ async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) ->
     except _ERRORES as e:
         raise _traducir(e) from None
     return await _ficha_segun_permiso(tx, ficha)
+
+
+@router.get("/{cliente_id}/unir", response_model=UnionAnticipadaOut)
+async def anticipar_union(cliente_id: uuid.UUID, absorber_id: uuid.UUID, tx: Ver) -> Any:
+    try:
+        anticipo = await g.anticipar_union(tx.conn, tx.sesion.tenant_id, cliente_id, absorber_id)
+    except _ERRORES as e:
+        raise _traducir(e) from None
+    # Entrega el email de una de las dos: las dos fichas cuentan como leídas.
+    eventos.lectura_clientes(tx.sesion, [str(cliente_id), str(absorber_id)])
+    return anticipo
 
 
 @router.post("/{cliente_id}/unir", response_model=UnionClientesOut)

@@ -86,8 +86,8 @@ describe("PaginaClientes", () => {
     await u.click(await screen.findByRole("button", { name: "Elegir a Beto" }));
     expect(backend.llamadas.some((l) => l.url.includes("busqueda=%2B5493415550102"))).toBe(true);
     const confirmacion = screen.getByRole("group", { name: "Confirmar unión de fichas" });
-    expect(confirmacion).toHaveTextContent("+54 9 11 5555-1234");
-    expect(confirmacion).toHaveTextContent("+54 9 341 555-0102");
+    expect(within(confirmacion).getByRole("radio", { name: /Ana Pérez/ })).toBeInTheDocument();
+    expect(within(confirmacion).getByRole("radio", { name: /Beto/ })).toBeInTheDocument();
   });
 
   it("con una sola página no muestra «Anteriores» ni «Siguientes»", async () => {
