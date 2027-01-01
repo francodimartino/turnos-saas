@@ -42,7 +42,7 @@ Este módulo solo traduce HTTP: las reglas, el SQL y la auditoría están en `ca
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from platform_auth import IdentidadDashboard, Permiso
 from turnos_http import http_desde_error_auth, no_encontrado
 
@@ -76,7 +76,7 @@ from dashboard_backend.esquemas_catalogo import (
 from dashboard_backend.idempotencia_http import ClaveIdempotencia
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
 from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
-from dashboard_backend.rutas_calendar import conexion_corta, fabrica_calendario
+from dashboard_backend.rutas_calendar import fabrica_calendario
 
 router = APIRouter(tags=["catalogo"])
 
@@ -232,39 +232,25 @@ async def modificar_profesional(
 
 
 @router.delete("/profesionales/{profesional_id}", status_code=204, response_class=Response)
-async def borrar_profesional(
-    profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica, tareas: BackgroundTasks
-):
+async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica):
     dependencias = dependencias_de(request)
 
     def abrir() -> Any:
         return dependencias.abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL)
 
-    async def borrar(tx: Transaccion) -> Any:
+    async def borrar(tx: Transaccion) -> None:
         # Un profesional inexistente o de otro negocio es 404 sin tocar nada.
         await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
-        # La integración de Calendar se borra antes que el profesional (la referencia por FK) y su token se revoca
-        # recién después de confirmar la transacción: si el borrado falla, Google no se toca.
-        _, retiro = await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
+        # La integración de Calendar se borra antes que el profesional (la referencia por FK), y la revocación de su
+        # permiso queda en la cola en esta misma transacción: si el borrado falla, no queda nada anotado.
+        await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
         await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
-        return retiro
 
     try:
         with traducir_errores_db(en_borrado=True):
-            retiro = await repetir_si_la_base_corta(abrir, borrar)
+            await repetir_si_la_base_corta(abrir, borrar)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
-    # Con la respuesta ya enviada, como al desconectar: lo que tarda no depende de si hubo que revocar.
-    tareas.add_task(
-        conexion_calendar.revocar_retiro,
-        dependencias.abrir_sesion,
-        conexion_corta(request, identidad),
-        fabrica,
-        identidad,
-        profesional_id,
-        retiro,
-        dependencias.obtener_pool,
-    )
 
 
 # --- professional_services ----------------------------------------------------------------------------------

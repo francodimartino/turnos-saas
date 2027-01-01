@@ -501,13 +501,13 @@ chequeo de `Origin`, completa la conexión. El `GET /calendar/callback` del back
 solo redirige al dashboard. El `state` va firmado, atado al usuario que inicia la conexión y es de un solo uso (un
 `state` reusado o de otro usuario se rechaza como `state_invalido`).
 
-**Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y revoca el
-refresh token en `https://oauth2.googleapis.com/revoke`, después de confirmar la transacción. El permiso que se pide es
-`calendar.events` y `openid`. Si Google no responde bien (red, 400, 5xx), la desconexión local se completa igual, **no se
-reintenta** y el token no se conserva: queda una fila `google_calendar_revocation_failed` en `audit_log`, con el motivo
-y sin el token. Para cerrar ese acceso a mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con
-acceso a tu cuenta, elige la aplicación y quita el acceso; también puede hacerlo quien administra la plataforma desde el
-cliente OAuth de Google.
+**Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y, en la
+misma transacción, anota la revocación en `calendar_retiros`; el enviador (que necesita la configuración de Google) la
+ejecuta contra `https://oauth2.googleapis.com/revoke`. El permiso que se pide es `calendar.events` y `openid`. Si Google
+no responde bien (red, 400, 5xx), se reintenta hasta 10 intentos o 24 horas; agotados, el token se borra y queda una
+fila `google_calendar_revocation_failed` en `audit_log`, sin el token, y un aviso en Sentry. Para cerrar ese acceso a
+mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con acceso a tu cuenta, elige la aplicación y
+quita el acceso; también puede hacerlo quien administra la plataforma desde el cliente OAuth de Google.
 
 ## Supabase Auth
 

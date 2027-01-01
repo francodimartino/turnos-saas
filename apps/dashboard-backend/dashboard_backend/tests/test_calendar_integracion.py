@@ -41,6 +41,7 @@ async def escenario(db_superuser):
     """Tenant A: owner, gestor (manage_staff), el profesional pA1 (con su cuenta y solo `view_bookings`),
     staff con `view_bookings` y sin otros permisos
     y un profesional pA2 sin cuenta. Tenant B: owner y pB1."""
+    await db_superuser.execute("delete from public.calendar_retiros")  # el reclamo es de todos los negocios
     sufijo = uuid.uuid4().hex[:8]
     ta, tb = uuid.uuid4(), uuid.uuid4()
     for t, n in ((ta, "a"), (tb, "b")):
@@ -104,6 +105,8 @@ async def escenario(db_superuser):
                 "delete from public.tenant_user_permissions where tenant_id = any($1::uuid[])", tenants
             )
         await _borrar(db_superuser, "delete from public.tenant_integrations where tenant_id = any($1::uuid[])", tenants)
+        # Los retiros (y sus secrets) antes que los negocios: con `replica` la cascada no corre.
+        await db_superuser.execute("delete from public.calendar_retiros where tenant_id = any($1::uuid[])", tenants)
         await db_superuser.execute("delete from vault.secrets where id = any($1::uuid[])", secretos)
         await _borrar(db_superuser, "delete from public.professionals where tenant_id = any($1::uuid[])", tenants)
         await _borrar(db_superuser, "delete from public.tenant_users where tenant_id = any($1::uuid[])", tenants)
@@ -131,6 +134,12 @@ def _h(escenario, quien, escribe=True):
 def _app(dashboard, google=None):
     app, _, google = app_calendar(pool=_PoolDeUnaConexion(dashboard), google=google)
     return app, google
+
+
+async def _retiros(db, profesional):
+    return await db.fetch(
+        "select estado, secret_id, sin_eventos from public.calendar_retiros where professional_id = $1", profesional
+    )
 
 
 def _resultado(respuesta) -> str:
@@ -325,7 +334,7 @@ async def test_el_owner_reemplaza_la_conexion_de_otro_profesional_y_queda_audita
 # --- desconectar -------------------------------------------------------------------------------------------------
 
 
-async def test_desconectar_borra_la_integracion_y_el_secret_de_vault_y_audita_una_vez(
+async def test_desconectar_borra_la_integracion_anota_la_revocacion_y_audita_una_vez(
     dashboard, escenario, db_superuser
 ):
     app, google = _app(dashboard)
@@ -341,7 +350,11 @@ async def test_desconectar_borra_la_integracion_y_el_secret_de_vault_y_audita_un
         "habia_conexion": True,
     }
     assert await _integraciones(db_superuser, pa1) == []
-    assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secret_id) == 0
+    # La credencial queda en la cola hasta que el enviador revoca; el panel no habla con Google.
+    assert [dict(f) for f in await _retiros(db_superuser, pa1)] == [
+        {"estado": "pendiente", "secret_id": secret_id, "sin_eventos": True}
+    ]
+    assert google.revocaciones == []
 
     r = await http(app).delete(f"/profesionales/{pa1}/calendar", headers=_h(escenario, "profesional"))
     assert r.json()["habia_conexion"] is False
@@ -350,10 +363,10 @@ async def test_desconectar_borra_la_integracion_y_el_secret_de_vault_y_audita_un
         "disconnect_google_calendar",
     ]
     r = await http(app).get(f"/profesionales/{pa1}/calendar", headers=_h(escenario, "profesional", escribe=False))
-    assert r.json()["conectado"] is False
+    assert r.json()["conectado"] is False and r.json()["retiro"] is None
 
 
-async def test_desconectar_revoca_el_token_de_google_y_el_de_otro_negocio_no_se_toca(
+async def test_desconectar_anota_su_revocacion_y_la_conexion_de_otro_negocio_no_se_toca(
     dashboard, escenario, db_superuser
 ):
     app, google = _app(dashboard)
@@ -368,34 +381,28 @@ async def test_desconectar_revoca_el_token_de_google_y_el_de_otro_negocio_no_se_
 
     r = await http(app).delete(f"/profesionales/{pa1}/calendar", headers=_h(escenario, "profesional"))
     assert r.status_code == 200 and r.json()["habia_conexion"] is True
-    assert len(google.revocaciones) == 1
-    assert parse_qs(google.revocaciones[0].content.decode()) == {"token": [google.refresh_token]}
+    assert google.revocaciones == []
+    assert [f["estado"] for f in await _retiros(db_superuser, pa1)] == ["pendiente"]
+    assert await _retiros(db_superuser, pb1) == []
     assert await _integraciones(db_superuser, pa1) == []
     assert len(await _integraciones(db_superuser, pb1)) == 1  # la del otro negocio sigue intacta
 
 
-async def test_borrar_un_profesional_con_calendario_revoca_y_limpia_la_integracion_y_su_secret(
+async def test_borrar_un_profesional_con_calendario_deja_la_revocacion_y_su_secret_en_la_cola(
     dashboard, escenario, db_superuser
 ):
     app, google = _app(dashboard)
     pa2 = escenario["prof"]["pa2"]
     assert _resultado(await _volver_de_google(app, google, escenario, "owner", escenario["a"], pa2)) == "ok"
     secret_id = (await _integraciones(db_superuser, pa2))[0]["secret_id"]
-    google.estado = 400  # Google rechaza la revocación: el borrado se completa igual
     r = await http(app).delete(f"/profesionales/{pa2}", headers=_h(escenario, "owner"))
     assert r.status_code == 204, r.text
-    assert len(google.revocaciones) == 1
-    assert await _integraciones(db_superuser, pa2) == []
-    assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secret_id) == 0
+    assert google.revocaciones == [] and await _integraciones(db_superuser, pa2) == []
     assert await db_superuser.fetchval("select count(*) from public.professionals where id = $1", pa2) == 0
-    fallos = await db_superuser.fetchval(
-        "select count(*) from public.audit_log where tenant_id = $1 and action = 'google_calendar_revocation_failed'",
-        escenario["a"],
-    )
-    assert fallos == 1
+    assert [(f["estado"], f["secret_id"]) for f in await _retiros(db_superuser, pa2)] == [("pendiente", secret_id)]
 
 
-async def test_dos_desconexiones_simultaneas_revocan_una_sola_vez_sin_fallos_espurios(
+async def test_dos_desconexiones_simultaneas_anotan_una_sola_revocacion(
     dashboard, conectar_como, escenario, db_superuser
 ):
     otro = await conectar_como("dashboard_service")
@@ -411,7 +418,7 @@ async def test_dos_desconexiones_simultaneas_revocan_una_sola_vez_sin_fallos_esp
     )
     assert (r1.status_code, r2.status_code) == (200, 200)
     assert sorted([r1.json()["habia_conexion"], r2.json()["habia_conexion"]]) == [False, True]
-    assert len(google.revocaciones) == 1
+    assert len(await _retiros(db_superuser, pa1)) == 1
     assert await _integraciones(db_superuser, pa1) == []
     assert [a for a, _ in await _auditoria(db_superuser, escenario["a"])] == [
         "connect_google_calendar",
@@ -427,7 +434,7 @@ async def test_dos_desconexiones_simultaneas_revocan_una_sola_vez_sin_fallos_esp
     )
 
 
-async def test_desconectar_mientras_se_borra_el_profesional_revoca_una_sola_vez(
+async def test_desconectar_mientras_se_borra_el_profesional_anota_una_sola_vez(
     dashboard, conectar_como, escenario, db_superuser
 ):
     otro = await conectar_como("dashboard_service")
@@ -442,7 +449,7 @@ async def test_desconectar_mientras_se_borra_el_profesional_revoca_una_sola_vez(
         http(app_b).delete(f"/profesionales/{pa2}", headers=_h(escenario, "owner")),
     )
     assert r1.status_code == 200 and r2.status_code in (204, 404), (r1.text, r2.text)
-    assert len(google.revocaciones) == 1
+    assert len(await _retiros(db_superuser, pa2)) == 1
     assert await _integraciones(db_superuser, pa2) == []
     assert (
         await db_superuser.fetchval(

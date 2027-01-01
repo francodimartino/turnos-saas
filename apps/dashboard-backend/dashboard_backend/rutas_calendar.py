@@ -7,15 +7,14 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   GET    /calendar/callback                      sin efecto: redirige al dashboard (no escribe, no llama a Google)
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
   GET    /profesionales/{id}/calendar   `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`
-  DELETE /profesionales/{id}/calendar            desconecta y borra el secret de Vault; después de responder revoca el
-                                                 token en Google (idempotente; si Google falla, queda auditado;
-                                                 no revoca si el permiso lo usa otra conexión)
+  DELETE /profesionales/{id}/calendar            desconecta y deja la revocación del permiso en Google en la cola del
+                                                 enviador (idempotente; no revoca si el permiso lo usa otra conexión)
 
 Este módulo solo traduce HTTP: la autorización, el flujo del callback y el SQL están en `conexion_calendar`, que no
 conoce FastAPI. La fábrica de Calendar y el origen del dashboard salen de `app.state` con `Depends`. Las rutas que
 hablan con Google (iniciar y el callback) usan transacciones cortas y una conexión bajo demanda, así que ninguna
-retiene una conexión del pool mientras espera a Google. `desconectar` lee el token y borra la integración en una
-transacción y, ya confirmada y respondido el pedido, revoca el token en Google con una conexión bajo demanda.
+retiene una conexión del pool mientras espera a Google. `desconectar` no habla con
+Google: borra la integración y anota la revocación en la misma transacción.
 
 Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
 calendario sin permisos extra, salvo conectarlo, que pide `view_bookings` (403 `sin_permiso`; el owner lo tiene
@@ -52,7 +51,7 @@ import logging
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from platform_auth import ErrorAuth, IdentidadDashboard
 from platform_calendar import ErrorConfiguracionCalendar
@@ -226,23 +225,9 @@ async def estado(professional_id: uuid.UUID, request: Request, identidad: Identi
 
 
 @router.delete("/profesionales/{professional_id}/calendar", response_model=DesconexionOut)
-async def desconectar(
-    professional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica, tareas: BackgroundTasks
-) -> Any:
-    abrir_sesion = dependencias_de(request).abrir_sesion
-    # La transacción borra la integración; Google se llama recién después de confirmarla (ver `retirar`) y con la
-    # respuesta ya enviada: lo que tarda no depende de si hubo que revocar.
-    async with abrir_sesion(identidad) as tx:
+async def desconectar(professional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica) -> Any:
+    # La transacción borra la conexión y anota la revocación; Google lo llama el enviador (ver `calendar.retirar`).
+    async with dependencias_de(request).abrir_sesion(identidad) as tx:
         await _autorizar_o_http(tx, professional_id)
-        habia, retiro = await calendar.retirar(tx.conn, fabrica, professional_id)
-    tareas.add_task(
-        calendar.revocar_retiro,
-        abrir_sesion,
-        conexion_corta(request, identidad),
-        fabrica,
-        identidad,
-        professional_id,
-        retiro,
-        dependencias_de(request).obtener_pool,
-    )
+        habia = await calendar.retirar(tx.conn, fabrica, professional_id)
     return {"profesional_id": str(professional_id), "conectado": False, "habia_conexion": habia}

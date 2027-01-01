@@ -408,7 +408,7 @@ desde el dashboard, no Franco (§2.11.5).
 | `GET /calendar/callback?code&state` | Sin efecto: no lee `code` ni `state`, no toca la base ni llama a Google; solo redirige (303) a `DASHBOARD_ORIGIN/profesionales`. La conexión se completa por el `POST`. |
 | `POST /calendar/callback` `{code, state}` | Vuelta de Google: valida el `state`, canjea el código, guarda y responde JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
 | `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`; nunca credenciales. `retiro` es el último retiro automático (`estado`: `pendiente`, `completo`, `vencido` o `sin_revocar`, este último cuando no se pudo revocar el permiso; `eventos_sin_borrar`, `desde`, `cerrado`) o `null`. |
-| `DELETE /profesionales/{id}/calendar` | Desconecta y borra el secret de Vault, y después de responder revoca el token en Google; idempotente (`habia_conexion`). |
+| `DELETE /profesionales/{id}/calendar` | Desconecta y borra el secret de Vault, y deja la revocación del token en la cola del enviador; idempotente (`habia_conexion`). |
 
 - **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) ve y desconecta SU
   calendario sin permisos extra; para conectarlo necesita `view_bookings` (403 `sin_permiso`; el owner lo tiene siempre).
@@ -429,7 +429,7 @@ desde el dashboard, no Franco (§2.11.5).
   producción separados por comas). En `produccion` el `GOOGLE_OAUTH_CLIENT_ID` tiene que estar en esa lista; en
   `desarrollo` no puede estar. Si no se cumple, la app no arranca y el error nombra la variable.
 - **Guardado y auditoría:** solo el `refresh_token`, vía `store_professional_integration` / `delete_professional_integration`
-  (sin escritura directa a `tenant_integrations`); esas funciones ya dejan `connect_google_calendar` /
+  (sin escritura directa a `tenant_integrations`) para conectar, y `desconectar_calendar_en_cola` para desconectar; esas funciones ya dejan `connect_google_calendar` /
   `disconnect_google_calendar` en `audit_log`, por eso la ruta no audita de nuevo.
 - **Sin configurar Google** (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`,
   `CALENDAR_OAUTH_STATE_SECRET`, `CALENDAR_OAUTH_ENTORNO`, `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION`): iniciar y el callback responden 503 `calendar_no_configurado`; el estado informa
@@ -448,31 +448,30 @@ desde el dashboard, no Franco (§2.11.5).
   `GOOGLE_OAUTH_REDIRECT_URI`, del mismo sitio, por lo que `COOKIE_SAMESITE=strict` la manda.
 - El canje del código con Google ocurre dentro de la transacción de la request (timeout de 10 s del cliente HTTP).
 - **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, la
-  transacción lee el `refresh_token` y borra la integración y su secret (con un lock por profesional, así dos pedidos
-  simultáneos no revocan dos veces). Recién después de confirmar la transacción, y con la respuesta ya enviada, se revoca el token en
-  `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. Los scopes pedidos son
-  `calendar.events` y `openid` (para saber qué cuenta de Google dio el permiso).
-- **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
-  el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
-  cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
-  desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
-  secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
-  revocación fallida (`error_inesperado`).
-- **Misma cuenta de Google en dos cuentas del panel:** comparten el permiso, así que tampoco se revoca mientras otra
-  conexión (o un retiro con eventos por borrar) de cualquier negocio use esa cuenta de Google
-  (`calendar_cuenta_google_en_uso()`, que contesta solo sí o no). Eso no se informa: la respuesta y la auditoría de la
-  desconexión son las mismas se revoque o no. No alcanza a las conexiones sin cuenta de Google guardada
-  (`ARCHITECTURE.md` §7.1).
+  transacción borra la integración y anota en `calendar_retiros` un retiro **sin eventos**
+  (`desconectar_calendar_en_cola`, con un lock por profesional: dos pedidos simultáneos anotan uno solo). El panel no
+  habla con Google: el enviador toma el retiro en su próxima vuelta, revoca el token en
+  `https://oauth2.googleapis.com/revoke` y borra el secret de Vault. Si el borrado falla y se deshace, no queda nada
+  anotado; si el proceso se reinicia después de confirmar, la revocación ya está en la cola. Desconectar no borra
+  eventos de Google, y ese retiro no aparece en `retiro` del estado. Los scopes pedidos son `calendar.events` y
+  `openid` (para saber qué cuenta de Google dio el permiso).
+- **Cuándo no se revoca:** la conexión es por negocio, pero revocar en Google anula el permiso entero de esa cuenta de
+  Google (también el token que use otro negocio). El enviador lo comprueba al ejecutar el retiro, no al anotarlo, y
+  **no revoca** mientras la cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado,
+  mientras otra conexión (o un retiro con eventos por borrar) de cualquier negocio use la misma cuenta de Google, o si
+  el mismo perfil volvió a conectar esa cuenta (o alguna de las dos cuentas de Google no se conoce). En esos casos solo
+  se borra el secret. Eso no se informa: la respuesta y la auditoría de la desconexión son las mismas se revoque o no.
+  No alcanza a las conexiones sin cuenta de Google guardada (`ARCHITECTURE.md` §7.1).
 - **Retiro automático:** al dar de baja una cuenta o un perfil, y al cambiar o quitar la cuenta de un perfil, la base
   retira la conexión y el enviador borra los eventos futuros y revoca (`ARCHITECTURE.md` §7.1).
 
 ### Operación: revocación que falló
 
-Si Google no responde (red caída, 400, 5xx), la desconexión local se completa igual y **no se reintenta
-automáticamente**: reintentar obligaría a guardar el token en una tabla aparte, justo lo que se quiere borrar. La
-falla queda en `audit_log` (también la de un retiro automático, con `motivo` `retiro`) y el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
+Si Google no responde (red caída, 400, 5xx), la desconexión local ya está hecha y el enviador **reintenta** con espera
+creciente hasta 10 intentos o 24 horas. Si se agotan, el retiro queda `sin_revocar`, se borra el secret, se reporta a
+Sentry y queda en `audit_log`; el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
 
-- **Encontrar las fallas** (el `motivo` es `error_red`, `http_<estado>`, `error_inesperado` o `retiro`; nunca incluye el token):
+- **Encontrar las fallas** (nunca incluyen el token):
 
   ```sql
   select created_at, tenant_id, entity_id as profesional_id, metadata->>'motivo' as motivo
@@ -481,7 +480,6 @@ falla queda en `audit_log` (también la de un retiro automático, con `motivo` `
   order by created_at desc;
   ```
 
-  Los logs de la app traen la misma falla como `calendar_revocacion` con `resultado=revocacion_fallida`.
 - **Revocar a mano:** la persona dueña de la cuenta de Google entra a <https://myaccount.google.com/permissions>
   (Seguridad > Conexiones de terceros), elige la app del turnero y toca "Quitar acceso". Es la vía normal: el
   profesional puede quitar el acceso desde su propia cuenta cuando quiera. Quitar el acceso corta todas las conexiones
