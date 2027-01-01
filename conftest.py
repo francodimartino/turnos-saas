@@ -47,6 +47,44 @@ _AJUSTES_SERVIDOR = {
 }
 
 
+# Solo para que una prueba rota no se cuelgue al esperar un bloqueo: no mide cuánto tarda. Es mayor que
+# `TOPE_ESPERA_CANDADO`, así que quien espera termina con su error antes que quien lo observa.
+CORTE_SI_SE_CUELGA_SEG = 60
+
+
+async def _hasta_que_la_base_lo_muestre(db, consulta: str, pid: int, tarea) -> None:
+    async def mirar():
+        while not await db.fetchval(consulta, pid):  # noqa: ASYNC110 - lo que se mira está en la base
+            assert not tarea.done(), f"no hubo espera por un bloqueo: terminó antes ({tarea})"
+            await asyncio.sleep(0.02)
+
+    await asyncio.wait_for(mirar(), CORTE_SI_SE_CUELGA_SEG)
+
+
+@pytest.fixture
+def esperar_bloqueada():
+    """`await esperar_bloqueada(db, conn, tarea)`: hasta que la base muestre a `conn` esperando un bloqueo. Si `tarea`
+    (lo que corre en `conn`) termina antes, no hubo concurrencia. `db` es una conexión sin transacción abierta."""
+
+    async def _esperar(db, conn, tarea) -> None:
+        consulta = "select exists(select 1 from pg_stat_activity where pid = $1 and wait_event_type = 'Lock')"
+        await _hasta_que_la_base_lo_muestre(db, consulta, conn.get_server_pid(), tarea)
+
+    return _esperar
+
+
+@pytest.fixture
+def esperar_bloqueada_por():
+    """`await esperar_bloqueada_por(db, conn, tarea)`: hasta que alguien espere un bloqueo que tiene `conn`, para cuando
+    no se sabe qué conexión usa `tarea`. `pg_locks` es en vivo aunque `db` tenga una transacción abierta."""
+
+    async def _esperar(db, conn, tarea) -> None:
+        consulta = "select exists(select 1 from pg_locks where not granted and $1 = any(pg_blocking_pids(pid)))"
+        await _hasta_que_la_base_lo_muestre(db, consulta, conn.get_server_pid(), tarea)
+
+    return _esperar
+
+
 async def _conectar_con_topes(dsn: str):
     import asyncpg
 

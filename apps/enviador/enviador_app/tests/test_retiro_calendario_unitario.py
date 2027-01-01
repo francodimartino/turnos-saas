@@ -26,6 +26,7 @@ class Base:
         self.eventos = list(eventos)
         self.agotado, self.secreto, self.en_uso, self.hay = agotado, secreto, en_uso, hay
         self.cerrado_con = None
+        self.sin_revocar = None
         self.reprogramado = 0
         self.abiertas = 0
         self.diario = []
@@ -49,6 +50,8 @@ class Base:
 
     async def fetchval(self, sql, *args):
         assert args[:2] == (RETIRO, 1)
+        if sql == modulo._SQL_CERRAR:
+            self.sin_revocar = args[2]
         if sql == modulo._SQL_MARCAR:
             self.eventos.remove(args[2])
             return True
@@ -259,3 +262,47 @@ def test_un_retiro_completo_no_avisa():
     avisos = []
     atender(Base(["aaa"]), opciones={"reportar": lambda descripcion, **etiquetas: avisos.append(etiquetas)})
     assert avisos == []
+
+
+def _avisos():
+    avisos = []
+    return avisos, {"reportar": lambda descripcion, **etiquetas: avisos.append((descripcion, etiquetas))}
+
+
+@pytest.mark.parametrize("estado", [503, 403])
+def test_una_revocacion_que_google_nunca_acepta_cierra_marcada_y_avisa(estado):
+    avisos, opciones = _avisos()
+    base = Base(["aaa"], agotado=True)
+    atender(base, revocar=estado, opciones=opciones)
+    assert base.cerrado_con == 0 and base.sin_revocar is True
+    assert base.diario.count("revocar") == 1 and base.diario[-1] == "cerrar"  # la credencial se borra igual
+    assert avisos == [("no se pudo revocar el permiso de Google Calendar tras un retiro", {"tenant_id": TENANT})]
+
+
+@pytest.mark.parametrize("secreto", [None, "no es json"])
+def test_sin_credencial_legible_queda_sin_revocar(secreto):
+    base = Base([], secreto=secreto)
+    atender(base)
+    assert base.sin_revocar is True
+
+
+def test_sin_google_configurado_al_agotarse_queda_sin_revocar():
+    base = Base([], agotado=True)
+    atender(base, google=False)
+    assert base.sin_revocar is True
+
+
+@pytest.mark.parametrize(
+    "opciones_base, respuestas",
+    [
+        ({}, {}),
+        ({}, {"revocar": 400}),  # ya estaba revocado
+        ({"en_uso": True}, {"revocar": 503}),  # otra conexión usa el permiso: no se revoca a propósito
+        ({}, {"token": 400}),  # Google ya no acepta el permiso
+        ({"agotado": True}, {"borrar": lambda evento: 500}),  # quedan eventos, pero se revocó
+    ],
+)
+def test_lo_que_no_es_una_revocacion_fallida_no_la_marca(opciones_base, respuestas):
+    base = Base(["aaa"], **opciones_base)
+    atender(base, **respuestas)
+    assert base.sin_revocar is False

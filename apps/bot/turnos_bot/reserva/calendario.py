@@ -42,6 +42,8 @@ _EVENTO_GUARDADO = "select google_calendar_event_id from public.bookings where t
 async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uuid.UUID, cliente_http) -> None:
     fabrica = recursos.fabrica_calendario or fabrica_calendario_deshabilitada
     # El almacén de secretos usa la conexión: la transacción con el contexto de tenant sigue abierta.
+    # El error se relanza afuera: dentro, el ROLLBACK se llevaría lo anotado para limpiar.
+    fallo = None
     async with tenant_tx(recursos.pool, tenant_id) as conn:
         fila = await conn.fetchrow(_LEER_BOOKING, booking_id, tenant_id)
         if fila is None or fila["status"] != "confirmed" or fila["google_calendar_event_id"]:
@@ -62,18 +64,23 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
         persona = fila["professional_id"]
         try:
             resultado = await servicio.sincronizar_evento(persona, evento)
-        except ErrorCalendar:
+        except ErrorCalendar as error:
             # Google pudo crearlo aunque la respuesta no haya llegado.
             if await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona):
-                await retirar_del_anterior(conn, servicio, booking_id, persona, id_evento_de_turno(booking_id))
-            raise
-        if resultado.accion is AccionSync.CREADO and resultado.event_id:
-            hecho = await conn.execute(_GUARDAR_EVENTO, booking_id, tenant_id, resultado.event_id, persona)
-            sobra = await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona)
-            if not sobra and hecho == "UPDATE 0":
-                sobra = await conn.fetchval(_EVENTO_GUARDADO, tenant_id, booking_id) != resultado.event_id
-            if sobra:
-                await retirar_del_anterior(conn, servicio, booking_id, persona, resultado.event_id)
+                await retirar_del_anterior(
+                    conn, servicio, tenant_id, booking_id, persona, id_evento_de_turno(booking_id)
+                )
+            fallo = error
+        else:
+            if resultado.accion is AccionSync.CREADO and resultado.event_id:
+                hecho = await conn.execute(_GUARDAR_EVENTO, booking_id, tenant_id, resultado.event_id, persona)
+                sobra = await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona)
+                if not sobra and hecho == "UPDATE 0":
+                    sobra = await conn.fetchval(_EVENTO_GUARDADO, tenant_id, booking_id) != resultado.event_id
+                if sobra:
+                    await retirar_del_anterior(conn, servicio, tenant_id, booking_id, persona, resultado.event_id)
+    if fallo is not None:
+        raise fallo
 
 
 def sincronizar_reserva(tenant_id: uuid.UUID, booking_id: uuid.UUID) -> AccionPosterior:

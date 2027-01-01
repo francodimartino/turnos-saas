@@ -147,18 +147,22 @@ async def test_uniones_cruzadas_simultaneas_no_se_traban(conectar_como, escenari
     assert None in resultados
 
 
-async def test_union_simultanea_con_un_cambio_de_email_deja_la_ficha_coherente(conectar_como, db_superuser, escenario):
+async def test_union_simultanea_con_un_cambio_de_email_deja_la_ficha_coherente(
+    conectar_como, db_superuser, escenario, esperar_bloqueada
+):
     c_unir = await conectar_como("dashboard_service")
     c_email = await conectar_como("dashboard_service")
+
+    unidas, soltar = asyncio.Event(), asyncio.Event()
 
     async def unir_lenta():
         tx = await _contexto(c_unir, escenario["a"])
         await c_unir.execute(UNIR, escenario["ficha_p"], escenario["ficha_a1"])
-        await asyncio.sleep(0.5)
+        unidas.set()
+        await asyncio.wait_for(soltar.wait(), 60)  # sigue sin confirmar
         await tx.commit()
 
     async def cambiar_email():
-        await asyncio.sleep(0.2)
         tx = await _contexto(c_email, escenario["a"])
         await c_email.execute(
             "update public.end_customers set email = $2 where id = $1",
@@ -167,7 +171,12 @@ async def test_union_simultanea_con_un_cambio_de_email_deja_la_ficha_coherente(c
         )
         await tx.commit()
 
-    await asyncio.gather(unir_lenta(), cambiar_email())
+    union = asyncio.create_task(unir_lenta())
+    await asyncio.wait_for(unidas.wait(), 60)
+    cambio = asyncio.create_task(cambiar_email())
+    await esperar_bloqueada(db_superuser, c_email, cambio)  # el cambio llega con la unión sin confirmar
+    soltar.set()
+    await asyncio.gather(union, cambio)
     email, verificados = await _estado(db_superuser, escenario["ficha_p"])
     assert email is not None
     assert verificados in ([], [email])

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from platform_calendar import AccionSync, ErrorApiCalendar, ResultadoSync
 
-from dashboard_backend import cierre_turnos
+from dashboard_backend import cierre_turnos, reasignacion
 from dashboard_backend import turnos as t
 from dashboard_backend.tests.soporte_turnos import (
     CalendarioSimulado,
@@ -73,3 +73,18 @@ async def test_si_no_se_puede_retirar_queda_anotado_a_nombre_de_la_persona_anter
 async def test_si_google_falla_y_ya_es_de_otra_persona_se_retira_lo_que_pudo_crearse():
     _, fila, servicio = await _sincronizar(None, falla=ErrorApiCalendar(503))
     assert servicio.retirados == [(fila["professional_id"], fila["id"].hex)]
+
+
+@pytest.mark.parametrize(("guardado", "encolados"), [("evt-1", 1), (None, 0)])
+async def test_el_retiro_del_traspaso_encola_si_el_turno_guarda_ese_mismo_id(guardado, encolados):
+    conn = ConnTurnos()
+    fila = fila_turno(TENANT, status="confirmed", google_calendar_event_id=guardado)
+    conn.turnos[fila["id"]] = dict(fila)
+    cambio = cierre_turnos.CambioConfirmado(
+        fila, "confirmed", fila["start_at"], fila["end_at"], sincronizar=True, plantilla=None
+    )
+    pasado = reasignacion.Pasado(cambio, OTRA, "evt-1", uuid.uuid4(), fila["professional_id"], "encolado")
+    sesion = SimpleNamespace(tenant_id=TENANT, user_id=uuid.uuid4())
+    servicio = PasaAOtra(fila)
+    await reasignacion._retirar_evento_anterior(PoolTurnos(conn), sesion, fabrica_de(servicio), pasado)
+    assert sum("encolar_aviso_negocio" in sql for sql in conn.sentencias()) == encolados

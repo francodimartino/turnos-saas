@@ -36,11 +36,11 @@ class ConnDosNegocios(ConnCalendar):
     async def fetchrow(self, sql, *args):
         if sql == rc.SQL_INTEGRACION and not self._del_contexto(args[1]):
             return None
+        if sql == rc.SQL_CUENTAS_DE_LA_CONEXION and not self._del_contexto(args[0]):
+            return None
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
-        if sql == rc.SQL_CUENTA_VINCULADA and not self._del_contexto(args[0]):
-            return None
         if sql == rc.SQL_CUENTA_USA_CALENDAR and self.comprobacion_falla:
             raise ConnectionError("la base no responde")
         if "pg_advisory_xact_lock" in sql:

@@ -12,14 +12,17 @@ import pytest
 MIGRACIONES = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
 
 
-def _sql() -> str:
-    texto = (MIGRACIONES / "20260103005650_retiro_de_calendar_en_la_baja.sql").read_text(encoding="utf-8")
+CAMBIO_DE_CUENTA = "20260103005730_retiro_de_calendar_al_cambiar_de_cuenta.sql"
+
+
+def _sql(nombre: str = "20260103005650_retiro_de_calendar_en_la_baja.sql") -> str:
+    texto = (MIGRACIONES / nombre).read_text(encoding="utf-8")
     sin_comentarios = "\n".join(x.split("--")[0] for x in texto.splitlines())
     return re.sub(r"\s+", " ", sin_comentarios)
 
 
-def _funcion(nombre: str) -> str:
-    cuerpo = re.search(rf"function public\.{nombre}\(.*?\bas \$\$(.*?)\$\$;", _sql())
+def _funcion(nombre: str, sql: str | None = None) -> str:
+    cuerpo = re.search(rf"function public\.{nombre}\(.*?\bas \$\$(.*?)\$\$;", sql or _sql())
     assert cuerpo, f"no se crea {nombre}"
     return cuerpo.group(1)
 
@@ -96,3 +99,76 @@ def test_las_funciones_no_quedan_ejecutables_por_cualquiera():
     creadas = set(re.findall(r"create function public\.(\w+)\(", sql))
     revocadas = " ".join(re.findall(r"revoke all on function (.*?) from public, anon", sql))
     assert creadas <= set(re.findall(r"public\.(\w+)\(", revocadas))
+
+
+# La migración que suma el cambio de cuenta del perfil, quién hizo la conexión y la revocación fallida.
+PROTECCIONES_DEL_CAMBIO = [
+    ("tenant_integrations_exige_cuenta_activa", "if v_activa is false then raise exception"),
+    ("tenant_integrations_exige_cuenta_activa", "for share of u"),
+    ("tenant_integrations_exige_cuenta_activa", "u.auth_user_id = v_actor for share;"),
+    ("tenant_integrations_exige_cuenta_activa", "not v_ficha.is_active"),
+    ("tenant_integrations_exige_cuenta_activa", "not v_ficha.is_owner and v_ficha.id is distinct from v_vinculada"),
+    ("tenant_integrations_exige_cuenta_activa", "new.conectada_por := v_actor;"),
+    ("tenant_integrations_exige_cuenta_activa", "new.conectada_por := null;"),
+    ("iniciar_retiro_calendar", "pg_advisory_xact_lock"),
+    ("iniciar_retiro_calendar", "v_vinculada := coalesce(p_cuenta, ("),
+    ("iniciar_retiro_calendar", "coalesce(v_autor, v_vinculada), v_vinculada, v_secret"),
+    ("iniciar_retiro_calendar", "now() + interval '2 minutes', now() + interval '24 hours'"),
+    ("iniciar_retiro_calendar", "set google_calendar_event_id = null"),
+    ("professionals_cambio_de_cuenta_retira_calendar", "iniciar_retiro_calendar(new.tenant_id, new.id, v_anterior)"),
+    ("tenant_users_baja_retira_calendar", "i.tenant_id = new.tenant_id and i.integration_type"),
+    ("tenant_users_baja_retira_calendar", "i.conectada_por = new.auth_user_id"),
+    ("retiro_calendar_permiso_en_uso", "i.conectada_por = v_ficha.auth_user_id or p.tenant_user_id = v_ficha.id"),
+    ("retiro_calendar_permiso_en_uso", "array[v_retiro.cuenta, v_retiro.cuenta_vinculada]"),
+    ("retiro_calendar_permiso_en_uso", "r.cuenta = any (v_cuentas) or r.cuenta_vinculada = any (v_cuentas)"),
+    ("retiro_calendar_permiso_en_uso", "tu.auth_user_id = any (v_cuentas)"),
+    ("retiro_calendar_permiso_en_uso", "v_usa := pg_catalog.cardinality(v_cuentas) = 0 and exists"),
+    ("retiro_calendar_permiso_en_uso", "return true;"),
+    ("cuenta_tiene_calendar_conectado", "i.conectada_por = v_actor or p.tenant_user_id = v_ficha.id"),
+    (
+        "cuenta_tiene_calendar_conectado",
+        "(r.cuenta = v_actor or r.cuenta_vinculada = v_actor) and r.estado = 'pendiente'",
+    ),
+    ("cerrar_retiro_calendar", "r.intentos = p_intentos and r.estado = 'pendiente' and r.tenant_id = v_ctx"),
+    ("cerrar_retiro_calendar", "delete from vault.secrets"),
+    ("cerrar_retiro_calendar", "when p_sin_revocar then 'sin_revocar'"),
+    ("cerrar_retiro_calendar", "'google_calendar_revocation_failed'"),
+]
+
+DEL_CAMBIO = [
+    "after update of tenant_user_id on public.professionals",
+    "create trigger professionals_a_cambio_de_cuenta_retira_calendar",
+    "before insert or update of secret_id on public.tenant_integrations",
+    "grant select (conectada_por) on public.tenant_integrations to dashboard_service",
+    "check (estado in ('pendiente', 'completo', 'vencido', 'sin_revocar'))",
+    "grant execute on function public.cerrar_retiro_calendar(uuid, integer, boolean) to enviador",
+    "revoke all on function public.iniciar_retiro_calendar(uuid, uuid, uuid), "
+    "public.professionals_cambio_de_cuenta_retira_calendar(), public.cerrar_retiro_calendar(uuid, integer, boolean) "
+    "from public, anon, authenticated, service_role",
+]
+
+
+@pytest.mark.parametrize(("funcion", "fragmento"), PROTECCIONES_DEL_CAMBIO)
+def test_el_cambio_de_cuenta_conserva_su_proteccion(funcion, fragmento):
+    assert fragmento in _funcion(funcion, _sql(CAMBIO_DE_CUENTA))
+
+
+@pytest.mark.parametrize("fragmento", DEL_CAMBIO)
+def test_la_migracion_del_cambio_conserva_disparadores_y_privilegios(fragmento):
+    assert fragmento in _sql(CAMBIO_DE_CUENTA)
+
+
+@pytest.mark.parametrize(
+    "funcion",
+    [
+        "tenant_integrations_exige_cuenta_activa",
+        "iniciar_retiro_calendar",
+        "professionals_cambio_de_cuenta_retira_calendar",
+        "tenant_users_baja_retira_calendar",
+        "retiro_calendar_permiso_en_uso",
+        "cuenta_tiene_calendar_conectado",
+        "cerrar_retiro_calendar",
+    ],
+)
+def test_las_funciones_del_cambio_fijan_el_search_path(funcion):
+    assert re.search(rf"function public\.{funcion}\([^$]*set search_path = ''", _sql(CAMBIO_DE_CUENTA))

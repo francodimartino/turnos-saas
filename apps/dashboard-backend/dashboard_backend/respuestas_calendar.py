@@ -22,9 +22,13 @@ class ResultadoCallbackOut(BaseModel):
 
 
 class RetiroCalendarOut(BaseModel):
-    """El retiro de la conexión tras una baja: `pendiente` mientras se borran eventos; `vencido` si pudieron quedar."""
+    """El retiro de la conexión tras una baja o un cambio de cuenta del perfil.
 
-    estado: Literal["pendiente", "completo", "vencido"]
+    `pendiente` mientras se borran eventos; `vencido` si pudieron quedar; `sin_revocar` si Google no aceptó revocar el
+    permiso (puede haber además eventos sin borrar: `eventos_sin_borrar`).
+    """
+
+    estado: Literal["pendiente", "completo", "vencido", "sin_revocar"]
     eventos_sin_borrar: int
     desde: FechaHora
     cerrado: FechaHora | None

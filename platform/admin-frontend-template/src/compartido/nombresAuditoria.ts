@@ -60,7 +60,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   customer_phone_confirmed: "Teléfono de un cliente confirmado",
   booking_link_revoked: "Enlace de un turno anulado",
   disconnect_google_calendar: "Desconexión de Google Calendar",
-  calendar_retiro_iniciado: "Retiro de Google Calendar por una baja",
+  calendar_retiro_iniciado: "Retiro de Google Calendar iniciado",
   calendar_retiro_cerrado: "Retiro de Google Calendar terminado",
   google_calendar_revocation_failed: "Revocación de Google Calendar fallida",
   impersonate_view: "Consulta de datos del negocio",

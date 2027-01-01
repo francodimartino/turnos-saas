@@ -250,6 +250,12 @@ class ConnTurnos(ConnFalsa):
         if "complete_notification_outbox" in sql:
             self.ejecutado.append((sql, args))
             return True
+        if sql == calendario_traspaso.SQL_EVENTO:
+            fila = self.turnos.get(args[1])
+            return fila["google_calendar_event_id"] if fila else None
+        if "encolar_aviso_negocio" in sql:
+            self.ejecutado.append((sql, args))
+            return uuid.uuid4()
         if sql == calendario_traspaso.SQL_PERSONA:
             fila = self.turnos.get(args[1])
             return fila["professional_id"] if fila else None

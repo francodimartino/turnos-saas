@@ -117,7 +117,7 @@ insert into fn_esperado values
   ('enviador', ('public.marcar_evento_retirado(uuid, integer, text)'::regprocedure)::text),
   ('enviador', ('public.retiro_calendar_permiso_en_uso(uuid, integer)'::regprocedure)::text),
   ('enviador', ('public.reprogramar_retiro_calendar(uuid, integer)'::regprocedure)::text),
-  ('enviador', ('public.cerrar_retiro_calendar(uuid, integer)'::regprocedure)::text),
+  ('enviador', ('public.cerrar_retiro_calendar(uuid, integer, boolean)'::regprocedure)::text),
   ('enviador', ('public.find_integration(text, uuid)'::regprocedure)::text),
   ('enviador', ('public.get_integration_secret(uuid)'::regprocedure)::text),
   ('enviador',

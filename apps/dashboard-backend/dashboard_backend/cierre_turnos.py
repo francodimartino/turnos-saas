@@ -100,9 +100,9 @@ async def _soltar_si_sobra(
         return
     try:
         async with fabrica(base) as servicio:
-            await retirar_del_anterior(base, servicio, fila["id"], persona, evento)
+            await retirar_del_anterior(base, servicio, sesion.tenant_id, fila["id"], persona, evento)
     except ErrorConfiguracionCalendar:
-        await retirar_del_anterior(base, None, fila["id"], persona, evento)
+        await retirar_del_anterior(base, None, sesion.tenant_id, fila["id"], persona, evento)
 
 
 async def sincronizar_calendario(

@@ -69,3 +69,18 @@ def test_las_funciones_que_cruzan_negocios_conservan_su_capacidad(funcion, capac
 def test_descartar_sigue_registrando_quien_lo_hizo():
     assert "'platform_admin', v_actor_id, 'calendar_scrub_discarded'" in SQL
     assert "current_setting('app.current_actor_id', true)" in SQL
+
+
+def test_la_baja_no_da_por_hecha_la_limpieza_de_otra_conexion():
+    cuerpo = _funcion("calendar_retiro_toma_limpiezas")
+    assert "ti.professional_id is distinct from new.professional_id" in cuerpo
+
+
+def test_cambiar_el_id_vigente_comprueba_que_siga_siendo_el_mismo():
+    cuerpo = _funcion("calendar_scrub_debe_limpiarse")
+    assert "and b.google_calendar_event_id = p_event_id and b.professional_id = v_profesional" in cuerpo
+
+
+def test_la_baja_repone_el_evento_que_el_turno_sigue_guardando():
+    cuerpo = _funcion("marcar_evento_retirado")
+    assert "b.google_calendar_event_id = p_evento_id" in cuerpo and "encolar_aviso_negocio" in cuerpo

@@ -112,15 +112,7 @@ async def _en_transaccion(conn, escenario, sql, *args):
     await tx.commit()
 
 
-async def _esperar_bloqueo(db, pid):
-    for _ in range(100):
-        if await db.fetchval("select wait_event_type from pg_stat_activity where pid = $1", pid) == "Lock":
-            return
-        await asyncio.sleep(0.1)
-    pytest.fail("la segunda operación no llegó a esperar por la ficha")
-
-
-async def _en_orden(conectar_como, db_superuser, escenario, primera, segunda):
+async def _en_orden(conectar_como, db_superuser, esperar_bloqueada, escenario, primera, segunda):
     """Corre `primera` sin confirmar, lanza `segunda` en otra conexión, espera que quede bloqueada y confirma.
 
     Cada operación es (sql, args). Devuelve la tarea de la segunda, ya terminada."""
@@ -130,7 +122,7 @@ async def _en_orden(conectar_como, db_superuser, escenario, primera, segunda):
     await uno.execute(primera[0], *primera[1])
     tarea = asyncio.create_task(_en_transaccion(dos, escenario, segunda[0], *segunda[1]))
     try:
-        await _esperar_bloqueo(db_superuser, dos.get_server_pid())
+        await esperar_bloqueada(db_superuser, dos, tarea)
         await tx.commit()
         await asyncio.wait({tarea}, timeout=30)
     finally:
@@ -161,10 +153,15 @@ def _baja(cual, escenario):
 @pytest.mark.parametrize("baja", ["anonimizar", "unir"])
 @pytest.mark.parametrize("escritura", ["nota", "envio"])
 async def test_escribir_mientras_la_ficha_se_da_de_baja_espera_y_se_rechaza(
-    conectar_como, db_superuser, escenario, escritura, baja
+    conectar_como, db_superuser, escenario, escritura, baja, esperar_bloqueada
 ):
     tarea = await _en_orden(
-        conectar_como, db_superuser, escenario, _baja(baja, escenario), _escritura(escritura, escenario)
+        conectar_como,
+        db_superuser,
+        esperar_bloqueada,
+        escenario,
+        _baja(baja, escenario),
+        _escritura(escritura, escenario),
     )
     with pytest.raises(asyncpg.CheckViolationError):
         tarea.result()
@@ -174,10 +171,15 @@ async def test_escribir_mientras_la_ficha_se_da_de_baja_espera_y_se_rechaza(
 @pytest.mark.parametrize("baja", ["anonimizar", "unir"])
 @pytest.mark.parametrize("escritura", ["nota", "envio"])
 async def test_la_baja_espera_a_una_escritura_en_curso_y_no_la_deja_en_la_ficha(
-    conectar_como, db_superuser, escenario, escritura, baja
+    conectar_como, db_superuser, escenario, escritura, baja, esperar_bloqueada
 ):
     tarea = await _en_orden(
-        conectar_como, db_superuser, escenario, _escritura(escritura, escenario), _baja(baja, escenario)
+        conectar_como,
+        db_superuser,
+        esperar_bloqueada,
+        escenario,
+        _escritura(escritura, escenario),
+        _baja(baja, escenario),
     )
     tarea.result()
     assert await _lo_que_queda(db_superuser, escenario["ficha"]) == (None, 0)

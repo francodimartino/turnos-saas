@@ -4,7 +4,7 @@
 -- nueva (mismo Google), el vigente pasa a otro id y se encola su sincronización; resolver una conexión no cierra la
 -- otra; y lo que toma un retiro, o se anota mientras dura, no queda pendiente.
 begin;
-select plan(12);
+select plan(14);
 
 insert into public.tenants (id, name, slug, status) values ('00000000-0000-0000-0000-000001300001', 'T', 'limpieza-130', 'active');
 insert into public.professionals (id, tenant_id, name) values
@@ -82,6 +82,28 @@ select public.audit_log_append('00000000-0000-0000-0000-000001300001', 'system',
 select is((select count(*)::int from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-000001300001', 'tardio')), 1, 'pendiente mientras dura');
 update public.calendar_retiros set estado = 'vencido', eventos_sin_borrar = 1 where tenant_id = '00000000-0000-0000-0000-000001300001';
 select is((select count(*)::int from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-000001300001', 'tardio')), 0, 'cerrado al terminar');
+
+-- La baja de una persona no da por hecha la limpieza de otra con el mismo id
+select public.audit_log_append('00000000-0000-0000-0000-000001300001', 'system', null, 'calendar_scrub_pending', 'bookings', '00000000-0000-0000-0000-0000013000f1',
+  jsonb_build_object('event_id', 'de-dos', 'booking_id', '00000000-0000-0000-0000-0000013000f1'::uuid, 'professional_id', p,
+                     'integration_id', (select id from public.tenant_integrations where tenant_id = '00000000-0000-0000-0000-000001300001' and professional_id = p), 'motivo', 'traspaso'))
+  from unnest(array['00000000-0000-0000-0000-00000130000a', '00000000-0000-0000-0000-00000130000b']::uuid[]) as p;
+update public.professionals set is_active = false where id = '00000000-0000-0000-0000-00000130000a';
+select is((select array_agg(integration_id) from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-000001300001', 'de-dos')),
+  (select array_agg(id) from public.tenant_integrations where tenant_id = '00000000-0000-0000-0000-000001300001' and professional_id = '00000000-0000-0000-0000-00000130000b'),
+  'la de la otra conexion sigue pendiente');
+
+-- Si el turno guarda el id que la baja acaba de borrar (mismo Google), se encola su reposicion
+delete from public.notification_outbox where tenant_id = '00000000-0000-0000-0000-000001300001';
+update public.bookings set google_calendar_event_id = 'de-dos' where id = '00000000-0000-0000-0000-0000013000f1';
+do $$ begin perform set_config('app.current_tenant_id', '00000000-0000-0000-0000-000001300001', true); end $$;
+do $$ begin
+  perform public.marcar_evento_retirado(r.id, r.intentos, 'de-dos') from public.calendar_retiros r
+    where r.tenant_id = '00000000-0000-0000-0000-000001300001' and r.estado = 'pendiente';
+end $$;
+select ok(exists (select 1 from public.notification_outbox where tenant_id = '00000000-0000-0000-0000-000001300001'
+                   and template = 'sincronizacion_calendar' and params ->> 'booking_id' = '00000000-0000-0000-0000-0000013000f1'),
+  'y se encola la sincronizacion que lo repone');
 
 select * from finish();
 rollback;
