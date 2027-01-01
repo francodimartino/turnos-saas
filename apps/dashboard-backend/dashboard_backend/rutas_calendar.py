@@ -18,7 +18,8 @@ retiene una conexión del pool mientras espera a Google. `desconectar` lee el to
 transacción y, ya confirmada, revoca el token en Google con una conexión bajo demanda.
 
 Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
-calendario sin permisos extra. Para el de otro profesional del tenant, ver el estado o desconectar pide `manage_staff`;
+calendario sin permisos extra, salvo conectarlo, que pide `view_bookings` (403 `sin_permiso`; el owner lo tiene
+siempre). Para el de otro profesional del tenant, ver el estado o desconectar pide `manage_staff`;
 conectarlo (iniciar y completar el callback) pide owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el
 callback). El estado informa `puede_conectar` para que el panel oculte el botón. Un profesional de otro tenant o
 inexistente es 404.

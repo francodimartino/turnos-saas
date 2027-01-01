@@ -8,8 +8,9 @@ cuenta que hizo la conexión o la vinculada al profesional tengan algún calenda
 negocios y aunque hoy no pueda
 entrar a él (ahí se borra solo el secret).
 
-Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
-calendario sin permisos extra. Para el de cualquier otro profesional del tenant: ver su estado y desconectarlo pide
+Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) ve y desconecta SU
+calendario sin permisos extra; para CONECTARLO necesita `view_bookings`, porque los eventos muestran sus turnos (el
+owner lo tiene siempre). Para el de cualquier otro profesional del tenant: ver su estado y desconectarlo pide
 `manage_staff`, pero CONECTARLO (o reemplazar su conexión) pide owner vivo: con `manage_staff` alguien podría apuntar
 los turnos de otra persona (con el nombre de sus clientes) a su propia cuenta de Google. `autorizar` devuelve `None`
 si el profesional no existe en el tenant y deja subir `ErrorAuth` si existe pero la sesión no puede.
@@ -109,7 +110,8 @@ async def autorizar(conn: Any, sesion: Any, professional_id: uuid.UUID, *, para_
     """La fila del profesional si existe en el tenant y la sesión puede gestionarlo; `None` si no existe.
 
     Levanta `ErrorAuth` (403) si existe pero no es el vinculado ni tiene `manage_staff`. Con `para_conectar` exige
-    además ser el propio profesional o un owner vivo (`SoloOwnerOProfesional`): `manage_staff` no alcanza.
+    además ser un owner vivo o el propio profesional con `view_bookings`: `manage_staff` no alcanza
+    (`SoloOwnerOProfesional`).
     """
     fila = await conn.fetchrow(SQL_PROFESIONAL, sesion.tenant_id, professional_id, sesion.user_id)
     if fila is None:
@@ -122,15 +124,18 @@ async def autorizar(conn: Any, sesion: Any, professional_id: uuid.UUID, *, para_
                 raise SoloOwnerOProfesional() from None
         else:
             await verificar_permiso(conn, sesion, PERMISO_GESTION)
+    elif para_conectar:
+        await verificar_permiso(conn, sesion, Permiso.VER_TURNOS)
     return fila
 
 
 async def puede_conectar(conn: Any, sesion: Any, fila: Any) -> bool:
     """¿Esta sesión puede conectar el calendario del profesional de `fila` (ya autorizada para verlo)?"""
-    if fila["es_el_propio"] is True:
-        return True
     try:
-        await verificar_owner_vivo(conn, sesion)
+        if fila["es_el_propio"] is True:
+            await verificar_permiso(conn, sesion, Permiso.VER_TURNOS)
+        else:
+            await verificar_owner_vivo(conn, sesion)
     except ErrorAuth:
         return False
     return True

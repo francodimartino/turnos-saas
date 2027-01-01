@@ -89,6 +89,7 @@ class ConnCalendar(ConnFalsa):
         self.retiros: dict = {}  # (tenant_id, professional_id) -> fila de `calendar_retiros`
         self.auditoria: list[tuple[str, uuid.UUID]] = []
         self.nonces_consumidos: set[str] = set()  # lo que hace `consume_oauth_state_nonce` en la base
+        self.sin_ver_turnos = False  # a la sesión le quitaron `view_bookings` (al owner no le importa)
 
     def agregar_profesional(self, tenant_id, *, activo=True, vinculado_a=None) -> uuid.UUID:
         i = uuid.uuid4()
@@ -116,6 +117,9 @@ class ConnCalendar(ConnFalsa):
         ]
 
     async def fetchrow(self, sql, *args):
+        if "tenant_user_permissions" in sql and "view_bookings" in args:
+            self.ejecutado.append((sql, args))
+            return {**self.estado_staff, "tiene": not self.sin_ver_turnos}
         if sql == rc.SQL_PROFESIONAL:
             self.ejecutado.append((sql, args))
             tenant_id, professional_id, auth_user_id = args

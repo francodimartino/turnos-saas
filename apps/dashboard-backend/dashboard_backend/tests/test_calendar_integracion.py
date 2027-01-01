@@ -38,7 +38,8 @@ async def _borrar(conn, sql, *args):
 
 @pytest.fixture
 async def escenario(db_superuser):
-    """Tenant A: owner, gestor (manage_staff), el profesional pA1 (con su cuenta, sin permisos), staff sin permisos
+    """Tenant A: owner, gestor (manage_staff), el profesional pA1 (con su cuenta y solo `view_bookings`),
+    staff con `view_bookings` y sin otros permisos
     y un profesional pA2 sin cuenta. Tenant B: owner y pB1."""
     sufijo = uuid.uuid4().hex[:8]
     ta, tb = uuid.uuid4(), uuid.uuid4()
@@ -49,7 +50,7 @@ async def escenario(db_superuser):
     quienes = {
         "owner": (ta, None),
         "gestor": (ta, ("manage_staff",)),
-        "profesional": (ta, ()),
+        "profesional": (ta, ("view_bookings",)),
         "sin_permisos": (ta, ("view_bookings",)),
         "b_owner": (tb, None),
     }
@@ -175,6 +176,27 @@ async def _auditoria_con_actor(db, tenant):
 
 
 # --- el profesional conecta el suyo, de punta a punta ------------------------------------------------------------
+
+
+async def test_sin_ver_turnos_el_profesional_recibe_403_y_no_se_guarda_nada(dashboard, escenario, db_superuser):
+    app, google = _app(dashboard)
+    pa1 = escenario["prof"]["pa1"]
+    r = await http(app).post(f"/profesionales/{pa1}/calendar/conexion", headers=_h(escenario, "profesional"))
+    state = parse_qs(urlsplit(r.json()["url"]).query)["state"][0]
+    # Se lo quitan con la ventana de Google abierta.
+    await db_superuser.execute(
+        "delete from public.tenant_user_permissions p using public.professionals f "
+        "where f.id = $1 and p.tenant_user_id = f.tenant_user_id",
+        pa1,
+    )
+
+    r = await http(app).post(
+        "/calendar/callback", json={"code": "c", "state": state}, headers=_h(escenario, "profesional")
+    )
+    assert r.status_code == 403 and _resultado(r) == "sin_permiso", r.text
+    r = await http(app).post(f"/profesionales/{pa1}/calendar/conexion", headers=_h(escenario, "profesional"))
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "permiso_denegado", r.text
+    assert google.pedidos == [] and await _integraciones(db_superuser, pa1) == []
 
 
 async def test_el_profesional_conecta_su_calendario_y_solo_se_guarda_el_refresh_token(

@@ -409,8 +409,10 @@ desde el dashboard, no Franco (§2.11.5).
 | `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`; nunca credenciales. `retiro` es el último retiro automático (`estado`: `pendiente`, `completo`, `vencido` o `sin_revocar`, este último cuando no se pudo revocar el permiso; `eventos_sin_borrar`, `desde`, `cerrado`) o `null`. |
 | `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
 
-- **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) maneja SU calendario sin
-  permisos extra. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
+- **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) ve y desconecta SU
+  calendario sin permisos extra; para conectarlo necesita `view_bookings` (403 `sin_permiso`; el owner lo tiene siempre).
+  Perder ese permiso, o dejar de ser owner, retira las conexiones que la cuenta ya no podría hacer; reemplazar una conexión
+  por otra cuenta de Google retira la anterior. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
   owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el callback); **ver el estado y desconectarlo**
   exigen `manage_staff`. `puede_conectar` le dice al panel si la sesión puede conectarlo.
   Profesional de otro tenant o inexistente: 404.
@@ -447,8 +449,8 @@ desde el dashboard, no Franco (§2.11.5).
 - **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, la
   transacción lee el `refresh_token` y borra la integración y su secret (con un lock por profesional, así dos pedidos
   simultáneos no revocan dos veces). Recién después de confirmar la transacción se revoca el token en
-  `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. El scope pedido es solo
-  `calendar.events`.
+  `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. Los scopes pedidos son
+  `calendar.events` y `openid` (para saber qué cuenta de Google dio el permiso).
 - **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
   el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
   cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté

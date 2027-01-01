@@ -502,7 +502,7 @@ solo redirige al dashboard. El `state` va firmado, atado al usuario que inicia l
 
 **Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y revoca el
 refresh token en `https://oauth2.googleapis.com/revoke`, después de confirmar la transacción. El permiso que se pide es
-solo `calendar.events`. Si Google no responde bien (red, 400, 5xx), la desconexión local se completa igual, **no se
+`calendar.events` y `openid`. Si Google no responde bien (red, 400, 5xx), la desconexión local se completa igual, **no se
 reintenta** y el token no se conserva: queda una fila `google_calendar_revocation_failed` en `audit_log`, con el motivo
 y sin el token. Para cerrar ese acceso a mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con
 acceso a tu cuenta, elige la aplicación y quita el acceso; también puede hacerlo quien administra la plataforma desde el

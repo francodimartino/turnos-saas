@@ -64,7 +64,7 @@ def _resultado(respuesta) -> dict[str, list[str]]:
 # --- iniciar la conexión: quién puede ----------------------------------------------------------------------------
 
 
-async def test_el_profesional_vinculado_conecta_el_suyo_sin_permisos_extra():
+async def test_el_profesional_vinculado_con_ver_turnos_conecta_el_suyo():
     app, conn, google = app_calendar()
     prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
     _como(conn)
@@ -707,3 +707,37 @@ async def test_si_la_base_falla_al_guardar_es_un_error_de_dominio_y_no_un_500(mo
     )
     assert r.status_code == 503, r.text
     assert r.json()["detail"]["codigo"] == "no_guardado"
+
+
+# --- ver turnos: los eventos los muestran --------------------------------------------------------------------------
+
+
+async def test_sin_ver_turnos_no_se_inicia_ni_el_propio_y_el_estado_lo_dice():
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    conn.sin_ver_turnos = True
+    r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h())
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "permiso_denegado"
+    r = await http(app).get(f"/profesionales/{prof}/calendar", headers=_h(escribe=False))
+    assert r.status_code == 200 and r.json()["puede_conectar"] is False
+
+
+async def test_si_se_quita_ver_turnos_antes_de_volver_de_google_no_guarda_nada():
+    app, conn, google = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    state = google.state_de(TENANT, prof, YO)
+    conn.sin_ver_turnos = True
+    r = await http(app).post("/calendar/callback", json={"code": "c", "state": state}, headers=_h())
+    assert r.status_code == 403 and r.json()["detail"]["codigo"] == "sin_permiso"
+    assert google.pedidos == [] and conn.integraciones == {} and conn.nonces_consumidos == set()
+
+
+async def test_el_owner_conecta_aunque_no_tenga_la_fila_del_permiso():
+    app, conn, _ = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn, owner=True)
+    conn.sin_ver_turnos = True
+    r = await http(app).post(f"/profesionales/{prof}/calendar/conexion", headers=_h(owner=True))
+    assert r.status_code == 200, r.text

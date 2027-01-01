@@ -8,6 +8,7 @@ se convierten ni se recortan en silencio. Un cuerpo de más de `MAX_BYTES_RESPUE
 Los errores de este módulo no incluyen el contenido de la respuesta (puede traer tokens): solo la forma del problema.
 """
 
+import base64
 import json
 from typing import Annotated, Any
 
@@ -16,6 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, Stric
 
 MAX_BYTES_RESPUESTA = 1024 * 1024  # una respuesta normal pesa menos de 2 KB
 MAX_LARGO_TOKEN = 4096
+MAX_LARGO_ID_TOKEN = 16 * 1024
+MAX_LARGO_CUENTA = 255  # el tope del `sub` (OpenID Connect)
 MAX_LARGO_ID_EVENTO = 1024  # el tope que Google fija para el id de un evento
 MAX_EXPIRES_IN_SEG = 365 * 24 * 3600
 
@@ -33,6 +36,7 @@ class RespuestaToken(_Base):
 
     access_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
     refresh_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
+    id_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_ID_TOKEN)
     expires_in: Annotated[StrictInt | StrictFloat, Field(ge=0, le=MAX_EXPIRES_IN_SEG)] = 0
 
 
@@ -56,6 +60,22 @@ def _validar(modelo: type[_Base], datos: Any) -> Any:
         return modelo.model_validate(datos)
     except ValidationError:
         raise RespuestaIlegible("respuesta de Google con formato inesperado") from None
+
+
+def cuenta_de_google(id_token: str | None) -> str | None:
+    """El `sub` del `id_token`: qué cuenta de Google dio el permiso. `None` si no vino o no se entiende.
+
+    No se verifica la firma: el token llega por TLS en la respuesta del endpoint de tokens, no del navegador (OpenID
+    Connect Core, 3.1.3.7).
+    """
+    if not id_token:
+        return None
+    try:
+        cuerpo = id_token.split(".")[1]
+        sub = json.loads(base64.urlsafe_b64decode(cuerpo + "=" * (-len(cuerpo) % 4)))["sub"]
+    except (IndexError, KeyError, TypeError, ValueError, RecursionError):
+        return None
+    return sub if isinstance(sub, str) and 0 < len(sub) <= MAX_LARGO_CUENTA else None
 
 
 def leer_token(respuesta: httpx.Response) -> RespuestaToken:

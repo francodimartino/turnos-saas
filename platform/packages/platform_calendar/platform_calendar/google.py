@@ -43,6 +43,7 @@ from platform_calendar.respuestas import (
     RespuestaEvento,
     RespuestaIlegible,
     RespuestaToken,
+    cuenta_de_google,
     leer_evento,
     leer_token,
 )
@@ -51,7 +52,8 @@ URL_AUTORIZACION = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL pública del endpoint, no un secreto
 URL_REVOCACION = "https://oauth2.googleapis.com/revoke"
 URL_EVENTOS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
-SCOPE = "https://www.googleapis.com/auth/calendar.events"
+# `openid` solo para saber qué cuenta de Google dio el permiso (su `sub`); no da acceso a datos del perfil.
+SCOPE = "openid https://www.googleapis.com/auth/calendar.events"
 METODO_PKCE = "S256"
 ZONA_HORARIA = "America/Argentina/Buenos_Aires"
 VIGENCIA_STATE_SEG = 600
@@ -190,9 +192,13 @@ class CalendarioGoogle(ServicioCalendario):
         refresh = resp.refresh_token
         if not refresh:
             raise ErrorOAuth("Google no entregó refresh_token (reconectar con consentimiento)")
+        config = {"calendar_id": "primary"}
+        cuenta = cuenta_de_google(resp.id_token)
+        if cuenta is not None:
+            config["cuenta_google"] = cuenta
         return await self._almacen.guardar_profesional(
             estado.professional_id,
-            {"calendar_id": "primary"},
+            config,
             Secreto(json.dumps({"refresh_token": refresh})),
             TIPO_INTEGRACION,
         )
