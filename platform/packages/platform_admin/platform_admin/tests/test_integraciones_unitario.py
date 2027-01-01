@@ -12,7 +12,9 @@ from platform_admin import (
     BotYaConectado,
     DatosInvalidos,
     IntegracionNoSoportada,
+    PurgaEnCurso,
     TenantNoEncontrado,
+    TransicionInvalida,
     cargar_integracion_tenant,
 )
 from platform_admin.tests.falsos import ConexionFalsa, PoolFalso
@@ -125,6 +127,14 @@ async def test_secret_vacio_o_de_tipo_invalido_se_rechaza(secreto):
     with pytest.raises(DatosInvalidos):
         await _cargar(pool, {}, secreto)
     assert pool.usadas == []
+
+
+@pytest.mark.parametrize(("estado", "error"), [("purging", PurgaEnCurso), ("purged", TransicionInvalida)])
+async def test_no_se_carga_una_credencial_en_un_negocio_en_purga_o_purgado(estado, error):
+    conn = ConexionFalsa({"select id from public.tenants": TENANT, "select status": estado})
+    with pytest.raises(error):
+        await _cargar(PoolFalso(conn), {}, _secreto())
+    assert not any("store_tenant_integration" in s for s in conn.sqls())
 
 
 async def test_tenant_inexistente():
