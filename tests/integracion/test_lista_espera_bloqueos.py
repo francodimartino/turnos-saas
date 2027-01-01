@@ -102,14 +102,6 @@ async def _en_transaccion(conn, tenant, sql, *args):
     await tx.commit()
 
 
-async def _esperar_bloqueo(db, pid):
-    for _ in range(100):
-        if await db.fetchval("select wait_event_type from pg_stat_activity where pid = $1", pid) == "Lock":
-            return
-        await asyncio.sleep(0.1)
-    pytest.fail("la operación del panel no llegó a esperar por el aviso")
-
-
 @pytest.mark.parametrize(
     ("sql", "fichas"),
     [
@@ -118,14 +110,16 @@ async def _esperar_bloqueo(db, pid):
     ],
     ids=["anonimizar", "unir"],
 )
-async def test_confirmar_un_aviso_a_la_vez_no_produce_interbloqueo(conectar_como, db_superuser, escenario, sql, fichas):
+async def test_confirmar_un_aviso_a_la_vez_no_produce_interbloqueo(
+    conectar_como, db_superuser, escenario, sql, fichas, esperar_bloqueada
+):
     web = await conectar_como("web_reservas")
     panel = await conectar_como("dashboard_service")
     tx = await _contexto(web, escenario["tenant"])
     await web.execute("select 1 from public.avisos_hueco where id = $1 for update", escenario["aviso"])
     otra = asyncio.create_task(_en_transaccion(panel, escenario["tenant"], sql, *[escenario[f] for f in fichas]))
     try:
-        await _esperar_bloqueo(db_superuser, panel.get_server_pid())
+        await esperar_bloqueada(db_superuser, panel, otra)
         await web.execute("update public.avisos_hueco set usado_at = now() where id = $1", escenario["aviso"])
         await web.execute("update public.lista_espera set estado = 'cumplido' where id = $1", escenario["pedido"])
         await tx.commit()

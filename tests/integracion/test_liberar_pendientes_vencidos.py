@@ -94,7 +94,7 @@ async def test_libera_y_reserva_como_bot_service(conectar_como, db_superuser, es
     assert await db_superuser.fetchval("select status from public.bookings where id = $1", d["vencido"]) == "cancelled"
 
 
-async def test_reserva_simultanea_una_sola_gana(conectar_como, db_superuser, escenario):
+async def test_reserva_simultanea_una_sola_gana(conectar_como, db_superuser, escenario, esperar_bloqueada):
     """Dos sesiones liberan y reservan el mismo horario a la vez: se serializan por el lock del profesional.
     La primera libera y reserva; la segunda espera, no encuentra nada que liberar y recibe el 23P01 limpio
     (sin deadlock). El pendiente se libera una sola vez."""
@@ -109,8 +109,7 @@ async def test_reserva_simultanea_una_sola_gana(conectar_como, db_superuser, esc
 
         # B intenta lo mismo mientras A sostiene el lock: tiene que esperar
         tarea_b = asyncio.create_task(b.fetch(_LIBERAR, d["prof"], _INICIO, _FIN))
-        await asyncio.sleep(1)
-        assert not tarea_b.done(), "B debia esperar el lock por profesional de A"
+        await esperar_bloqueada(db_superuser, b, tarea_b)  # B espera el lock por profesional de A
 
         reserva_a = await a.fetchval(_RESERVAR, d["tenant"], d["cliente2"], d["servicio"], d["prof"], _INICIO, _FIN)
         assert reserva_a is not None
@@ -128,7 +127,9 @@ async def test_reserva_simultanea_una_sola_gana(conectar_como, db_superuser, esc
     assert [r["id"] for r in ids] == [reserva_a]
 
 
-async def test_reserva_ya_tomada_el_lock_no_se_pisa_con_el_del_profesional(conectar_como, escenario):
+async def test_reserva_ya_tomada_el_lock_no_se_pisa_con_el_del_profesional(
+    conectar_como, escenario, db_superuser, esperar_bloqueada
+):
     """La clave del lock es la misma que la de las altas del dashboard/bot: si otra sesion ya tiene el lock del
     profesional, la funcion espera (no lo ignora)."""
     d = escenario
@@ -139,8 +140,7 @@ async def test_reserva_ya_tomada_el_lock_no_se_pisa_con_el_del_profesional(conec
     try:
         await a.execute(_BLOQUEAR, str(d["tenant"]), str(d["prof"]))
         tarea = asyncio.create_task(b.fetch(_LIBERAR, d["prof"], _INICIO, _FIN))
-        await asyncio.sleep(1)
-        assert not tarea.done()
+        await esperar_bloqueada(db_superuser, b, tarea)
         await tx_a.rollback()
         filas = await asyncio.wait_for(tarea, timeout=15)
         assert len(filas) == 1

@@ -18,16 +18,10 @@
   animation: sale 0.5s ease-out;
 }
 
+/* El talón es el del sistema de diseño (`ui-talon`); acá va lo propio de la reserva. */
 .cliente-talon {
   --ui-foco: var(--tinta);
-  position: relative;
-  border-radius: var(--r-talon);
-  background: var(--papel);
-  color: var(--tinta);
-}
-
-.cliente-talon-cuerpo {
-  padding: 20px;
+  --ui-talon-detras: var(--talon-muesca, var(--ui-fondo));
 }
 
 .cliente-talon p {
@@ -66,30 +60,9 @@
   font-size: 22px;
 }
 
-.cliente-talon-pie {
-  position: relative;
-  padding: 14px 20px;
-  border-top: 2px dashed var(--tinta);
+.cliente-talon .ui-talon-pie {
+  display: block;
   overflow-wrap: anywhere;
-}
-
-.cliente-talon-pie::before,
-.cliente-talon-pie::after {
-  content: "";
-  position: absolute;
-  top: -12px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--talon-muesca, var(--ui-fondo));
-}
-
-.cliente-talon-pie::before {
-  left: -11px;
-}
-
-.cliente-talon-pie::after {
-  right: -11px;
 }
 
 /* El sello va entero adentro, arriba a la derecha; con sello, la hora baja para que no la tape. */
@@ -105,30 +78,12 @@
   margin-top: 40px;
 }
 
-.cliente-sello {
-  display: inline-block;
-  padding: 0 12px;
-  border: 5px solid var(--negocio-acento, var(--violeta));
-  border-radius: 12px;
-  color: var(--negocio-acento, var(--violeta));
-  font-family: var(--f-titulo);
-  font-size: 28px;
-  font-weight: 800;
-  line-height: 1.15;
-  white-space: nowrap;
-  transform: rotate(-10deg);
-  animation: sello 0.35s ease-out;
+.cliente-talon-sellos .ui-sello {
+  position: static;
 }
 
-.cliente-sello-en-espera {
+.cliente-talon-sellos .cliente-sello-en-espera {
   border-style: dashed;
-}
-
-.cliente-sello-hecho {
-  border-width: 4px;
-  border-radius: 10px;
-  background: var(--blanco);
-  font-size: 22px;
 }
 
 @media (max-width: 359px) {
@@ -143,10 +98,5 @@
 
   .cliente-talon-sellado .cliente-talon-hora {
     margin-top: 76px;
-  }
-
-  .cliente-sello {
-    border-width: 4px;
-    font-size: 22px;
   }
 }

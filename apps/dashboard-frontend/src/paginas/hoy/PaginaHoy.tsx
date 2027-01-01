@@ -3,6 +3,7 @@ import { ErrorApi } from "../../api/cliente";
 import { useSesion } from "../../auth/SesionContext";
 import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
 import { usePermiso } from "../../compartido/usePermiso";
+import { AlgoSeTrabo } from "../../compartido/ui/Estados";
 import { CargandoHoy, Reintentar } from "./EstadosDeHoy";
 import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes/HojaDeMensajes";
 import { HojaRevisar } from "./HojaRevisar";
@@ -84,11 +85,14 @@ function Hoy() {
             <Reintentar cargando={cargando} alReintentar={recargar} />
           </div>
         ) : (
-          <div className="hoy-error">
-            <h1>Algo se trabó.</h1>
-            <p role="alert">{NO_CARGO}</p>
-            <Reintentar cargando={cargando} alReintentar={recargar} />
-          </div>
+          <AlgoSeTrabo
+            className="hoy-error"
+            claseTitulo=""
+            titulo="h1"
+            alerta="mensaje"
+            mensaje={NO_CARGO}
+            accion={<Reintentar cargando={cargando} alReintentar={recargar} />}
+          />
         )
       ) : (
         <>

@@ -1,35 +1,28 @@
-import { useEffect, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
+import { AlgoSeTrabo, Esqueleto as Cargando } from "../../compartido/ui/Estados";
 
-/** Demora antes de dibujar los bloques de carga: una respuesta rápida no llega a parpadear. */
-export const DEMORA_ESQUELETO_MS = 300;
-
-
-/** Bloques con la forma de lo que se está cargando, sin giradores. */
+/** Bloques con la forma de lo que se está cargando. */
 export function Esqueleto({ que, filas = 3 }: { que: string; filas?: number }) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const espera = setTimeout(() => setVisible(true), DEMORA_ESQUELETO_MS);
-    return () => clearTimeout(espera);
-  }, []);
   return (
-    <div className="clientes-esqueleto" role="status" aria-busy="true">
-      <span className="ui-solo-lectores">Cargando {que}…</span>
-      {visible &&
-        Array.from({ length: filas }, (_, i) => <span key={i} className="clientes-bloque" aria-hidden="true" />)}
-    </div>
+    <Cargando className="clientes-esqueleto" etiqueta={`Cargando ${que}…`}>
+      {Array.from({ length: filas }, (_, i) => <span key={i} className="clientes-bloque" aria-hidden="true" />)}
+    </Cargando>
   );
 }
 
 export function FalloDeCarga({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {
   return (
-    <div className="clientes-fallo">
-      <p className="clientes-fallo-titulo">Algo se trabó.</p>
-      <p role="alert">{mensaje}</p>
-      <button type="button" className="clientes-contorno" onClick={reintentar}>
-        Reintentar
-      </button>
-    </div>
+    <AlgoSeTrabo
+      className="clientes-fallo"
+      claseTitulo="clientes-fallo-titulo"
+      alerta="mensaje"
+      mensaje={mensaje}
+      accion={
+        <button type="button" className="clientes-contorno" onClick={reintentar}>
+          Reintentar
+        </button>
+      }
+    />
   );
 }
 

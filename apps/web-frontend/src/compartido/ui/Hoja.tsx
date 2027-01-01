@@ -22,6 +22,14 @@ interface Props {
   bloqueada?: boolean;
   /** Entre 768 y 1199 px se muestra como cajón a un costado en lugar de ventana centrada. */
   lateral?: boolean;
+  /**
+   * Otra vestimenta para la misma hoja: las clases pasan a ser `{piel}-velo`, `{piel}-hoja`, `{piel}-hoja-titulo` y
+   * `{piel}-hoja-cerrar`, y se dibuja donde se la usa (hereda los colores de la página) en lugar de al final del documento.
+   */
+  piel?: string | undefined;
+  className?: string | undefined;
+  /** Al abrir, el foco va a la opción elegida (si hay una) y no a la hoja. */
+  enfocarElegida?: boolean;
   children: ReactNode;
 }
 
@@ -30,7 +38,7 @@ interface Props {
  * el botón o tocando el velo, y devuelve el foco a lo que la abrió; si eso ya no está, a `[data-foco-de-respaldo]`. Con
  * una confirmación abierta adentro (`usePasoDeHoja`) no muestra su botón, y Escape y el velo hacen de "Volver".
  */
-export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqueada = false, lateral = false, children }: Props) {
+export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqueada = false, lateral = false, piel, className, enfocarElegida = false, children }: Props) {
   const idTitulo = useId();
   const panel = useRef<HTMLDivElement>(null);
   const encabezado = useRef<HTMLHeadingElement>(null);
@@ -53,7 +61,8 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
     pila.push(yo);
     const desplazamiento = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panel.current?.focus();
+    const elegida = enfocarElegida ? panel.current?.querySelector<HTMLElement>('[aria-pressed="true"], input:checked') : null;
+    (elegida ?? panel.current)?.focus();
 
     function alTeclear(e: KeyboardEvent) {
       const caja = panel.current;
@@ -61,7 +70,7 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
       if (pila[pila.length - 1] !== yo || !caja || e.defaultPrevented) return;
       // Otro diálogo por encima (p. ej. confirmar la identidad) maneja su propio teclado.
       if (document.activeElement !== document.body && !caja.contains(document.activeElement)) return;
-      if (document.activeElement === document.body && document.querySelector('[role="dialog"]:not(.ui-hoja)')) return;
+      if (document.activeElement === document.body && document.querySelector('[role="dialog"]:not([data-hoja])')) return;
       if (e.key === "Escape") {
         e.preventDefault();
         cerrar.current();
@@ -98,7 +107,7 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
       if (origen instanceof HTMLElement && origen.isConnected && origen !== document.body) origen.focus();
       else document.querySelector<HTMLElement>("[data-foco-de-respaldo]")?.focus();
     };
-  }, [origen]);
+  }, [origen, enfocarElegida]);
 
   // Si lo que tenía el foco desapareció o quedó deshabilitado, el foco vuelve a la hoja y no a la página.
   useLayoutEffect(() => {
@@ -109,9 +118,9 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
     }
   });
 
-  return createPortal(
+  const hoja = (
     <div
-      className={clases("ui-velo", lateral && "ui-velo-lateral")}
+      className={piel ? `${piel}-velo` : clases("ui-velo", lateral && "ui-velo-lateral")}
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
         // Sin esto el navegador manda el foco a la página después de devolverlo a lo que abrió la hoja.
@@ -125,22 +134,28 @@ export function Hoja({ titulo, etiqueta, alCerrar, textoCerrar = "Cerrar", bloqu
         aria-modal="true"
         aria-labelledby={titulo ? idTitulo : undefined}
         aria-label={titulo ? undefined : etiqueta}
-        className="ui-hoja"
+        data-hoja=""
+        className={clases(piel ? `${piel}-hoja` : "ui-hoja", className)}
         tabIndex={-1}
       >
         {titulo && (
-          <h2 ref={encabezado} id={idTitulo} className="ui-hoja-titulo">
+          <h2 ref={encabezado} id={idTitulo} className={piel ? `${piel}-hoja-titulo` : "ui-hoja-titulo"}>
             {titulo}
           </h2>
         )}
         <ContextoPasoDeHoja value={anotarPaso}>{children}</ContextoPasoDeHoja>
-        {pasos.length === 0 && (
-          <Boton variante="contorno" className="ui-hoja-cerrar" disabled={bloqueada} onClick={alCerrar}>
-            {textoCerrar}
-          </Boton>
-        )}
+        {pasos.length === 0 &&
+          (piel ? (
+            <button type="button" className={`${piel}-hoja-cerrar`} disabled={bloqueada} onClick={alCerrar}>
+              {textoCerrar}
+            </button>
+          ) : (
+            <Boton variante="contorno" className="ui-hoja-cerrar" disabled={bloqueada} onClick={alCerrar}>
+              {textoCerrar}
+            </Boton>
+          ))}
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+  return piel ? hoja : createPortal(hoja, document.body);
 }

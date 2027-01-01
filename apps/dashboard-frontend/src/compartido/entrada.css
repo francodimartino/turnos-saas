@@ -146,7 +146,8 @@
   grid-row: 1 / span 2;
 }
 
-.entrada-esqueleto span {
+/* Los bloques son los `aria-hidden`: el primer hijo es el aviso para lectores. */
+.entrada-esqueleto [aria-hidden] {
   display: block;
   height: var(--ui-alto-boton);
   margin-top: var(--ui-e3);
@@ -155,12 +156,12 @@
   animation: entrada-aparecer 0s linear 300ms both;
 }
 
-.entrada-esqueleto span:first-child {
+.entrada-esqueleto .ui-solo-lectores + [aria-hidden] {
   width: 70%;
   margin-top: 0;
 }
 
-.entrada-esqueleto.entrada-qr span {
+.entrada-esqueleto.entrada-qr [aria-hidden] {
   width: 12.5rem;
   height: 12.5rem;
   margin: 0 auto var(--ui-e3);

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { calculado, escribirHoja, pixelesDeRaiz } from "../../test/estilos";
 
 // Recorre todas las hojas y componentes de la app: el foco es de tinta (amarillo sobre violeta, por `--ui-foco`) y
 // lo que se toca mide al menos 44 px.
@@ -66,7 +67,7 @@ describe("área táctil", () => {
 
   const hoja = document.createElement("style");
   beforeAll(() => {
-    hoja.textContent = ["compartido/ui/componentes.css", ...hojas.filter((h) => h !== "compartido/ui/componentes.css")].map(leer).join("\n");
+    escribirHoja(hoja, ["compartido/ui/componentes.css", ...hojas.filter((h) => h !== "compartido/ui/componentes.css")].map(leer).join("\n"));
     document.head.append(hoja);
   });
   afterAll(() => hoja.remove());
@@ -74,8 +75,10 @@ describe("área táctil", () => {
   it.each(["ui-enlace-suelto", "ui-casilla"])("`.%s` mide 44 px de alto y de ancho", (clase) => {
     const elemento = document.body.appendChild(document.createElement("label"));
     elemento.className = clase;
-    expect(getComputedStyle(elemento).minHeight).toBe("var(--ui-alto)");
-    expect(getComputedStyle(elemento).minWidth).toBe("var(--ui-alto)");
+    // `--ui-alto` son 2.75rem: en px depende de la raíz que declare cada app.
+    const alto = `${2.75 * pixelesDeRaiz()}px`;
+    expect(calculado(elemento, "min-height")).toBe(alto);
+    expect(calculado(elemento, "min-width")).toBe(alto);
     elemento.remove();
   });
 

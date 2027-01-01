@@ -221,14 +221,8 @@ async def _deshacer(*transacciones):
             await tx.rollback()
 
 
-async def _esperar_bloqueada(tarea):
-    """La tarea tiene que seguir esperando el lock de la fila: si ya terminó, no hubo concurrencia real."""
-    await asyncio.sleep(0.5)
-    assert not tarea.done()
-
-
 async def test_dos_lecturas_simultaneas_de_una_integracion_vieja_devuelven_la_credencial(
-    conectar_como, db_superuser, limpiar
+    conectar_como, db_superuser, limpiar, esperar_bloqueada
 ):
     a = await _negocio(db_superuser, "Uso concurrente")
     limpiar.append(a)
@@ -239,7 +233,7 @@ async def test_dos_lecturas_simultaneas_de_una_integracion_vieja_devuelven_la_cr
     try:
         primera = await c1.fetchval(leer, integracion)  # toma el lock de la fila al registrar el uso
         segunda = asyncio.create_task(c2.fetchval(leer, integracion))
-        await _esperar_bloqueada(segunda)
+        await esperar_bloqueada(db_superuser, c2, segunda)
         await t1.commit()
         resultado = await asyncio.wait_for(segunda, timeout=10)  # sin bloqueo persistente
         await t2.commit()
@@ -251,7 +245,9 @@ async def test_dos_lecturas_simultaneas_de_una_integracion_vieja_devuelven_la_cr
     assert (await db_superuser.fetchval("select now() - $1::timestamptz < interval '1 minute'", uso)) is True
 
 
-async def test_lectura_simultanea_con_la_reconexion_del_profesional(conectar_como, db_superuser, limpiar):
+async def test_lectura_simultanea_con_la_reconexion_del_profesional(
+    conectar_como, db_superuser, limpiar, esperar_bloqueada
+):
     a = await _negocio(db_superuser, "Uso reconexion")
     limpiar.append(a)
     integracion, profesional = await _profesional_conectado(db_superuser, a)
@@ -263,7 +259,7 @@ async def test_lectura_simultanea_con_la_reconexion_del_profesional(conectar_com
             profesional,
         )
         lectura = asyncio.create_task(c2.fetchval("select public.get_integration_secret($1)", integracion))
-        await _esperar_bloqueada(lectura)
+        await esperar_bloqueada(db_superuser, c2, lectura)
         await t1.commit()
         credencial = await asyncio.wait_for(lectura, timeout=10)
         await t2.commit()
@@ -280,7 +276,9 @@ async def test_lectura_simultanea_con_la_reconexion_del_profesional(conectar_com
     assert fila["reciente"] is True and fila["con_secreto"] is True
 
 
-async def test_lectura_simultanea_con_la_desconexion_del_profesional(conectar_como, db_superuser, limpiar):
+async def test_lectura_simultanea_con_la_desconexion_del_profesional(
+    conectar_como, db_superuser, limpiar, esperar_bloqueada
+):
     a = await _negocio(db_superuser, "Uso desconexion")
     limpiar.append(a)
     integracion, profesional = await _profesional_conectado(db_superuser, a)
@@ -289,7 +287,7 @@ async def test_lectura_simultanea_con_la_desconexion_del_profesional(conectar_co
     try:
         borrada = await c1.fetchval("select public.delete_professional_integration($1)", profesional)
         lectura = asyncio.create_task(c2.fetchval("select public.get_integration_secret($1)", integracion))
-        await _esperar_bloqueada(lectura)
+        await esperar_bloqueada(db_superuser, c2, lectura)
         await t1.commit()
         # la integracion ya no existe: la lectura termina (sin error ni bloqueo) y no devuelve ninguna credencial
         try:
