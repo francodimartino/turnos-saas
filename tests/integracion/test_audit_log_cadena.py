@@ -51,7 +51,7 @@ def _es_lineal(filas) -> bool:
 
 
 async def test_dos_inserciones_concurrentes_del_mismo_tenant_quedan_en_cadena_lineal(
-    conectar_superuser, db_superuser, tenant
+    conectar_superuser, db_superuser, tenant, esperar_bloqueada
 ):
     a = await conectar_superuser()
     b = await conectar_superuser()
@@ -66,8 +66,7 @@ async def test_dos_inserciones_concurrentes_del_mismo_tenant_quedan_en_cadena_li
                 "insert into public.audit_log (tenant_id, actor_type, action) values ($1, 'system', 'it_b')", tenant
             )
         )
-        await asyncio.sleep(1)
-        assert not segunda.done(), "la segunda inserción del mismo tenant tenía que esperar el lock de la cadena"
+        await esperar_bloqueada(db_superuser, b, segunda)  # espera el lock de la cadena del negocio
         await tx.commit()
         await asyncio.wait_for(segunda, timeout=10)
     finally:

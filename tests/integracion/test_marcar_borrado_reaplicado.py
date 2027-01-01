@@ -61,7 +61,9 @@ async def test_llamadas_simultaneas_por_el_mismo_borrado_dejan_una_sola_fila(con
     assert await _filas(db_superuser, negocio["tenant"]) == 1
 
 
-async def test_la_segunda_llamada_espera_a_la_primera_y_ve_su_fila(conectar_como, db_superuser, negocio):
+async def test_la_segunda_llamada_espera_a_la_primera_y_ve_su_fila(
+    conectar_como, db_superuser, negocio, esperar_bloqueada
+):
     c1 = await conectar_como("purge_job")
     c2 = await conectar_como("purge_job")
     tx1 = c1.transaction()
@@ -71,8 +73,7 @@ async def test_la_segunda_llamada_espera_a_la_primera_y_ve_su_fila(conectar_como
         segunda = asyncio.ensure_future(
             c2.fetchval(MARCAR, negocio["tenant"], "end_customers", negocio["uno"], "restauracion")
         )
-        await asyncio.sleep(0.5)
-        assert not segunda.done()  # espera el lock del mismo borrado
+        await esperar_bloqueada(db_superuser, c2, segunda)  # espera el lock del mismo borrado
         await tx1.commit()
     except BaseException:
         if c1.is_in_transaction():
