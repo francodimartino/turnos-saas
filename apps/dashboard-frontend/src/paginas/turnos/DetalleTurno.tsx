@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { detalleTurno } from "../../api/agenda";
 import type { Turno } from "../../api/turnos";
+import { rutaDePasar } from "../../compartido/bajas/BajaTerminada";
+import { pedirSalida } from "../../compartido/salidas";
 import { Boton } from "../../compartido/ui/Boton";
 import { Pastilla } from "../../compartido/ui/Pastilla";
 import { Sello } from "../../compartido/ui/Sello";
@@ -26,10 +29,15 @@ interface Props {
   alFallarNotas: (mensaje: string) => void;
   /** Hay un mensaje de WhatsApp preparándose: emite un enlace, así que al cerrarlo se vuelve a mirar. */
   mensajeAbierto: boolean;
+  /** Turno por venir de quien ya no atiende. */
+  sinAtencion?: boolean;
+  /** Quien figura ya no atiende, sea cuando sea el turno: no se aprueba ni se mueve. */
+  noAtiende?: boolean;
 }
 
 /** El talón de un turno: quién, qué, cuándo y lo que se puede hacer con él. */
-export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto }: Props) {
+export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambiar, alHacer, recordatorioEnviado, alRecordar, alFallarNotas, mensajeAbierto, sinAtencion = false, noAtiende = false }: Props) {
+  const navegar = useNavigate();
   // Mientras no se elige qué nota queda, las acciones del turno no se ven (siguen montadas: no pierden lo suyo).
   const [notaEnChoque, setNotaEnChoque] = useState(false);
   const nombre = useRef<HTMLHeadingElement>(null);
@@ -57,10 +65,10 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
   const dia = diaDe(turno.start_at);
   const conAcciones = puedeGestionar && (turno.status === "pending" || turno.status === "confirmed");
 
-  // Se recuerda antes de la hora, a un turno confirmado y con alguien a quien escribirle. Con un pedido de cambio sin
-  // resolver no: le pediría confirmar un horario que quiere cambiar.
+  // Se recuerda antes de la hora, a un turno confirmado, con quien lo atienda y alguien a quien escribirle. Con un
+  // pedido de cambio sin resolver no: le pediría confirmar un horario que quiere cambiar.
   const seRecuerda =
-    turno.status === "confirmed" && !cambio && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
+    !sinAtencion && turno.status === "confirmed" && !cambio && Date.parse(turno.start_at) > ahora && !turno.sin_cliente_identificable;
   // La marca la borra la base cuando el turno cambia de horario.
   const viene = turno.status === "confirmed" && turno.cliente_confirmo;
   const pie = conAcciones && (
@@ -80,6 +88,11 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           {recordatorioEnviado ? "Recordatorio enviado" : "Mandar recordatorio"}
         </Boton>
       )}
+      {sinAtencion && (
+        <Boton variante="cliente" onClick={() => pedirSalida(() => void navegar(rutaDePasar(turno.professional_id, turno.id)))}>
+          Pasar a otra persona
+        </Boton>
+      )}
       {/* La clave evita que una confirmación abierta de un turno se aplique a otro. */}
       <AccionesTurno
         key={turno.id}
@@ -87,6 +100,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
         ahora={ahora}
         variante="talon"
         alCambiar={alCambiar}
+        sinAtencion={noAtiende}
         {...(alHacer ? { alHacer } : {})}
       />
     </div>
@@ -142,6 +156,7 @@ export function DetalleTurno({ turno, ahora, diaVisible, puedeGestionar, alCambi
           <p className="turno-meta">Confirmó desde su enlace.</p>
         </div>
       )}
+      {sinAtencion && <p className="turno-sin-atencion">{turno.professional_name} ya no atiende.</p>}
       {!turno.sin_cliente_identificable && (
         <NotasDeTurno
           key={turno.id}

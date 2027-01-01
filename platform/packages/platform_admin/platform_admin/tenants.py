@@ -10,6 +10,9 @@ El slug del alta no puede ser un nombre reservado (`slugs_reservados`): `DatosTe
 la base. Tampoco el slug anterior, aún vigente, de otro negocio: ese choque lo detecta un trigger de la base
 (`unique_violation`) y sale como `SlugEnUso`, igual que un slug duplicado.
 
+Un negocio en `purging` o `purged` no admite reenviar la invitación (ni cargar una credencial): lo que se guardara
+ahí ya no lo limpiaría la purga.
+
 Invitación del owner (alta y reenvío): siempre se le pide a la Auth Admin API, y su respuesta decide. Sin cuenta, o
 con una que nunca confirmó su email, manda la invitación de Supabase. Con la cuenta ya confirmada no manda nada y lo
 dice: se la vincula igual y quien llama le avisa que se le sumó un negocio.
@@ -18,6 +21,7 @@ dice: se la vincula igual y quien llama le avisa que se le sumó un negocio.
 """
 
 import json
+import logging
 import re
 import unicodedata
 import uuid
@@ -39,6 +43,8 @@ from platform_admin.errores import (
     TenantNoEncontrado,
     TransicionInvalida,
 )
+
+_log = logging.getLogger("platform_admin.tenants")
 
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _NOMBRE_MAX = 120
@@ -140,6 +146,42 @@ def _validar_alta(tenant_data: Any, owner_email: Any) -> tuple[str, str, dict]:
     if not isinstance(owner_email, str) or not _EMAIL.fullmatch(owner_email):
         raise DatosTenantInvalidos("owner_email no es un email válido")
     return nombre.strip(), slug, settings
+
+
+async def exigir_sin_purga(conn: Any, tenant_id: Any, accion: str) -> None:
+    """Rechaza un negocio en purga o purgado (`PurgaEnCurso` / `TransicionInvalida`).
+
+    Bloquea la fila hasta el final de la transacción: la purga no puede empezar entre este chequeo y lo que se escriba.
+    Un negocio que no existe pasa: lo informa quien llama.
+    """
+    estado = await conn.fetchval("select status from public.tenants where id = $1 for update", tenant_id)
+    if estado == "purging":
+        raise PurgaEnCurso(accion)
+    if estado == "purged":
+        raise TransicionInvalida(accion, estado)
+
+
+async def _cuenta_a_descartar(
+    conn: Any, owner_email: str, previa: uuid.UUID | None, respuesta: uuid.UUID | Exception
+) -> uuid.UUID | None:
+    """La cuenta que creó una invitación que ya no se va a vincular, o None si no hay que borrar ninguna.
+
+    No se borra una cuenta que ya existía antes de la llamada ni una que algún negocio tenga vinculada. Si la llamada
+    falló, se mira igual si la cuenta quedó creada.
+    """
+    if previa is not None:
+        return None
+    cuenta = await _buscar_cuenta(conn, owner_email) if isinstance(respuesta, Exception) else respuesta
+    if cuenta is None:
+        return None
+    # El mismo lock por cuenta que toman la vinculación y la purga.
+    await conn.execute(
+        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cuenta_staff:' || $1::uuid::text, 0))",
+        cuenta,
+    )
+    if await conn.fetchval("select 1 from public.tenant_users where auth_user_id = $1 limit 1", cuenta):
+        return None
+    return cuenta
 
 
 async def _guardar_invite_fallido(
@@ -314,12 +356,17 @@ async def reenviar_invitacion(
     reemplaza al guardado. Sin email guardado ni explícito, o con el owner ya vinculado, es `InvitacionNoPendiente`.
 
     `owner_nombre` es opcional: sin él se usa el guardado en `pending_invite_name`; si se pasa, lo reemplaza.
+
+    Con el negocio en `purging` (`PurgaEnCurso`) o `purged` (`TransicionInvalida`) no se llama a la API. Si la purga
+    empieza durante la llamada, no se guarda nada y la cuenta que la invitación haya creado se elimina.
     """
     if owner_nombre is not None:
         owner_nombre = _validar_nombre_persona(owner_nombre)
     if owner_email is not None and (not isinstance(owner_email, str) or not _EMAIL.fullmatch(owner_email)):
         raise DatosTenantInvalidos("owner_email no es un email válido")
+    accion = "reenviar la invitación en"
     async with admin_tx(pool, actor_id) as conn:
+        await exigir_sin_purga(conn, tenant_id, accion)
         owner = await conn.fetchrow(
             "select id, auth_user_id, pending_invite_email, pending_invite_name from public.tenant_users "
             "where tenant_id = $1 and is_owner order by created_at, id limit 1",
@@ -333,9 +380,27 @@ async def reenviar_invitacion(
         if not email:
             raise InvitacionNoPendiente("No hay un email de invitación guardado: pasá el email del owner")
         nombre = owner_nombre or owner["pending_invite_name"]
+        previa = await _buscar_cuenta(conn, email)
     respuesta = await _invitar(cliente_auth, email, nombre)
+    rechazo: TransicionInvalida | None = None
     async with admin_tx(pool, actor_id) as conn:
-        estado, avisar_a = await _registrar_invitacion(conn, tenant_id, owner["id"], email, nombre, respuesta)
+        try:
+            await exigir_sin_purga(conn, tenant_id, accion)
+        except TransicionInvalida as exc:
+            rechazo = exc
+            sobrante = await _cuenta_a_descartar(conn, email, previa, respuesta)
+        else:
+            estado, avisar_a = await _registrar_invitacion(conn, tenant_id, owner["id"], email, nombre, respuesta)
+    if rechazo is not None:
+        if sobrante is not None:
+            try:
+                await cliente_auth.eliminar_usuario(sobrante)
+            except Exception as exc:
+                _log.error(
+                    "reenvio_cuenta_sin_borrar",
+                    extra={"tenant_id": str(tenant_id), "error_tipo": type(exc).__name__},
+                )
+        raise rechazo
     return ResultadoInvitacion(tenant_id=tenant_id, estado=estado, avisar_a=avisar_a)
 
 

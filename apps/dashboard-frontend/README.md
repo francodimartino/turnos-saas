@@ -191,6 +191,13 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`. Si la persona se fue de la pantalla antes de la
   respuesta, no se la mueve.
 
+## Baja de quien atiende
+
+- **Desactivar una cuenta** (`paginas/staff/HojaDesactivar.tsx`) y **dar de baja o eliminar un perfil** (`paginas/catalogo/HojaBajaProfesional.tsx`) dicen cuántos turnos futuros hay antes de confirmar. La baja va siempre antes de pasar turnos y ningún turno se cancela solo.
+- Con turnos futuros, "Eliminar profesional" no borra: deja el perfil inactivo. Sin turnos futuros pide el borrado y, si la API responde `en_uso`, lo deja inactivo y lo dice.
+- `/profesionales/:id/turnos` (`paginas/traspaso/`) pasa los turnos a otra persona, de a uno o todos, en pedidos de 20 con su propia clave cada uno; lo que no se pudo queda en la lista. Ahí no se ofrece mover: sin nadie libre, se cancela (o se rechaza, si estaba por aprobar). Pide `view_bookings` y `approve_bookings`; quien no los tiene hace la baja sin ver la cantidad y lee "Si tenía turnos, los resuelve quien maneja la agenda.". Si una tanda queda sin respuesta se repite una vez con la misma clave; si tampoco responde, se dice que puede haber clientes sin avisar.
+- Lo que queda sin resolver se ve en Profesionales, como primera tarea de Hoy (no cuenta para las tres) y en la Agenda, con borde de guiones. Esos turnos no ofrecen aprobar (tampoco en "Esperan tu OK"), mover ni recordatorio.
+
 ## Secciones con lista y formulario
 
 Servicios, Profesionales y Equipo comparten el mismo modelo (`src/compartido/listas.css` sobre `ajustes.css`): la
@@ -237,7 +244,8 @@ Un selector "Horarios / Bloqueos" separa las dos partes. Usa el modelo de las pa
 
 - `/apariencia` (`manage_schedule`, oculta sin ese permiso): logo, color del negocio y plazo de cancelación, con vista previa ("Así se ve": fondo, frase y botón
   como los pinta la página de reservas; `temaDeReserva.ts` repite la cuenta de `temaNegocio` de la web).
-  - Logo: `POST` y `DELETE /local/logo`. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
+  - Logo: `POST` y `DELETE /local/logo`. Una imagen de más de 2048 px de lado (hasta 4096) se achica en el navegador
+    antes de enviarla (`achicarLogo.ts`), porque el backend no acepta más de 2048. El archivo se valida antes de enviarlo (PNG, JPG o WebP por tipo MIME **y**
     extensión, hasta 1 MB = 1 048 576 bytes, sin SVG); el backend vuelve a validar por los bytes. El cuerpo viaja como
     binario (`solicitar(..., { binario })`), no multipart. `GET /local/settings` y las respuestas de subir y quitar el
     logo traen `logo_url`, la URL pública del logo guardado (`null` si no hay logo o no se pudo armar): la vista previa

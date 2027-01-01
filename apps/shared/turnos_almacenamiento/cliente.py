@@ -2,7 +2,7 @@
 
 - Solo PNG, JPG o WebP, detectados por los bytes iniciales (nunca por la extensión ni el Content-Type que mande el
   cliente), hasta 1 MB. El SVG queda afuera porque puede llevar scripts.
-- Lo que se publica no es lo que llegó sino una copia re-codificada (`imagen.py`): se rechaza más de 4096 x 4096 px o
+- Lo que se publica no es lo que llegó sino una copia re-codificada (`imagen.py`): se rechaza más de 2048 x 2048 px o
   cualquier dato después del fin de la imagen, y se descartan EXIF (incluida la ubicación), XMP y comentarios.
 - La ruta del objeto es `<tenant_id>/logo-<id>.<ext>`, con un id aleatorio por subida: el tenant se normaliza a UUID,
   la extensión sale del formato detectado y el id lo genera el cliente, así que ningún dato del usuario puede salir de
@@ -16,12 +16,15 @@
 """
 
 import asyncio
+import contextvars
 import ipaddress
 import logging
 import re
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -37,6 +40,11 @@ _MIME = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
 # `uuid4().hex`: 32 caracteres hexadecimales en minúscula. Es el mismo patrón que valida la base en `logo_ruta`.
 LARGO_ID_OBJETO = 32
 GRACIA_LIMPIEZA_SEG = 300  # una subida en curso dura como mucho el plazo del cliente: nada más nuevo se limpia
+ESPERA_TURNO_SEG = 5.0  # cuánto espera una subida a que termine la conversión que está en curso
+# Un solo hilo convierte en todo el proceso (ver `_convertir_de_a_una`). Es propio, y no el de asyncio, para que el
+# límite no dependa de ningún event loop ni ocupe los hilos que usa el resto del servicio.
+_convertidor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="convertir-logo")
+_T = TypeVar("_T")
 _PATRON_ID = re.compile(r"[0-9a-f]{32}\Z")
 _PATRON_NOMBRE = re.compile(r"logo-[0-9a-f]{32}\.(?:png|jpg|webp)\Z")
 
@@ -72,7 +80,13 @@ class LogoNoEntra(LogoInvalido):
 
 
 class LogoDemasiadoGrandeEnPixeles(LogoInvalido):
-    mensaje = "El logo no puede superar 4096 x 4096 píxeles."
+    mensaje = ImagenDemasiadoGrande.mensaje
+
+
+class LogoOcupado(ErrorAlmacenamiento):
+    """Hay otro logo convirtiéndose y no se liberó a tiempo: no se abrió la imagen ni se guardó nada."""
+
+    mensaje = "El servicio está ocupado. Reintentá en unos segundos."
 
 
 class AlmacenamientoNoDisponible(ErrorAlmacenamiento):
@@ -98,6 +112,36 @@ class AlmacenamientoSinRespuesta(AlmacenamientoNoDisponible):
 
 class ConfiguracionAlmacenamientoInvalida(ErrorAlmacenamiento):
     mensaje = "La configuración del almacenamiento es inválida"
+
+
+async def _convertir_de_a_una(funcion: Callable[..., _T], *args: Any) -> _T:
+    """Corre `funcion` en un hilo, de a una por proceso: abrir una imagen grande ocupa mucha memoria.
+
+    Quien llega mientras hay otra en curso espera en fila hasta `ESPERA_TURNO_SEG` y, si no le toca, sale de la fila con
+    `LogoOcupado` sin que su imagen se abra. Cancelar el pedido saca de la fila a quien espera; una conversión que ya
+    empezó no se puede detener, y hasta que termina de verdad no empieza otra.
+    """
+    bucle = asyncio.get_running_loop()
+    empezo: asyncio.Future[None] = bucle.create_future()
+
+    def avisar() -> None:
+        if not empezo.done():
+            empezo.set_result(None)
+
+    def convertir() -> _T:
+        bucle.call_soon_threadsafe(avisar)
+        return funcion(*args)
+
+    trabajo = _convertidor.submit(contextvars.copy_context().run, convertir)
+    try:
+        await asyncio.wait({empezo}, timeout=ESPERA_TURNO_SEG)
+        # `cancel` solo puede con lo que sigue en la fila: si justo empezó, se espera su resultado.
+        if not empezo.done() and trabajo.cancel():
+            raise LogoOcupado
+        return await asyncio.wrap_future(trabajo)
+    except asyncio.CancelledError:
+        trabajo.cancel()
+        raise
 
 
 def detectar_formato(contenido: bytes) -> str | None:
@@ -255,6 +299,7 @@ class ClienteAlmacenamiento:
         """Sube el logo con un nombre nuevo y devuelve su ruta. No borra nada: lo anterior se limpia aparte.
 
         Lo que se guarda es la imagen re-codificada, sin metadatos (`LogoInvalido` si no se puede procesar).
+        Se convierte de a una por proceso: `LogoOcupado` si el turno no se libera a tiempo.
 
         `content_type_declarado` y `nombre_original` se ignoran a propósito. Si no hay respuesta (plazo agotado o
         conexión cortada) levanta `AlmacenamientoSinRespuesta` con la `ruta` que pudo quedar guardada.
@@ -267,7 +312,7 @@ class ClienteAlmacenamiento:
         if ext is None:
             raise TipoNoPermitido
         try:
-            contenido = await asyncio.to_thread(reencodificar_logo, contenido, ext, TAMANO_MAXIMO_BYTES)
+            contenido = await _convertir_de_a_una(reencodificar_logo, contenido, ext, TAMANO_MAXIMO_BYTES)
         except ImagenDemasiadoGrande:
             raise LogoDemasiadoGrandeEnPixeles from None
         except ImagenNoEntra:

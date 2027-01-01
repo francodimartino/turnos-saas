@@ -70,6 +70,42 @@ Se aplica cuando un servicio no responde, `/health` falla, un Cron Job no corre 
 
 Una caída de más de una hora de la base o de la web de reservas se avisa a los negocios afectados por email.
 
+### Si cae un proveedor
+
+| Proveedor | Qué pasa | Qué hacer |
+|---|---|---|
+| Render | No responden los backends, el bot, el enviador ni los Cron Jobs; las páginas cargan pero no se puede operar | Esperar, avisar a los negocios y, al volver, seguir los pasos 5 y 6 |
+| Supabase (base) | Todo lo que lee o guarda falla | Paso 4 |
+| Supabase (Auth) | No se puede ingresar a los paneles ni invitar | Esperar; no rotar claves ni tocar cuentas por esto |
+| Supabase (Storage) | No se puede subir ni quitar logos y los publicados pueden no verse | Esperar; se reintenta desde el panel |
+| Vercel | No cargan la web de reservas ni los paneles; el bot sigue andando | Avisar a los negocios que tomen turnos por el bot o por fuera |
+| Cloudflare (DNS y proxy) | No se llega a las APIs ni al webhook del bot | Esperar. No quitar la protección de origen para saltear la caída |
+| Cloudflare Turnstile | No se puede ingresar a los paneles ni pedir el código en la web (se rechaza a propósito) | Esperar. No quitar el captcha sin decidirlo y anotarlo |
+| Resend | No llegan códigos, invitaciones, recuperaciones ni avisos por email | Esperar; al volver, mirar en el panel de administración los avisos fallidos |
+| Telegram | El bot no responde y sus avisos no salen | Pedir los turnos por la web; al volver, mirar los avisos fallidos |
+| Google Calendar y su inicio de sesión | Los turnos se guardan, pero los calendarios pueden quedar desactualizados | Al volver, comparar los turnos próximos con el calendario y mirar las fallas en el panel de administración |
+| Sentry o UptimeRobot | El servicio sigue, sin alertas | Revisar a mano `/health` y los logs de Render |
+| GitHub | No se puede integrar ni correr el CI ni los workflows | Posponer cambios; si es urgente, revertir desde Render o Vercel |
+| NIC Argentina (dominio) | Si el dominio deja de resolver, no se llega a nada | Revisar vencimiento y delegación; reclamar a NIC |
+
+### Certificaciones de los proveedores
+
+La seguridad física la delegamos en los proveedores. Qué certificaciones tiene cada uno **no está comprobado**: el día del
+deploy se consulta en su página, se anota cuáles declara, la fecha y el plan al que aplican, y se corrige la dirección si
+cambió.
+
+| Proveedor | Dónde consultar (direcciones sin comprobar) |
+|---|---|
+| Supabase | <https://supabase.com/security> |
+| Render | <https://render.com/trust> |
+| Vercel | <https://security.vercel.com> |
+| Cloudflare | <https://www.cloudflare.com/trust-hub/> |
+| Resend | <https://resend.com/security> |
+| Sentry | <https://sentry.io/security/> |
+| GitHub | <https://github.com/security> |
+| Google | <https://cloud.google.com/security/compliance> |
+| UptimeRobot, Telegram y NIC Argentina | Buscar en su sitio; si no publican ninguna, anotarlo |
+
 ### Sin ningún respaldo utilizable
 
 Se aplica si la base se perdió o se dañó y no hay copia que sirva: todavía no se hizo el alta de los respaldos (es el

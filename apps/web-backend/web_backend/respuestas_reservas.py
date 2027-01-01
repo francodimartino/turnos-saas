@@ -39,6 +39,9 @@ class TurnoPropioOut(BaseModel):
     cambio_vence_en: datetime | None  # hasta cuándo espera la respuesta del negocio
     # qué pasó con el último pedido de cambio (7 días desde el resultado); `inicio` es el horario que vale
     resultado_cambio: Literal["aprobado", "rechazado", "vencido"] | None
+    # quién lo atendía, solo si el turno se pasó, esa persona ya no atiende y el turno no empezó
+    atendia_antes: str | None
+    profesional_atiende: bool  # falso: quien figura en el turno ya no atiende
 
 
 class TurnoCanceladoOut(BaseModel):

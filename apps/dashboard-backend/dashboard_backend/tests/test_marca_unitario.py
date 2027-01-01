@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import re
+import threading
 import time
 import uuid
 
@@ -17,6 +18,7 @@ import httpx
 import pytest
 from PIL import Image
 from turnos_almacenamiento import ClienteAlmacenamiento
+from turnos_almacenamiento import cliente as cliente_almacenamiento
 from turnos_almacenamiento.testing import (
     exif_con_gps,
     imagen_jpg,
@@ -309,9 +311,9 @@ async def test_un_logo_de_exactamente_1_mb_se_acepta():
     assert r.status_code == 200, r.text
 
 
-async def test_un_logo_de_mas_de_4096_px_o_con_datos_de_mas_da_422_logo_invalido_sin_tocar_storage():
+async def test_un_logo_de_mas_de_2048_px_o_con_datos_de_mas_da_422_logo_invalido_sin_tocar_storage():
     e = _app_con()
-    for contenido in (png_que_declara(100_000, 100_000), imagen_png(4097, 1), PNG + b"<script>", JPG + b"\x00"):
+    for contenido in (png_que_declara(100_000, 100_000), imagen_png(2049, 1), PNG + b"<script>", JPG + b"\x00"):
         r = await e.pedir("POST", "/local/logo", contenido=contenido)
         assert r.status_code == 422, r.text
         assert r.json()["detail"]["codigo"] == "logo_invalido"
@@ -971,3 +973,30 @@ async def test_subir_y_quitar_el_logo_devuelven_la_url_nueva_y_luego_nula():
     assert (await e.pedir("GET", "/local/settings")).json()["logo_url"] == _url(ruta)
     r = await e.pedir("DELETE", "/local/logo")
     assert r.json() == {"settings": {}, "logo_url": None}
+
+
+async def test_subir_logo_mientras_se_convierte_otro_pide_reintentar_sin_guardar_nada(monkeypatch):
+    empezo, soltar = threading.Event(), threading.Event()
+
+    def frenada(contenido, *_a):
+        empezo.set()
+        soltar.wait(10)
+        return contenido
+
+    monkeypatch.setattr(cliente_almacenamiento, "reencodificar_logo", frenada)
+    monkeypatch.setattr(cliente_almacenamiento, "ESPERA_TURNO_SEG", 0.05)
+    e = _app_con()
+    primera = asyncio.create_task(e.pedir("POST", "/local/logo", contenido=PNG))
+    try:
+        assert await asyncio.to_thread(empezo.wait, 5)
+        r = await asyncio.wait_for(e.pedir("POST", "/local/logo", contenido=PNG), 5)
+        assert r.status_code == 429, r.text
+        assert r.json() == {
+            "detail": {"codigo": "logo_ocupado", "mensaje": "El servicio está ocupado. Reintentá en unos segundos."}
+        }
+        assert r.headers["retry-after"] == "5"
+        assert not e.peticiones and "logo_ruta" not in e.conn.settings
+    finally:
+        soltar.set()
+    assert (await primera).status_code == 200
+    assert len(e.storage.objetos) == 1

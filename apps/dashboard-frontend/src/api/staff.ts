@@ -17,7 +17,11 @@ export const cambiarPermisos = (id: string, permissionKeys: Permiso[]) =>
   });
 export const cambiarOwner = (id: string, esOwner: boolean) =>
   solicitar<EstadoStaff>(`/staff/${encodeURIComponent(id)}/owner`, { metodo: "PUT", cuerpo: { is_owner: esOwner } });
-export const desactivarStaff = (id: string) =>
-  solicitar<EstadoStaff>(`/staff/${encodeURIComponent(id)}/desactivar`, { metodo: "POST" });
+/** Con `dejaDeAtender`, en la misma operación deja de recibir turnos quien atiende con esa cuenta. */
+export const desactivarStaff = (id: string, dejaDeAtender = false) =>
+  solicitar<EstadoStaff>(`/staff/${encodeURIComponent(id)}/desactivar`, {
+    metodo: "POST",
+    ...(dejaDeAtender ? { cuerpo: { deja_de_atender: true } satisfies Esquemas["BajaStaff"] } : {}),
+  });
 export const reactivarStaff = (id: string) =>
   solicitar<EstadoStaff>(`/staff/${encodeURIComponent(id)}/reactivar`, { metodo: "POST" });

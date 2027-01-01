@@ -202,6 +202,17 @@ el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secr
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
 
+#### Memoria al convertir logos
+
+El servicio convierte un logo por vez y acepta hasta 2048 px de lado; el panel achica en el navegador lo que mide más
+(hasta 4096). Pico medido del proceso al convertir una imagen de 2048 x 2048, con una base de unos 17 MB (Windows, Pillow
+12.2.0): WebP con transparencia, unos 96 MB (el peor caso); WebP sin transparencia, 85 MB; JPG, 51 MB; PNG, 39 MB. A eso
+hay que sumarle lo que ya usa el servicio: **el día del deploy**, subir un WebP grande con transparencia y mirar la memoria
+en las métricas de Render.
+
+**Orden del deploy:** conviene publicar el dashboard-frontend antes que este servicio, pero no es obligatorio (ver
+"Orden entre frontends y backends").
+
 ### turnos-admin-backend
 
 | Variable | Para qué | De dónde sale | Secreto |
@@ -306,7 +317,7 @@ El job solo vence y encola: no envía avisos ni usa credenciales de ningún cana
 Vite las incrusta en el bundle **al compilar**: son públicas, nunca llevan secretos, y cambiarlas exige un redeploy.
 Se cargan en Vercel > Settings > Environment Variables (entorno Production).
 
-**Orden: los frontends se publican antes que los backends.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `recuperar_contrasena`, `nueva_contrasena`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend.
+**Orden con Turnstile: un frontend se publica antes que el backend que le exige la `action`.** En producción cada backend rechaza un token de Turnstile que no traiga la `action` de su formulario (`login`, `aceptar_invitacion`, `recuperar_contrasena`, `nueva_contrasena`, `pedir_codigo`, `denunciar`) y el hostname de su frontend. Un frontend viejo no declara la `action`: con el backend nuevo delante nadie podría iniciar sesión ni pedir un código. Un frontend nuevo con un backend viejo no rompe nada (el backend viejo ignora la `action`). Por eso se publica primero el frontend (Vercel) y recién después se despliega el backend (Render); lo mismo vale al revertir: primero el backend, después el frontend. Con frontends publicados que ya declaran su `action` esto está cumplido y el orden lo deciden los demás cambios (ver "Orden entre frontends y backends").
 
 Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: las claves de prueba de Cloudflare no devuelven el dominio ni la `action` del formulario, así que solo se verifica el token.
 
@@ -315,6 +326,15 @@ Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: 
 | `VITE_API_URL` | Origen del backend del frontend: `https://api.<dominio>` (dashboard), `https://admin-api.<dominio>` (admin) o `https://reservas-api.agendemos.ar` (web). Solo el origen, `https` y sin barra final ni ruta; en `web-frontend` el build de Vercel falla si falta o es inválida | **Depende del dominio** |
 | `VITE_SENTRY_DSN` | DSN del proyecto `turnos-dashboard-frontend` / `turnos-admin-frontend`; vacío = Sentry apagado. `web-frontend` usa `VITE_API_URL`, esta variable y `VITE_TURNSTILE_SITE_KEY`: mientras no se cree su proyecto de Sentry (a crear), `VITE_SENTRY_DSN` se deja vacía | Sentry > Client Keys |
 | `VITE_TURNSTILE_SITE_KEY` | Site key (pública) del widget de Turnstile en el login del frontend (y en aceptar invitación, en el dashboard; en el `web-frontend`, al pedir el código por email para reservar); vacía = no se carga el widget en el dashboard y el admin; el build de producción del `web-frontend` la exige y falla con un mensaje claro si falta (sin ella nadie podría pedir códigos), y en Vercel no admite una clave de prueba de Cloudflare. **Va en par con `TURNSTILE_SECRET_KEY`** del backend de ese frontend: cargar las dos a la vez, y como Vite la incrusta al compilar, hace falta redeploy del frontend | Cloudflare > Turnstile > widget (el de ese frontend) |
+
+### Captcha: excepción de SRI
+
+El único script de un tercero que cargan los frontends es el de Cloudflare Turnstile
+(`https://challenges.cloudflare.com/turnstile/v0/api.js`), y va **sin `integrity` (SRI)**, como excepción aceptada.
+Motivo: Cloudflare lo publica en una dirección fija y lo actualiza sin aviso, y pide cargarlo desde ahí, sin copiarlo ni
+cachearlo; con un hash fijo, la primera actualización bloquearía el script y con él el ingreso al panel y el pedido del
+código. Lo que acota el riesgo: la CSP de los `vercel.json` solo admite scripts propios y de `challenges.cloudflare.com`.
+Se revisa junto con las claves de servicio (ver "Claves de la Auth Admin API").
 
 ### Fuera de los servicios: setup inicial
 
@@ -346,6 +366,12 @@ de las pantallas pueden cambiar: si no coinciden, buscar en la documentación de
 2. Cargarla en `SUPABASE_SERVICE_ROLE_KEY` del servicio en el panel de Render y redeployar solo ese servicio.
 3. Comprobar que lo que usa la clave funciona (invitar a un usuario de prueba; para el job, una corrida manual: que elimina las cuentas y, si el negocio tiene logo, que borra el logo en el bucket `logos`).
 4. Recién entonces revocar/eliminar la clave anterior de ese servicio en Supabase. Las de los otros servicios no se tocan.
+
+**Revisión periódica, cada 90 días** (la primera, el día del deploy; coincide con la frecuencia propuesta en
+[`seguridad/claves.md`](seguridad/claves.md), a confirmar). Son claves de larga vida, así que además de rotarlas se
+comprueba en el panel de Supabase que hay una sola por servicio, con su nombre, y se revoca la que nadie usa; que la clave
+sigue cargada solo en los tres servicios de arriba; y que el riesgo aceptado del dashboard sigue siendo aceptable. Se anota
+la fecha y el resultado. En la misma revisión se mira si Cloudflare ya permite usar SRI en el captcha (ver "Frontends").
 
 Ante un compromiso confirmado del dashboard-backend: revocar su clave primero (la invitación de staff queda caída hasta
 cargar una nueva) y revisar los usuarios y factores MFA recientes en Supabase Auth.
@@ -581,6 +607,27 @@ que el enlace abre `/invitacion` en el dashboard y que se puede elegir contrase�
 probar también «Olvidé mi contraseña»: que llega el correo, que el enlace abre `/recuperar/nueva`, que pide el código
 de verificación, que la contraseña nueva sirve para ingresar y que llega el aviso del cambio.
 
+### Vías directas de Supabase Auth
+
+Los navegadores nunca hablan con Supabase, pero su API de Auth sigue publicada para quien tenga la clave anónima, que es
+pública por diseño. Por ahí no rigen los topes por IP y por email, Turnstile ni la lista de contraseñas comunes, que son
+de nuestros backends. La app no usa el pedido de código (`/otp`) ni el enlace mágico, y de `PUT /user` solo usa el cambio
+de contraseña (el email lo cambia con la Auth Admin API).
+
+**El día del deploy**, con cuentas de prueba propias (una sin segundo factor y otra con él), cerrar cada vía o dejar
+anotado qué se pudo hacer. Nada de esto está comprobado todavía en el proyecto hosteado.
+
+| Vía | Cómo cerrarla | Cómo probarla |
+|---|---|---|
+| Código (`/otp`) y enlace mágico | Ver si el panel permite apagarlos sin apagar el ingreso con email y contraseña. Si no, en Authentication > Emails, dejar la plantilla **Magic Link** sin enlace ni código (las de invitación y recuperación no se tocan) | Pedir un código y un enlace para la cuenta de prueba: el email no tiene que traer nada con lo que ingresar. Con un email sin cuenta, no se crea ninguna |
+| Cambio de email (`PUT /user`) | Activar "Secure email change" y dejar la plantilla **Change Email Address** sin enlace ni código (la app no la usa) | Con la sesión de la cuenta de prueba, pedir el cambio: el email de la cuenta no cambia. Después, cambiarlo desde el panel tiene que seguir funcionando |
+| Cambio de contraseña y de otros datos (`PUT /user`) | Ver qué ofrece el panel para exigir volver a autenticarse ("Secure password change"). La app cambia la contraseña por esta misma vía: no dejarlo activado sin la prueba de la derecha | Con la opción activada, cambiar la contraseña desde el panel con una sesión de más de 24 horas y aceptar una invitación: las dos cosas tienen que funcionar |
+| Cuenta con segundo factor | No hay nada que cargar | Con una sesión que solo pasó la contraseña, comprobar que no se puede cambiar ni el email ni la contraseña |
+
+Además, anotar los límites por IP que figuran en Authentication > Rate Limits. **No activar el CAPTCHA de Supabase Auth**
+sin cambiar antes el código: nuestros backends no le envían el token, así que el ingreso dejaría de funcionar. Lo que no se
+pueda cerrar queda escrito en [`seguridad/modelo-amenazas.md`](seguridad/modelo-amenazas.md).
+
 ## API de datos de Supabase: esquemas expuestos
 
 La app no usa la API de datos de Supabase (PostgREST ni GraphQL): los servicios se conectan directo a Postgres con sus roles propios. Los roles que esa API usa, `anon` (público) y `authenticated` (sesiones de Supabase Auth), **no tienen ningún privilegio** sobre `public`: ni el esquema, ni tablas, ni funciones, ni tipos, ni privilegios por defecto (PUBLIC también cuenta). Lo garantiza el pgTAP `supabase/tests/turnos_92_anon_authenticated_sin_privilegios.sql`, que recorre los esquemas de `[api] schemas` de `supabase/config.toml` y falla si aparece cualquier objeto nuevo con acceso para esos roles. Si se agrega un esquema a esa lista, se agrega también a la del pgTAP (un test de Python lo verifica).
@@ -795,6 +842,7 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 
 - [ ] Configuración de Auth del proyecto hosteado cargada y verificada según "Supabase Auth" (Auth Hook, plantilla de
   invitación, Site URL y redirects, MFA, signup desactivado, contraseñas, reuso de refresh token).
+- [ ] Vías directas de Auth cerradas o probadas, con el resultado anotado (ver "Vías directas de Supabase Auth").
 - [ ] SMTP propio configurado y una invitación de prueba recibida por una cuenta ajena al equipo.
 - [ ] El bucket `logos` existe y es público de solo lectura: un logo subido desde el dashboard se lee **sin clave**
   (`curl -sI` a la URL pública responde 200) y sin la clave no se puede escribir ni borrar.
@@ -1018,7 +1066,6 @@ se rota de inmediato sin esperar al calendario.
 
 ## Desplegar y revertir
 
-- **Orden entre frontends y backends:** primero Vercel, después Render (ver "Frontends (Vercel)").
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
   Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
@@ -1031,6 +1078,27 @@ se rota de inmediato sin esperar al calendario.
   `registrar_entrega_outbox`. Hasta esa limpieza, el rol `enviador` conserva esas dos vías sin token.
 - **Revertir:** Render > servicio > Events/Deploys > "Rollback" al deploy anterior; Vercel > Deployments > "Promote to
   Production" sobre el anterior. Una migración ya aplicada no se revierte sola: se corrige con otra migración.
+
+### Orden entre frontends y backends
+
+Vercel y Render se despliegan por separado, así que entre uno y otro conviven una versión nueva y una anterior. **En el
+primer deploy no importa:** se sigue "Primer deploy, paso a paso" y todavía no hay nadie usando el sistema. Después, el
+orden depende de lo que traiga la versión respecto de la publicada:
+
+| Qué trae la versión | Primero | Qué pasa en la ventana si se hace al revés |
+|---|---|---|
+| El panel usa un campo o una ruta nueva del backend | Render | Esa función del panel falla o queda apagada hasta desplegar el backend |
+| El backend exige del panel algo que el anterior no manda (un campo obligatorio) | Vercel | El panel anterior recibe un rechazo en esa función hasta publicar el nuevo |
+| El backend exige una `action` de Turnstile que el frontend anterior no declara | Vercel | Nadie puede ingresar ni pedir un código hasta publicar el frontend |
+| El tope del logo baja a 2048 px y el panel pasa a achicar | Vercel | Subir un logo de 2049 a 4096 px da "El servidor no pudo procesar la imagen" y no se guarda nada; el resto anda |
+
+**Si una versión trae cambios que piden órdenes opuestos, no hay forma de cumplirlos todos.** Se decide por el daño: la
+`action` de Turnstile manda sobre el resto (deja a todos afuera); si no está en juego, primero Render, y se acepta que la
+función que queda en falta (por ejemplo, subir un logo grande) falle hasta publicar en Vercel, minutos después. Los dos
+despliegues se hacen seguidos y con poco tráfico. Una pestaña que ya estaba abierta sigue con el panel anterior hasta
+recargarse.
+
+Antes de desplegar, mirar qué cambió desde la versión publicada (las descripciones de los PR dicen cuándo piden un orden).
 
 ### Procedimiento de rollback
 

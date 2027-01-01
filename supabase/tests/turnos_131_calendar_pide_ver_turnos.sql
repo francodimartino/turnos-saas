@@ -5,7 +5,7 @@
 -- cuenta de Google retira la anterior (sus eventos quedan para borrar aunque la nueva ya los sincronice) y reconectar la
 -- misma no retira nada; y el permiso de una cuenta de Google se conserva solo si otra conexión usa esa misma.
 begin;
-select plan(24);
+select plan(29);
 
 -- A: dos owners (3 y 4), Ana (1) y Beto (2). B: la cuenta de Ana también trabaja ahí.
 insert into auth.users (id, email)
@@ -149,5 +149,46 @@ delete from public.tenant_integrations where professional_id = '00000000-0000-00
 select is(pg_temp.permiso_en_uso(4), false, 'y sin esa conexión vuelve a revocarse');
 select is(pg_temp.conectar(2, 2, 'google-uno'), 'ok', 'otra conexión pasa a usar la cuenta de Google anterior');
 select is(pg_temp.permiso_en_uso(4), true, 'y entonces su permiso no se revoca');
+
+-- Quien sigue siendo owner no depende de la fila del permiso; quien deja de serlo no conserva lo hecho en un perfil
+-- ajeno aunque pueda ver turnos.
+insert into auth.users (id, email)
+select ('00000000-0000-0000-0000-0000012900c' || n)::uuid, 'c' || n || '.129@ejemplo.invalid'
+  from generate_series(6, 7) n;
+insert into public.tenant_users (id, tenant_id, auth_user_id, is_owner, is_active, aceptada_at) values
+  ('00000000-0000-0000-0000-0000012900d7', '00000000-0000-0000-0000-0000012900a1',
+   '00000000-0000-0000-0000-0000012900c6', true, true, now()),
+  ('00000000-0000-0000-0000-0000012900d8', '00000000-0000-0000-0000-0000012900a1',
+   '00000000-0000-0000-0000-0000012900c7', false, true, now());
+insert into public.professionals (id, tenant_id, name, tenant_user_id) values
+  ('00000000-0000-0000-0000-0000012900b5', '00000000-0000-0000-0000-0000012900a1', 'Perfil 5', null),
+  ('00000000-0000-0000-0000-0000012900b6', '00000000-0000-0000-0000-0000012900a1', 'Perfil 6',
+   '00000000-0000-0000-0000-0000012900d8'),
+  ('00000000-0000-0000-0000-0000012900b7', '00000000-0000-0000-0000-0000012900a1', 'Perfil 7', null);
+insert into public.tenant_user_permissions (tenant_user_id, permission_key) values
+  ('00000000-0000-0000-0000-0000012900d7', 'view_bookings'),
+  ('00000000-0000-0000-0000-0000012900d8', 'view_bookings');
+do $$ begin perform pg_temp.conectar(5, 6); end $$;
+delete from public.tenant_user_permissions
+ where tenant_user_id = '00000000-0000-0000-0000-0000012900d7' and permission_key = 'view_bookings';
+select is(pg_temp.conectado(5), true, 'quitarle la fila del permiso a un owner no retira nada');
+insert into public.tenant_user_permissions (tenant_user_id, permission_key)
+values ('00000000-0000-0000-0000-0000012900d7', 'view_bookings');
+update public.tenant_users set is_owner = false where id = '00000000-0000-0000-0000-0000012900d7';
+select is(pg_temp.conectado(5), false, 'al dejar de ser owner se retira la del perfil ajeno aunque pueda ver turnos');
+
+-- Una conexión sin autor guardado se toma como de la cuenta del perfil; cambiar la clave del permiso también lo quita.
+do $$ begin perform pg_temp.conectar(6, 7); end $$;
+update public.tenant_integrations set conectada_por = null
+ where professional_id = '00000000-0000-0000-0000-0000012900b6';
+update public.tenant_user_permissions set permission_key = 'manage_schedule'
+ where tenant_user_id = '00000000-0000-0000-0000-0000012900d8' and permission_key = 'view_bookings';
+select is(pg_temp.conectado(6), false, 'sin autor guardado, perder ver turnos retira la del perfil propio');
+
+-- Sin saber alguna de las dos cuentas de Google, reconectar no retira
+do $$ begin perform pg_temp.conectar(7, 4, 'google-tres'); perform pg_temp.conectar(7, 4); end $$;
+select is(pg_temp.retiros(7), 0::bigint, 'reconectar sin saber la cuenta nueva no retira nada');
+do $$ begin perform pg_temp.conectar(7, 4, 'google-cuatro'); end $$;
+select is(pg_temp.retiros(7), 0::bigint, 'ni sin saber la anterior');
 select * from finish();
 rollback;

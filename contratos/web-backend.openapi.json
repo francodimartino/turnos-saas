@@ -414,6 +414,17 @@
       },
       "EnlaceTurnoOut": {
         "properties": {
+          "atendia_antes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atendia Antes"
+          },
           "cambio_vence_en": {
             "anyOf": [
               {
@@ -499,6 +510,10 @@
             "title": "Profesional",
             "type": "string"
           },
+          "profesional_atiende": {
+            "title": "Profesional Atiende",
+            "type": "boolean"
+          },
           "servicio": {
             "title": "Servicio",
             "type": "string"
@@ -518,7 +533,9 @@
           "cambio_vence_en",
           "en_plazo",
           "horas_plazo",
-          "contacto"
+          "contacto",
+          "atendia_antes",
+          "profesional_atiende"
         ],
         "title": "EnlaceTurnoOut",
         "type": "object"
@@ -1775,6 +1792,17 @@
       },
       "TurnoPropioOut": {
         "properties": {
+          "atendia_antes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atendia Antes"
+          },
           "cambio_vence_en": {
             "anyOf": [
               {
@@ -1838,6 +1866,10 @@
             "title": "Profesional",
             "type": "string"
           },
+          "profesional_atiende": {
+            "title": "Profesional Atiende",
+            "type": "boolean"
+          },
           "resultado_cambio": {
             "anyOf": [
               {
@@ -1870,7 +1902,9 @@
           "inicio_propuesto",
           "fin_propuesto",
           "cambio_vence_en",
-          "resultado_cambio"
+          "resultado_cambio",
+          "atendia_antes",
+          "profesional_atiende"
         ],
         "title": "TurnoPropioOut",
         "type": "object"

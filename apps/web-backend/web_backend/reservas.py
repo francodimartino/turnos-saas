@@ -254,6 +254,9 @@ class TurnoPropio:
     codigo: str
     # qué pasó con el último pedido de cambio, mientras se informa (el horario de arriba es el que vale)
     resultado_cambio: Literal["aprobado", "rechazado", "vencido"] | None = None
+    # quién lo atendía, solo si el turno se pasó, esa persona ya no atiende y el turno no empezó
+    atendia_antes: str | None = None
+    profesional_atiende: bool = True  # falso: quien figura en el turno ya no atiende
 
 
 @dataclass(frozen=True)
@@ -759,6 +762,8 @@ async def mis_turnos(conn: Any, tenant_id: uuid.UUID, ficha_id: uuid.UUID, ahora
             _local(f["cambio_vence_en"]),
             f["codigo"],
             f["resultado_cambio"],
+            f["atendia_antes"],
+            f["profesional_atiende"],
         )
         for f in filas
     ]

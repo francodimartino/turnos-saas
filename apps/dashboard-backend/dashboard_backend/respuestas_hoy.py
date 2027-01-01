@@ -86,8 +86,24 @@ class TareaRecuperarOut(BaseModel):
     destinatarios: list[ClienteParaRecuperarOut]
 
 
+class ProfesionalSinAtencionOut(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class TareaSinAtencionOut(BaseModel):
+    """Turnos futuros de quien ya no atiende. Solo para quien puede ver y gestionar turnos."""
+
+    tipo: Literal["sin_atencion"]
+    cantidad: int
+    # La del turno más próximo primero.
+    profesionales: list[ProfesionalSinAtencionOut]
+    primero_at: FechaHora
+
+
 TareaOut = Annotated[
-    TareaAprobarOut | TareaHuecoOut | TareaConfirmarOut | TareaRecuperarOut, Field(discriminator="tipo")
+    TareaSinAtencionOut | TareaAprobarOut | TareaHuecoOut | TareaConfirmarOut | TareaRecuperarOut,
+    Field(discriminator="tipo"),
 ]
 
 
@@ -103,5 +119,5 @@ class HoyOut(BaseModel):
     titular: TitularOut
     onda: list[MediaHoraOut]
     hueco: HuecoDeHoyOut | None
-    # Como mucho tres, en orden: aprobar, hueco, confirmar, recuperar.
+    # En orden: sin_atencion y después, como mucho tres entre aprobar, hueco, confirmar y recuperar.
     tareas: list[TareaOut]

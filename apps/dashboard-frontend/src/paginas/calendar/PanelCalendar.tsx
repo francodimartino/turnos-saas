@@ -3,6 +3,7 @@ import { desconectarCalendar, estadoCalendar, iniciarConexionCalendar } from "..
 import type { Profesional } from "../../api/catalogo";
 import { ErrorApi } from "../../api/cliente";
 import { erroresDeApi } from "../../compartido/errores";
+import { FALLO_CALENDARIO, fallaElRetiro } from "../../compartido/bajas/textos";
 import { CargaDeSeccion } from "../../compartido/EstadosDeSeccion";
 import { ZONA_HORARIA } from "../../compartido/formato";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
@@ -13,6 +14,7 @@ import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { useSinSaber } from "../../compartido/useSinSaber";
 import type { AvisoCalendar } from "./resultados";
+import "../../compartido/bajas/bajas.css";
 
 const diaYMes = (iso: string) =>
   new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", timeZone: ZONA_HORARIA }).format(new Date(iso));
@@ -132,6 +134,7 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
           ) : (
             <>
               <p>No está conectado.</p>
+              {fallaElRetiro(estado.retiro) && <p className="bajas-aviso">{FALLO_CALENDARIO}</p>}
               {!estado.puede_conectar && (
                 <p className="lista-nota">
                   Solo puede conectarlo quien tenga permiso. Pedíselo a quien administra el negocio.

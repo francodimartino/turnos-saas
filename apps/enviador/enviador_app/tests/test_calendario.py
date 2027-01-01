@@ -1413,3 +1413,33 @@ async def test_la_fila_superada_que_no_puede_retirar_lo_deja_anotado_en_su_desti
     await _procesar(proc, f)
     assert [(s[2], s[3]) for s in m.sobrantes] == [("b" * 32, "traspaso")]
     assert m.calendarios_de_sobrantes == [OTRA_PERSONA]
+
+
+@pytest.mark.parametrize(("lo_desconecto", "anotados"), [(False, []), (True, [("b" * 32, "traspaso")])])
+async def test_la_fila_superada_solo_deja_limpieza_de_quien_pudo_crear_el_evento(lo_desconecto, anotados):
+    f, m, t, g, proc = _escenario(id_traspaso="a" * 32)
+    _de_traspaso(f, OTRA_PERSONA, "b" * 32)
+    if lo_desconecto:
+        m.calendario_desconectado.add(OTRA_PERSONA)
+    await _procesar(proc, f)
+    assert [(s[2], s[3]) for s in m.sobrantes] == anotados
+    assert _cierre(m, f)[0] == "sent"
+
+
+@pytest.mark.parametrize(
+    "datos",
+    [
+        {"profesional_id": "no-es-un-uuid", "evento_id": "a" * 32},
+        {"profesional_id": str(OTRA_PERSONA), "evento_id": "Con Espacios"},
+        {"profesional_id": str(OTRA_PERSONA), "evento_id": "a" * 1025},
+        {"profesional_id": str(OTRA_PERSONA), "evento_id": 12345},
+        {"profesional_id": str(OTRA_PERSONA)},
+        {"evento_id": "a" * 32},
+    ],
+)
+async def test_una_fila_con_datos_de_traspaso_invalidos_se_descarta_sin_reintentos(datos):
+    f, m, t, g, proc = _escenario()
+    f["params"] = json.dumps({**json.loads(f["params"]), **datos})
+    await _procesar(proc, f)
+    assert _cierre(m, f)[:2] == ("failed", "payload_invalido")
+    assert g.pedidos == [] and m.sobrantes == [] and m.fallos_calendario == []

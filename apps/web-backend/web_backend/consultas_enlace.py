@@ -8,7 +8,8 @@ es de `turnos_dominio.enlace_turno`; acá está lo que se muestra del turno y la
 # instante actual: un cambio de horario esperando al negocio que ya venció no se informa.
 SQL_TURNO_DEL_ENLACE = """
 select b.codigo, b.status, b.pending_expires_at, lower(b.time_range) as inicio, upper(b.time_range) as fin,
-       s.name as servicio, p.name as profesional,
+       s.name as servicio, p.name as profesional, p.is_active as profesional_atiende,
+       case when not ant.is_active and lower(b.time_range) > $3::timestamptz then ant.name end as atendia_antes,
        exists (select 1 from public.confirmaciones_turno c
                 where c.tenant_id = $1 and c.booking_id = b.id) as confirmado,
        case when vigente.si then b.starts_at_propuesto end as inicio_propuesto,
@@ -17,6 +18,8 @@ select b.codigo, b.status, b.pending_expires_at, lower(b.time_range) as inicio, 
 from public.bookings b
 join public.services s on s.id = b.service_id
 join public.professionals p on p.id = b.professional_id
+left join public.professionals ant
+       on ant.tenant_id = $1 and ant.id = b.professional_anterior_id and ant.id <> b.professional_id
 cross join lateral (
     select b.starts_at_propuesto is not null and b.cambio_pendiente_expira_at > $3::timestamptz as si
 ) vigente

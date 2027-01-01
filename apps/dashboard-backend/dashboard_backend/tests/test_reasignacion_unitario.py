@@ -372,10 +372,11 @@ def test_cancelar_o_mover_a_la_vez_que_un_traspaso_lee_el_turno_vigente(monkeypa
 
 def test_pasar_un_turno_no_toca_lo_que_cuida_sus_recordatorios():
     """La confirmación del cliente y los enlaces enviados solo se tocan si cambia el horario, el estado o el cliente
-    (disparador `bookings_cuidar_enlaces`): el traspaso escribe la persona y los ids del evento, nada más."""
-    asignado = reasignar.SQL_PASAR.split(" set ")[1].split("where")[0]
+    (disparador `bookings_cuidar_enlaces`): el traspaso escribe la persona, quién atendía y los ids del evento."""
+    asignado = reasignar.SQL_PASAR.split(" set ")[1].split("\nwhere b.tenant_id")[0]
     assert re.findall(r"(?:^|,)\s*(\w+)\s*=", asignado) == [
         "professional_id",
         "google_calendar_event_id",
         "calendar_id_traspaso",
+        "professional_anterior_id",
     ]

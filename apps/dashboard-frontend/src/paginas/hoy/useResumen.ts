@@ -36,6 +36,8 @@ interface Opciones {
 function conservandoElOrden(antes: ResumenDeHoy | null, nuevo: ResumenDeHoy): ResumenDeHoy {
   if (antes === null) return nuevo;
   const lugar = (tipo: string) => {
+    // Los turnos sin quién los atienda van siempre primeros, aunque aparezcan con la pantalla ya abierta.
+    if (tipo === "sin_atencion") return -1;
     const i = antes.tareas.findIndex((t) => t.tipo === tipo);
     return i < 0 ? antes.tareas.length : i;
   };

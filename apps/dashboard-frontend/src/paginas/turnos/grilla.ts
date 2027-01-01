@@ -86,3 +86,8 @@ export function repartir<T extends Tramos>(bloques: readonly T[], pxHora: number
   cerrarGrupo();
   return salida;
 }
+
+/** Un turno por venir (agendado o por aprobar) de quien ya no atiende. */
+export function quedoSinAtencion(turno: Turno, noAtienden: ReadonlySet<string>, ahora: number): boolean {
+  return (turno.status === "confirmed" || turno.status === "pending") && noAtienden.has(turno.professional_id) && Date.parse(turno.start_at) > ahora;
+}

@@ -623,6 +623,8 @@ export interface components {
         };
         /** EnlaceTurnoOut */
         EnlaceTurnoOut: {
+            /** Atendia Antes */
+            atendia_antes: string | null;
             /** Cambio Vence En */
             cambio_vence_en: string | null;
             /** Codigo */
@@ -655,6 +657,8 @@ export interface components {
             negocio: string;
             /** Profesional */
             profesional: string;
+            /** Profesional Atiende */
+            profesional_atiende: boolean;
             /** Servicio */
             servicio: string;
         };
@@ -1126,6 +1130,8 @@ export interface components {
         };
         /** TurnoPropioOut */
         TurnoPropioOut: {
+            /** Atendia Antes */
+            atendia_antes: string | null;
             /** Cambio Vence En */
             cambio_vence_en: string | null;
             /** Codigo */
@@ -1153,6 +1159,8 @@ export interface components {
             inicio_propuesto: string | null;
             /** Profesional */
             profesional: string;
+            /** Profesional Atiende */
+            profesional_atiende: boolean;
             /** Resultado Cambio */
             resultado_cambio: ("aprobado" | "rechazado" | "vencido") | null;
             /** Servicio */

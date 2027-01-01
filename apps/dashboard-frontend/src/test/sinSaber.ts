@@ -12,5 +12,6 @@ export async function mirarComoQuedo(u: UserEvent) {
   expect(screen.queryByText(/No se guardó/)).toBeNull();
   await u.click(boton);
   await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "No sabemos si se guardó." })).toBeNull());
+  // El destino del foco puede habilitarse un instante después de que la pregunta se va.
   await waitFor(() => expect(document.body).not.toHaveFocus());
 }

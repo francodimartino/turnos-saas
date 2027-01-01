@@ -4,7 +4,7 @@
 -- nueva (mismo Google), el vigente pasa a otro id y se encola su sincronización; resolver una conexión no cierra la
 -- otra; descartar una conexión tampoco; y lo que toma un retiro, o se anota mientras dura, no queda pendiente.
 begin;
-select plan(19);
+select plan(23);
 
 insert into public.tenants (id, name, slug, status) values ('00000000-0000-0000-0000-000001300001', 'T', 'limpieza-130', 'active');
 insert into public.professionals (id, tenant_id, name) values
@@ -155,5 +155,40 @@ select ok(exists (select 1 from public.notification_outbox where tenant_id = '00
                    and template = 'sincronizacion_calendar' and params ->> 'booking_id' = '00000000-0000-0000-0000-0000013000f1'),
   'y se encola la sincronizacion que lo repone');
 
+
+-- Borrar un id vigente le pone otro solo a un turno confirmado, futuro y de alguien con calendario conectado.
+insert into public.professionals (id, tenant_id, name) values
+  ('00000000-0000-0000-0000-00000130000d', '00000000-0000-0000-0000-000001300001', 'Sin calendario'),
+  ('00000000-0000-0000-0000-00000130000e', '00000000-0000-0000-0000-000001300001', 'Otro calendario');
+insert into public.tenant_integrations (tenant_id, integration_type, professional_id)
+values ('00000000-0000-0000-0000-000001300001', 'google_calendar', '00000000-0000-0000-0000-00000130000e');
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                             google_calendar_event_id)
+select ('00000000-0000-0000-0000-0000013000f' || v.n)::uuid, '00000000-0000-0000-0000-000001300001',
+       '00000000-0000-0000-0000-0000013000c5', '00000000-0000-0000-0000-0000013000e1',
+       ('00000000-0000-0000-0000-00000130000' || v.p)::uuid,
+       tstzrange(now() + make_interval(days => v.dias), now() + make_interval(days => v.dias, mins => 30)),
+       v.estado, v.evento
+  from (values (3, 'b', -10, 'confirmed', 'ya-pasado'), (4, 'b', 10, 'cancelled', 'anulado'),
+               (5, 'd', 11, 'confirmed', 'sin-calendario')) v(n, p, dias, estado, evento);
+do $$ begin
+  perform public.audit_log_append('00000000-0000-0000-0000-000001300001', 'system', null, 'calendar_scrub_pending',
+    'bookings', b.id, jsonb_build_object('event_id', b.google_calendar_event_id, 'booking_id', b.id,
+      'professional_id', b.professional_id, 'integration_id', pg_temp.conexion('e'), 'motivo', 'traspaso'))
+    from public.bookings b
+   where b.google_calendar_event_id in ('ya-pasado', 'anulado', 'sin-calendario');
+end $$;
+select is(public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000001300001', 'ya-pasado',
+  pg_temp.conexion('e')), 'borrar', 'turno pasado: se borra el id');
+select is(public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000001300001', 'anulado',
+  pg_temp.conexion('e')), 'borrar', 'turno cancelado: se borra el id');
+select is(public.calendar_scrub_debe_limpiarse('00000000-0000-0000-0000-000001300001', 'sin-calendario',
+  pg_temp.conexion('e')), 'borrar', 'persona sin calendario: se borra el id');
+select set_eq(
+  $$select google_calendar_event_id from public.bookings where id in
+      ('00000000-0000-0000-0000-0000013000f3', '00000000-0000-0000-0000-0000013000f4',
+       '00000000-0000-0000-0000-0000013000f5')$$,
+  $$values ('ya-pasado'), ('anulado'), ('sin-calendario')$$,
+  'y ninguno de esos turnos cambia de id');
 select * from finish();
 rollback;

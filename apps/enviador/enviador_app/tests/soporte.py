@@ -238,6 +238,7 @@ class Mundo:
         self.falla_find_integration = None
         self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
         self.lecturas = []  # (contexto de tenant, id de la fila) de cada lectura de destinatarios o de turno
+        self.calendario_desconectado = set()  # quienes lo tuvieron y lo desconectaron con la fila ya encolada
         self.cambios_al_leer = []  # funciones que cambian los turnos tras la próxima lectura (una por lectura)
 
     def poner(self, fila_, destinos):
@@ -409,6 +410,9 @@ class Conexion(TransaccionPorExecute):
         if "registrar_sobrante_calendar" in sql:
             if self.m.sobrante_rechazado or args[0] not in self.m.turno_de_fila:
                 return False  # la base solo registra sobre filas de Calendar del negocio del contexto
+            # como la base: quien no pudo crear el evento de un traspaso (nunca tuvo Calendar) no deja limpieza
+            if args[2] == "traspaso" and args[3] not in self.m.calendario_conectado | self.m.calendario_desconectado:
+                return True
             self.m.sobrantes.append((self.contexto, *args[:3]))
             self.m.calendarios_de_sobrantes.append(args[3])
             return True

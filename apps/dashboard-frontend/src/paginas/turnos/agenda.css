@@ -325,6 +325,19 @@
   background-color: var(--amarillo);
 }
 
+/* Turno de quien ya no atiende: manda sobre los colores del estado. */
+.bloque.bloque-sin-atencion {
+  /* El borde grueso no le saca lugar a los dos renglones de un turno de 30 minutos. */
+  padding-block: 0;
+  line-height: 1.2;
+  border: 3px dashed var(--tinta);
+  background: var(--blanco);
+}
+
+.bloque.bloque-sin-atencion[aria-current="true"] {
+  border-style: solid;
+}
+
 /* Lista de espera */
 @media (min-width: 768px) {
   .agenda-barra .agenda-espera {

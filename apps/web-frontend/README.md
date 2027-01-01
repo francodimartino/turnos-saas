@@ -187,6 +187,8 @@ se muestra el resultado y no esta pantalla. Anotarse en la lista de espera conse
   solo si la lista de quien entra trae ese mismo turno; nada se confirma solo.
 - Un solo pedido a la vez: mientras hay uno en vuelo ningún botón actúa y la hoja no se cierra.
 
+**Cambio de quien atiende** (`compartido/QuienAtiende.tsx`, en "Mis turnos" y en el enlace): con `atendia_antes` se dice quién atendía y quién ahora; con `profesional_atiende: false`, "Cambiar" no pide horarios y manda a escribir al local.
+
 ## Turno desde el enlace
 
 `/<slug>/turno#<token>` (`src/paginas/TurnoDelEnlace.tsx` y `src/paginas/negocio/enlace/`) muestra un solo turno sin sesión,

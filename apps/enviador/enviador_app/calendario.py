@@ -22,6 +22,12 @@ Después de aplicar se vuelve a leer el turno: si cambió mientras se hablaba co
 movió), se aplica de nuevo, hasta `MAX_PASADAS` veces. Eso cubre dos instancias procesando filas del mismo turno
 a la vez.
 
+Traspasos. La fila que encola un traspaso trae además a quién pasó el turno y con qué id se crea su evento. Si al
+procesarla el turno ya tuvo otro traspaso, retira ese id de la agenda de aquella persona (un intento anterior pudo
+crearlo); si no puede, lo anota para la limpieza diaria, salvo que esa persona no haya podido crearlo por no tener
+Calendar ni haberlo tenido desde que se encoló la fila (`registrar_sobrante_calendar`). Unos `params` de traspaso que no
+cumplen el esquema cierran la fila como `failed` (`payload_invalido`), sin reintentos.
+
 Reclamo perdido. Si esta instancia tardó más que su arriendo y otra reclamó la fila, la base se niega a guardar el id
 (`guardar_evento_calendar` devuelve `false` y no cambia nada), pero lo que esta instancia ya escribió en Google salió
 de un estado que puede estar viejo: el turno pudo cancelarse, moverse o anonimizarse, y la nueva dueña pudo ya
@@ -43,7 +49,6 @@ del cliente ni el texto del evento: solo ids internos y un motivo corto.
 """
 
 import asyncio
-import json
 import logging
 import time
 import uuid
@@ -69,7 +74,9 @@ from platform_calendar import (
 )
 from platform_secrets import Secreto, crear_almacen
 from platform_tenancy import ConexionBajoDemanda, tenant_tx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno, id_para_crear
+from turnos_negocio.parametros_aviso import ParametrosDeAvisoInvalidos
 
 from enviador_app.config import PLAZO_CALENDARIO_SEG
 from enviador_app.espera import esperar_hasta_el_final
@@ -168,6 +175,23 @@ class FalloCalendario(Exception):
         self.evento_a_limpiar = evento_a_limpiar
 
 
+class _ParametrosDeTraspaso(BaseModel):
+    """Lo que un traspaso suma a los `params` de la fila: a quién pasó el turno y con qué id se crea su evento. Van los
+    dos o ninguno (una fila que no viene de un traspaso no los trae)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    profesional_id: uuid.UUID | None = None
+    # lo que Google acepta como id de un evento nuevo
+    evento_id: str | None = Field(default=None, min_length=5, max_length=1024, pattern=r"^[a-v0-9]+$")
+
+    @model_validator(mode="after")
+    def _van_juntos(self) -> "_ParametrosDeTraspaso":
+        if (self.profesional_id is None) != (self.evento_id is None):
+            raise ValueError("profesional_id y evento_id van juntos")
+        return self
+
+
 def _motivo_de(error: Exception) -> tuple[str, bool]:
     """Motivo corto y si es permanente, a partir de lo que falló al hablar con Google."""
     if isinstance(error, ErrorTokenVencido):
@@ -263,7 +287,8 @@ class SincronizadorCalendario:
         self._tokens: dict[uuid.UUID, tuple[Secreto, float]] = {}
 
     async def sincronizar(self, fila: Any) -> ResultadoCalendario:
-        """Deja el calendario como está el turno de la fila. Lanza `FalloCalendario` si no se pudo; `CancelledError` si
+        """Deja el calendario como está el turno de la fila. Lanza `FalloCalendario` si no se pudo,
+        `ParametrosDeAvisoInvalidos` si los `params` no cumplen el esquema (antes de leer nada) y `CancelledError` si
         cortan (plazo de la fila o apagado): nada queda a medias, y el reintento no duplica el evento."""
         tenant, outbox, reclamo = fila["tenant_id"], fila["id"], fila["attempts"]
         base = ConexionBajoDemanda(lambda: tenant_tx(self._pool, tenant))
@@ -274,10 +299,10 @@ class SincronizadorCalendario:
             turno = await self._leer(base, outbox)
             if turno is None:
                 return ResultadoCalendario("sin_turno")
-            if anotado is not None and turno.id_traspaso != anotado:
+            if destino is not None and anotado is not None and turno.id_traspaso != anotado:
                 # Otro traspaso posterior encoló la suya. Un intento anterior de esta fila (o la creación inmediata)
                 # pudo crear el evento sin que nadie guardara su id: se retira de la agenda de su destino.
-                anterior = replace(turno, profesional_id=uuid.UUID(destino))
+                anterior = replace(turno, profesional_id=destino)
                 await self._retirar_del_anterior(base, outbox, anterior, anotado, MOTIVO_TRASPASO)
                 return ResultadoCalendario("ignorado", turno.evento_id)
             if esperado is not None and turno == esperado and ultimo is not None:
@@ -646,13 +671,18 @@ class SincronizadorCalendario:
             ) from None
 
 
-def _datos_del_traspaso(fila: Any) -> tuple[str | None, str | None]:
+def _datos_del_traspaso(fila: Any) -> tuple[uuid.UUID | None, str | None]:
     """A quién pasó el turno y con qué id se crea su evento, si la fila la encoló un traspaso."""
-    datos = fila["params"]
-    if isinstance(datos, str):
-        datos = json.loads(datos)
-    destino, evento = datos.get("profesional_id"), datos.get("evento_id")
-    return (str(destino), str(evento)) if destino and evento else (None, None)
+    crudo = fila["params"]
+    try:
+        if isinstance(crudo, str):
+            datos = _ParametrosDeTraspaso.model_validate_json(crudo)
+        else:
+            datos = _ParametrosDeTraspaso.model_validate(crudo)
+    except ValidationError as error:
+        campos = sorted({".".join(str(parte) for parte in e["loc"]) or "params" for e in error.errors()})
+        raise ParametrosDeAvisoInvalidos(campos) from None
+    return datos.profesional_id, datos.evento_id
 
 
 def _de_otra_persona(estado: Any, turno: TurnoDeCalendario) -> bool:

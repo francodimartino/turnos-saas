@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   asignarServicio,
   borrarProfesional,
@@ -14,20 +14,27 @@ import {
 } from "../../api/catalogo";
 import { PanelCalendar } from "../calendar/PanelCalendar";
 import { avisoDeResultado, type AvisoCalendar } from "../calendar/resultados";
+import { ErrorApi } from "../../api/cliente";
 import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
+import { rutaDePasar } from "../../compartido/bajas/BajaTerminada";
+import { turnos } from "../../compartido/bajas/textos";
+import { usePuedeResolver } from "../../compartido/bajas/usePuedeResolver";
 import { Campo } from "../../compartido/Campo";
 import { erroresDeApi, SIN_ERRORES, type ErroresFormulario } from "../../compartido/errores";
 import { useSinSaber } from "../../compartido/useSinSaber";
 import { CargaDeSeccion, SinPermiso } from "../../compartido/EstadosDeSeccion";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
-import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
+import { pedirSalida } from "../../compartido/salidas";
 import { Boton } from "../../compartido/ui/Boton";
+import { Pastilla } from "../../compartido/ui/Pastilla";
 import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { useListaYFormulario } from "../../compartido/useListaYFormulario";
 import { useEsOwner, usePermiso } from "../../compartido/usePermiso";
 import "../../compartido/ajustes.css";
 import "../../compartido/listas.css";
+import "../../compartido/bajas/bajas.css";
+import { HojaBajaProfesional } from "./HojaBajaProfesional";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -138,9 +145,11 @@ interface PropsFormulario {
   alCambiar: () => void;
   alBorrar: () => void;
   alVolver: () => void;
+  /** Cierra la hoja de "Listo" y deja el foco en la fila. */
+  alTerminarBaja: () => void;
 }
 
-function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, alCambiar, alBorrar, alVolver }: PropsFormulario) {
+function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, alCambiar, alBorrar, alVolver, alTerminarBaja }: PropsFormulario) {
   // Lo último guardado: contra esto se compara para saber si hay cambios.
   const [registro, setRegistro] = useState(inicial);
   const [base, setBase] = useState(() => escritoDe(inicial));
@@ -151,7 +160,10 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
   const [errores, setErrores] = useState<ErroresFormulario>(SIN_ERRORES);
   const [enviando, setEnviando] = useState(false);
   const [guardado, setGuardado] = useState(false);
-  const [borrando, setBorrando] = useState(false);
+  /** La hoja de baja abierta: por destildar "Activo" o por "Eliminar profesional". */
+  const [baja, setBaja] = useState<"inactivar" | "eliminar" | null>(null);
+  const puedeResolver = usePuedeResolver();
+  const navegar = useNavigate();
   const [formulario, enfocar] = useFocoEnError<HTMLFormElement>();
   const duda = useSinSaber();
   const verLaLista = () => {
@@ -198,7 +210,7 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
     setQueHace((actual) => actual && { ...actual, elegido: actual.guardado });
   }
 
-  async function enviar(e: FormEvent) {
+  function enviar(e: FormEvent) {
     e.preventDefault();
     setGuardado(false);
     alLimpiarAviso();
@@ -210,68 +222,119 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
       enfocar();
       return;
     }
+    setErrores(SIN_ERRORES);
+    // Dejar de atender se confirma antes: la hoja dice cuántos turnos quedan.
+    if (registro !== null && base.activo && !activo) setBaja("inactivar");
+    else void guardar();
+  }
+
+  /**
+   * Guarda el formulario. Con `deBaja`, primero los servicios y al final los datos: si algo se rechaza, la persona
+   * sigue activa. Devuelve si salió bien o el mensaje de un rechazo.
+   */
+  async function guardar(deBaja = false): Promise<{ ok: boolean; error: string | null }> {
     const datos: Omit<DatosProfesional, "tenant_user_id"> & Partial<Pick<DatosProfesional, "tenant_user_id">> = {
       name: nombre.trim(),
       // Para quien no es owner la clave ni se envía: así el resto de los campos se edita sin tocar el vínculo.
       ...(soyOwner ? { tenant_user_id: usuario.trim() === "" ? null : usuario.trim() } : {}),
-      is_active: activo,
+      is_active: activo && baja !== "eliminar",
     };
-    setErrores(SIN_ERRORES);
     setEnviando(true);
     try {
       let id = registro?.id;
-      if (registro === null) {
-        const creado = await crearProfesional(datos);
-        id = creado.id;
-        setRegistro({ ...creado, name: datos.name });
-      } else if (datosCambiados || pendientes.length === 0) {
-        await modificarProfesional(registro.id, datos);
-        setRegistro({ ...registro, name: datos.name });
-      }
-      setBase({ nombre: datos.name, usuario: usuario.trim(), activo });
-      setNombre(datos.name);
+      const guardarDatos = async () => {
+        if (registro === null) {
+          const creado = await crearProfesional(datos);
+          id = creado.id;
+          setRegistro({ ...creado, name: datos.name });
+        } else if (datosCambiados || pendientes.length === 0) {
+          await modificarProfesional(registro.id, datos);
+          setRegistro({ ...registro, name: datos.name, is_active: datos.is_active });
+        }
+        setBase({ nombre: datos.name, usuario: usuario.trim(), activo: datos.is_active });
+        setNombre(datos.name);
+      };
       // Cada servicio se guarda aparte: lo que ya salió no se vuelve a mandar si el siguiente falla.
-      for (const servicioId of pendientes) {
-        const modo = queHace?.elegido[servicioId];
-        if (modo === undefined) await quitarServicio(id as string, servicioId);
-        else if (modo === "auto" || modo === "approval") await asignarServicio(id as string, servicioId, modo);
-        setQueHace((actual) => {
-          if (actual === null) return actual;
-          const nuevo = { ...actual.guardado };
-          if (modo === undefined) delete nuevo[servicioId];
-          else nuevo[servicioId] = modo;
-          return { ...actual, guardado: nuevo };
-        });
-      }
-      setGuardado(true);
+      const guardarServicios = async () => {
+        for (const servicioId of pendientes) {
+          const modo = queHace?.elegido[servicioId];
+          if (modo === undefined) await quitarServicio(id as string, servicioId);
+          else if (modo === "auto" || modo === "approval") await asignarServicio(id as string, servicioId, modo);
+          setQueHace((actual) => {
+            if (actual === null) return actual;
+            const nuevo = { ...actual.guardado };
+            if (modo === undefined) delete nuevo[servicioId];
+            else nuevo[servicioId] = modo;
+            return { ...actual, guardado: nuevo };
+          });
+        }
+      };
+      for (const paso of deBaja ? [guardarServicios, guardarDatos] : [guardarDatos, guardarServicios]) await paso();
+      if (!deBaja) setGuardado(true);
     } catch (err) {
       if (duda.preguntar(err, listarProfesionales, verLaLista)) {
         setEnviando(false);
-        return;
+        setBaja(null);
+        return { ok: false, error: null };
       }
-      setErrores(erroresDeApi(err, { reglas: [[/cuenta de staff/i, "tenant_user_id"]] }));
+      const rechazo = erroresDeApi(err, { reglas: [[/cuenta de staff/i, "tenant_user_id"]] });
+      setEnviando(false);
+      alCambiar();
+      if (deBaja) return { ok: false, error: rechazo.general ?? Object.values(rechazo.campos).join(" ") };
+      setErrores(rechazo);
+      enfocar();
+      return { ok: false, error: null };
     }
     setEnviando(false);
     alCambiar();
-    enfocar();
+    if (!deBaja) enfocar();
+    return { ok: true, error: null };
   }
 
-  async function borrar(id: string) {
+  /** La deja inactiva con lo que ya está guardado, sin tocar el resto del formulario. */
+  async function inactivar(id: string): Promise<{ ok: boolean; error: string | null }> {
+    try {
+      if (registro?.is_active !== false) await modificarProfesional(id, { is_active: false });
+    } catch (err) {
+      if (duda.preguntar(err, listarProfesionales, verLaLista)) {
+        setBaja(null);
+        return { ok: false, error: null };
+      }
+      return { ok: false, error: erroresDeApi(err).general };
+    }
+    setRegistro((r) => r && { ...r, is_active: false });
+    setBase((b) => ({ ...b, activo: false }));
+    setActivo(false);
+    alCambiar();
+    return { ok: true, error: null };
+  }
+
+  /** `"en_uso"`: tiene historial, horarios o servicios y no se puede borrar. */
+  async function eliminar(id: string): Promise<"borrado" | "en_uso" | { error: string | null }> {
     try {
       await borrarProfesional(id);
     } catch (err) {
-      if (!duda.preguntar(err, listarProfesionales, verLaLista)) return erroresDeApi(err).general;
-      setBorrando(false);
-      return null;
+      if (err instanceof ErrorApi && err.codigo === "en_uso") return "en_uso";
+      if (!duda.preguntar(err, listarProfesionales, verLaLista)) return { error: erroresDeApi(err).general };
+      setBaja(null);
+      return { error: null };
     }
     alCambiar();
     if (abierto.current) alBorrar();
-    return null;
+    return "borrado";
   }
+
+  const sinResolver = registro !== null && !registro.is_active ? (registro.turnos_sin_resolver ?? 0) : 0;
 
   return (
     <FormularioDeSeccion seccion="Profesionales" titulo={registro?.name ?? "Nuevo profesional"} alVolver={alVolver}>
       <AvisoDeCambios hayCambios={hayCambios} />
+      {registro && sinResolver > 0 && (
+        <div className="ajustes-tarjeta bajas-pendientes">
+          <h2>{turnos(sinResolver)} sin resolver</h2>
+          {puedeResolver && <Boton onClick={() => pedirSalida(() => void navegar(rutaDePasar(registro.id)))}>Resolver turnos</Boton>}
+        </div>
+      )}
       <form ref={formulario} aria-label={registro ? "Editar profesional" : "Nuevo profesional"} onSubmit={(e) => void enviar(e)} onChange={() => setGuardado(false)} noValidate>
         <fieldset className="ajustes-tarjeta" disabled={!puedeEditar || enviando}>
           <h2>Datos</h2>
@@ -321,17 +384,20 @@ function FormularioProfesional({ inicial, puedeEditar, aviso, alLimpiarAviso, al
         )}
       </form>
       {puedeEditar && registro && (
-        <button type="button" className="ajustes-enlace" disabled={enviando} onClick={() => setBorrando(true)}>
+        <button type="button" className="ajustes-enlace" disabled={enviando} onClick={() => setBaja("eliminar")}>
           Eliminar profesional
         </button>
       )}
       {duda.hoja}
-      {borrando && registro && (
-        <HojaDeConfirmacion
-          titulo={`¿Eliminar ${registro.name}?`}
-          confirmar="Sí, eliminar"
-          alConfirmar={() => borrar(registro.id)}
-          alCerrar={() => setBorrando(false)}
+      {baja !== null && registro && (
+        <HojaBajaProfesional
+          modo={baja}
+          profesional={registro}
+          guardarBaja={() => guardar(true)}
+          inactivar={() => inactivar(registro.id)}
+          eliminar={() => eliminar(registro.id)}
+          alCerrar={() => setBaja(null)}
+          alTerminar={alTerminarBaja}
         />
       )}
     </FormularioDeSeccion>
@@ -387,6 +453,7 @@ export function PaginaProfesionales() {
           alCambiar={recargar}
           alBorrar={() => volver("h1")}
           alVolver={() => volver()}
+          alTerminarBaja={() => volver()}
         />
       ) : (
         <section className="lista">
@@ -433,10 +500,16 @@ export function PaginaProfesionales() {
                       <button type="button" className="lista-fila" data-fila={p.id} onClick={() => abrir(p.id, p)}>
                         <span className="lista-textos">
                           <strong>{p.name}</strong>
-                          <small>
-                            {p.tenant_user_id ? "Usuario vinculado" : "Sin usuario"}
-                            {p.is_active ? "" : " · inactivo"}
-                          </small>
+                          {!p.is_active && (p.turnos_sin_resolver ?? 0) > 0 ? (
+                            <small>
+                              Inactivo · <Pastilla tono="alerta" className="bajas-pastilla">{turnos(p.turnos_sin_resolver ?? 0)} sin resolver</Pastilla>
+                            </small>
+                          ) : (
+                            <small>
+                              {p.tenant_user_id ? "Usuario vinculado" : "Sin usuario"}
+                              {p.is_active ? "" : " · inactivo"}
+                            </small>
+                          )}
                         </span>
                         <span aria-hidden="true">›</span>
                       </button>

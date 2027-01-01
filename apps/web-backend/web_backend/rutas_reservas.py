@@ -177,6 +177,8 @@ async def ver_mis_turnos(slug: Slug, request: Request, pool: Pool, reloj: Reloj)
                 fin_propuesto=t.fin_propuesto,
                 cambio_vence_en=t.cambio_vence_en,
                 resultado_cambio=t.resultado_cambio,
+                atendia_antes=t.atendia_antes,
+                profesional_atiende=t.profesional_atiende,
             )
             for t in propios
         ],

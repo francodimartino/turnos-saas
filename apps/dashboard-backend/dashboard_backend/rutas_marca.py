@@ -7,8 +7,11 @@
 El logo llega como cuerpo binario (no multipart) y su tipo se decide por los bytes, nunca por el `Content-Type` ni el
 nombre del archivo. El tope de 1 MB lo cumple el middleware de límite de body (413) y, por defensa, el cliente de
 Storage (413). Un tipo inválido es 422 `logo_tipo_invalido`; una imagen corrupta, con datos después de su fin o
-de más de 4096 x 4096 px, 422 `logo_invalido` (el logo que se publica es una copia re-codificada, sin EXIF);
+de más de 2048 x 2048 px (el panel achica
+antes lo que mide hasta 4096), 422 `logo_invalido` (el logo que se publica es una copia re-codificada, sin EXIF);
 settings que superarían el tope, 422 `settings_demasiado_grandes`;
+otro logo convirtiéndose en el proceso (de a uno, ver `turnos_almacenamiento`) que no termina a tiempo, 429
+`logo_ocupado` con `Retry-After`;
 Storage caído o sin configurar, 503 `almacenamiento_no_disponible` (nunca 500). Las
 respuestas de subir y quitar el logo traen además `logo_url`, la URL pública del logo guardado (ver `url_logo`). Los
 errores no reflejan lo recibido. Las reglas y la orquestación están en `marca_local`; este módulo solo traduce HTTP.
@@ -23,6 +26,7 @@ from turnos_almacenamiento import (
     ArchivoDemasiadoGrande,
     ErrorAlmacenamiento,
     LogoInvalido,
+    LogoOcupado,
     TipoNoPermitido,
 )
 from turnos_dominio.settings_tenant import MAX_BYTES_SETTINGS
@@ -78,6 +82,10 @@ def _http_desde_almacenamiento(error: ErrorAlmacenamiento, identidad: IdentidadD
         return error_http(422, "logo_invalido", str(error))
     if isinstance(error, ArchivoDemasiadoGrande):
         return error_http(413, "logo_demasiado_grande", "El logo supera el máximo de 1 MB.")
+    if isinstance(error, LogoOcupado):  # 429 y no 503: no se guardó nada, así que el panel no tiene nada que revisar
+        exc = error_http(429, "logo_ocupado", str(error))
+        exc.headers = {"Retry-After": "5"}
+        return exc
     if isinstance(error, (AlmacenamientoNoDisponible, marca_local.ErrorAlmacenamientoNoConfigurado)):
         eventos.fallo_integracion(identidad.negocio_activo, "almacenamiento", "no_disponible")
         exc = error_http(

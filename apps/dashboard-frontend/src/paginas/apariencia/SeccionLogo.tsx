@@ -1,6 +1,7 @@
 import { useSinSaber } from "../../compartido/useSinSaber";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { quitarLogo, subirLogo, type RespuestaLogo } from "../../api/marca";
+import { achicarLogo } from "./achicarLogo";
 import { mensajeDeQuitarLogo, mensajeDeSubirLogo } from "./mensajes";
 import { ACEPTA_LOGO, errorDeArchivoLogo } from "./validaciones";
 
@@ -81,7 +82,15 @@ export function SeccionLogo({ hayLogo, logoUrl, alCambiarLogo, alCambiarImagen, 
     try {
       if (accion === "subir") {
         if (archivo === null) return;
-        alCambiarLogo(await subirLogo(archivo));
+        let aSubir: Blob;
+        try {
+          aSubir = await achicarLogo(archivo);
+        } catch (e) {
+          // No salió nada del navegador: no hay nada que ir a mirar.
+          setError(mensajeDeSubirLogo(e));
+          return;
+        }
+        alCambiarLogo(await subirLogo(aSubir));
         descartarElegida();
         setArchivo(null);
         setVuelta((v) => v + 1);
