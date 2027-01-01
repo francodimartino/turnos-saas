@@ -187,6 +187,7 @@ declare
   v_traspaso text;
   v_futuro boolean;
   v_anonimizada boolean;
+  v_encontrado boolean;
   v_conexion_actual uuid;
   v_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 begin
@@ -206,13 +207,19 @@ begin
   end if;
   v_booking := (v_registro ->> 'booking_id')::uuid;
 
+  -- Con la fila del turno bloqueada: un cambio a medio confirmar se espera y se decide con lo que quedó. El bloqueo
+  -- necesita el contexto del negocio, como cualquier escritura.
+  perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
   select b.status::text, b.professional_id, b.google_calendar_event_id, b.calendar_id_traspaso,
          lower(b.time_range) > now(), ec.deleted_at is not null
     into v_estado, v_profesional, v_evento, v_traspaso, v_futuro, v_anonimizada
     from public.bookings b
     join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
-   where b.tenant_id = p_tenant_id and b.id = v_booking;
-  if not found then
+   where b.tenant_id = p_tenant_id and b.id = v_booking
+     for update of b;
+  v_encontrado := found;
+  perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
+  if not v_encontrado then
     return 'anonimizar';
   end if;
   select ti.id into v_conexion_actual from public.tenant_integrations ti
