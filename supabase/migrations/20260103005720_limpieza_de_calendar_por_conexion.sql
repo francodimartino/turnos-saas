@@ -6,6 +6,8 @@
 --     sigue funcionando). Si el id a borrar es además el vigente del turno en la persona nueva (puede ser el mismo
 --     Google), el vigente pasa a uno nuevo que el enviador crea, y se anota su limpieza en esa conexión.
 --   * Descartar una limpieza la descarta en todas las conexiones, como antes.
+--   * Qué se borra se decide con el turno como está hoy, no con el motivo ni el orden de las anotaciones: solo queda el
+--     evento que `calendar_ids_vigentes` da para el turno, en el calendario actual de quien lo tiene.
 --   * Lo que toma un retiro se da por cerrado aunque el evento ya estuviera en él, y lo anotado mientras dura se
 --     cierra cuando el retiro termina.
 --   * Índice de limpiezas con las cinco acciones que filtra la cola.
@@ -148,6 +150,23 @@ begin
 end
 $$;
 
+-- Los ids que puede tener hoy el evento de un turno: el que guarda y el que lo reemplaza si ese se borró a mano en
+-- Google (el mismo cálculo que `id_evento_de_turno`); sin ninguno guardado, el id con el que se crearía. La usan la
+-- limpieza diaria y el retiro de un calendario. Interna: sin EXECUTE para ningún rol de aplicación.
+create function public.calendar_ids_vigentes(p_booking_id uuid, p_guardado text, p_traspaso text)
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when p_guardado is null then array[coalesce(p_traspaso, pg_catalog.replace(p_booking_id::text, '-', ''))]
+    else array[p_guardado, pg_catalog.substr(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+           pg_catalog.replace(p_booking_id::text, '-', '') || ':' || p_guardado, 'UTF8')), 'hex'), 1, 32)]
+  end
+$$;
+revoke all on function public.calendar_ids_vigentes(uuid, text, text) from public, anon, authenticated, service_role;
+
 drop function public.calendar_scrub_debe_limpiarse(uuid, text);
 
 create function public.calendar_scrub_debe_limpiarse(p_tenant_id uuid, p_event_id text, p_integration_id uuid default null)
@@ -162,12 +181,13 @@ declare
   v_previo text := current_setting('app.current_tenant_id', true);
   v_registro jsonb;
   v_booking uuid;
-  v_dueno uuid;
   v_estado text;
   v_profesional uuid;
   v_evento text;
+  v_traspaso text;
   v_futuro boolean;
   v_anonimizada boolean;
+  v_encontrado boolean;
   v_conexion_actual uuid;
   v_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 begin
@@ -187,31 +207,35 @@ begin
   end if;
   v_booking := (v_registro ->> 'booking_id')::uuid;
 
-  select b.status::text, b.professional_id, b.google_calendar_event_id, lower(b.time_range) > now(),
-         ec.deleted_at is not null
-    into v_estado, v_profesional, v_evento, v_futuro, v_anonimizada
+  -- Con la fila del turno bloqueada: un cambio a medio confirmar se espera y se decide con lo que quedó. El bloqueo
+  -- necesita el contexto del negocio, como cualquier escritura.
+  perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
+  select b.status::text, b.professional_id, b.google_calendar_event_id, b.calendar_id_traspaso,
+         lower(b.time_range) > now(), ec.deleted_at is not null
+    into v_estado, v_profesional, v_evento, v_traspaso, v_futuro, v_anonimizada
     from public.bookings b
     join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
-   where b.tenant_id = p_tenant_id and b.id = v_booking;
-  if not found then
+   where b.tenant_id = p_tenant_id and b.id = v_booking
+     for update of b;
+  v_encontrado := found;
+  perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
+  if not v_encontrado then
     return 'anonimizar';
   end if;
-  if v_registro ->> 'professional_id' ~ v_uuid then
-    v_dueno := (v_registro ->> 'professional_id')::uuid;
-  elsif v_registro ->> 'integration_id' ~ v_uuid then
-    select ti.professional_id into v_dueno from public.tenant_integrations ti
-     where ti.tenant_id = p_tenant_id and ti.id = (v_registro ->> 'integration_id')::uuid;
-  end if;
-  if v_estado = 'cancelled' then
-    return 'borrar';
-  end if;
-  if v_dueno <> v_profesional or (v_registro ->> 'motivo' = 'traspaso' and v_evento is distinct from p_event_id) then
+  select ti.id into v_conexion_actual from public.tenant_integrations ti
+   where ti.tenant_id = p_tenant_id and ti.integration_type = 'google_calendar'
+     and ti.professional_id = v_profesional;
+
+  -- Vigente: uno de los ids de hoy, de un turno confirmado (o ya atendido, que conserva su evento), y no en el
+  -- calendario de otra persona. Una conexión que ya no existe no es el calendario de nadie: decide el id.
+  if v_estado not in ('confirmed', 'completed')
+     or p_event_id <> all (public.calendar_ids_vigentes(v_booking, v_evento, v_traspaso))
+     or exists (select 1 from public.tenant_integrations ti
+                 where ti.tenant_id = p_tenant_id and ti.id = p_integration_id
+                   and ti.id is distinct from v_conexion_actual) then
     -- El id a borrar es también el vigente de la persona nueva: pueden ser el mismo Google. El turno pasa a un id que
     -- el enviador va a crear, y este queda anotado además en su conexión, por si son calendarios distintos.
     if v_evento = p_event_id and v_estado = 'confirmed' and v_futuro then
-      select ti.id into v_conexion_actual from public.tenant_integrations ti
-       where ti.tenant_id = p_tenant_id and ti.integration_type = 'google_calendar'
-         and ti.professional_id = v_profesional;
       if v_conexion_actual is not null then
         perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
         update public.bookings b
@@ -268,8 +292,11 @@ begin
     on conflict do nothing;
     -- un turno traspasado crea su evento con el id guardado en el turno: puede estar creándose ahora
     insert into public.calendar_retiro_eventos (retiro_id, tenant_id, booking_id, event_id)
-    select new.id, b.tenant_id, b.id, b.calendar_id_traspaso
+    select new.id, b.tenant_id, b.id, ids.id
       from public.bookings b
+     cross join lateral pg_catalog.unnest(
+             public.calendar_ids_vigentes(b.id, b.google_calendar_event_id, b.calendar_id_traspaso)
+             || b.calendar_id_traspaso) as ids (id)
      where b.tenant_id = new.tenant_id and b.professional_id = new.professional_id
        and b.calendar_id_traspaso is not null and b.status = 'confirmed' and pg_catalog.lower(b.time_range) > now()
     on conflict do nothing;
