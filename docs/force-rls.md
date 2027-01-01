@@ -48,7 +48,7 @@ Capacidades:
 | `list_calendar_scrubs_pending` | purga | Lista las limpiezas de Calendar pendientes de todos los negocios. |
 | `record_calendar_scrub_result` | purga | Registra el resultado de una limpieza de Calendar de un negocio sin contexto. |
 | `calendar_scrub_targets` | purga | Eventos de Calendar a limpiar de un negocio en purga, sin contexto. |
-| `calendar_scrub_debe_limpiarse` | purga | Decide qué hacer con un evento a limpiar; si su id es además el vigente en otra persona, cambia el del turno y encola su sincronización, fijando el negocio. |
+| `calendar_scrub_debe_limpiarse` | purga | Decide qué hacer con un evento a limpiar y, si su id está vigente en otra persona, cambia el del turno. |
 | `expire_pending_bookings` | vencimiento | Vence los turnos pendientes de un negocio que el job elige sin contexto. |
 | `revert_expired_booking_changes` | vencimiento | Revierte los cambios de horario vencidos de un negocio que el job elige sin contexto. |
 | `tenants_con_vencimientos` | vencimiento | Lista los negocios con turnos por vencer: recorre todos los negocios. |
