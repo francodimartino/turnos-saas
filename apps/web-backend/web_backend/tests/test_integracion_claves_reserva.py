@@ -16,7 +16,7 @@ pytest.importorskip("asyncpg")
 
 from platform_tenancy import tenant_tx  # noqa: E402
 
-from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG, esperar_bloqueada  # noqa: E402
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _catalogo, _negocio, _PoolDeUnaConexion  # noqa: E402
 
 HUELLA = "a" * 64
@@ -115,7 +115,9 @@ async def test_cinco_pedidos_simultaneos_con_la_misma_clave_crean_un_solo_turno(
     assert turno == resultados[0][1]
 
 
-async def test_el_segundo_pedido_espera_al_primero_y_recibe_su_turno(conectar_como, escenario, db_superuser):
+async def test_el_segundo_pedido_espera_al_primero_y_recibe_su_turno(
+    conectar_como, escenario, db_superuser, esperar_bloqueada
+):
     primera, segunda = await conectar_como("web_reservas"), await conectar_como("web_reservas")
     retencion = _Retencion()
     primero = asyncio.create_task(_reservar_con_clave(primera, escenario, retencion=retencion))
@@ -130,7 +132,7 @@ async def test_el_segundo_pedido_espera_al_primero_y_recibe_su_turno(conectar_co
     assert await _contar(db_superuser, "bookings", escenario["a"]) == 1
 
 
-async def test_si_el_primero_se_cae_el_segundo_toma_la_clave(conectar_como, escenario, db_superuser):
+async def test_si_el_primero_se_cae_el_segundo_toma_la_clave(conectar_como, escenario, db_superuser, esperar_bloqueada):
     primera, segunda = await conectar_como("web_reservas"), await conectar_como("web_reservas")
 
     retencion = _Retencion()
@@ -156,7 +158,7 @@ async def test_si_el_primero_se_cae_el_segundo_toma_la_clave(conectar_como, esce
 
 
 async def test_la_misma_clave_con_otro_pedido_es_un_conflicto_aunque_sea_simultanea(
-    conectar_como, escenario, db_superuser
+    conectar_como, escenario, db_superuser, esperar_bloqueada
 ):
     primera, segunda = await conectar_como("web_reservas"), await conectar_como("web_reservas")
     retencion = _Retencion()

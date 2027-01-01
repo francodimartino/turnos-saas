@@ -12,9 +12,10 @@ from enviador_app.tests.soporte import (
     EMAIL_CLIENTE,
     Mundo,
     Reportes,
-    ceder,
+    esperan,
     fila,
     hasta,
+    observar_semaforos,
 )
 
 TENANT = uuid.uuid4()
@@ -168,15 +169,15 @@ async def test_el_plazo_de_la_fila_la_corta_y_las_demas_siguen():
     assert reportes.items[0][1]["motivo"] == "plazo_agotado"
 
 
-async def test_la_concurrencia_esta_acotada():
+async def test_la_concurrencia_esta_acotada(monkeypatch):
+    cupos = observar_semaforos(monkeypatch)
     m = Mundo()
     m.cola = _filas(6)
 
     proc = ProcesadorFalso(bloqueo=asyncio.Event())
     env = _enviador(m, proc, lote=6, concurrencia=2)
     ciclo = asyncio.ensure_future(env.ciclo(asyncio.Event()))
-    await hasta(lambda: proc.en_curso >= 2)
-    await ceder(500)  # si empezaran más de dos a la vez, ya habrían empezado
+    await hasta(lambda: proc.en_curso + esperan(*cupos) == 6)  # las seis llegaron: en curso o esperando cupo
     proc.bloqueo.set()
     await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG)
     assert env.contadores.enviadas == 6 and proc.maximo_en_curso <= 2
@@ -244,12 +245,20 @@ async def test_pedir_detener_durante_la_espera_corta_la_espera_y_termina():
     env = _enviador(m, ProcesadorFalso(), intervalo_seg=3600.0, espera_maxima_seg=3600.0)
     tarea = asyncio.ensure_future(env.correr(detener))
     await hasta(lambda: m.reclamos and env.ultimo_ciclo is not None)
-    await ceder()  # el bucle ya está en la espera
+    await hasta(lambda: detener._waiters)  # el bucle ya está en la espera
     detener.set()
     await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)  # no espera la hora
 
 
-async def test_sigterm_a_mitad_de_lote_termina_la_fila_en_curso_y_devuelve_las_que_no_empezaron():
+async def test_sigterm_a_mitad_de_lote_termina_la_fila_en_curso_y_devuelve_las_que_no_empezaron(monkeypatch):
+    cupos = observar_semaforos(monkeypatch)
+    plazos, wait = [], asyncio.wait
+
+    async def wait_observado(tareas, **kwargs):
+        plazos.append(kwargs.get("timeout"))
+        return await wait(tareas, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", wait_observado)
     m = Mundo()
     m.cola = filas = _filas(3)
     bloqueo = asyncio.Event()
@@ -257,11 +266,10 @@ async def test_sigterm_a_mitad_de_lote_termina_la_fila_en_curso_y_devuelve_las_q
     detener = asyncio.Event()
     env = _enviador(m, proc, lote=3, concurrencia=1, plazo_apagado_seg=3600.0)
     ciclo = asyncio.ensure_future(env.ciclo(detener))
-    await hasta(lambda: proc.vistas)
-    await ceder()
+    await hasta(lambda: proc.vistas and esperan(*cupos) == 2)
     assert len(proc.vistas) == 1  # la primera está en curso; las otras esperan su turno
     detener.set()
-    await ceder()
+    await hasta(lambda: 3600.0 in plazos)  # el bucle vio el apagado y espera a la fila en curso
     bloqueo.set()  # la fila en curso termina dentro del plazo de apagado
     assert await asyncio.wait_for(ciclo, CORTE_SI_SE_CUELGA_SEG) == 3
     assert proc.vistas == [filas[0]["id"]]  # las otras dos nunca empezaron

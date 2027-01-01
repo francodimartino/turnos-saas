@@ -24,7 +24,7 @@ from enviador_app.tests.soporte import (
     GoogleSimulado,
     Mundo,
     Reportes,
-    ceder,
+    RondasDelCorte,
     fila,
     hasta,
     sin_espera,
@@ -480,7 +480,8 @@ async def test_un_corte_a_mitad_de_la_llamada_no_cierra_la_fila_ni_guarda_nada()
     assert m.cierres == [] and m.guardados == [] and m.fallos_calendario == [] and m.tx_abiertas == 0
 
 
-async def test_un_corte_mientras_se_guarda_el_id_deja_la_escritura_terminar():
+async def test_un_corte_mientras_se_guarda_el_id_deja_la_escritura_terminar(monkeypatch):
+    corte = RondasDelCorte(monkeypatch)
     f, m, t, g, proc = _escenario()
     escribiendo, soltar = asyncio.Event(), asyncio.Event()
 
@@ -492,7 +493,7 @@ async def test_un_corte_mientras_se_guarda_el_id_deja_la_escritura_terminar():
     tarea = asyncio.ensure_future(_procesar(proc, f))
     await asyncio.wait_for(escribiendo.wait(), CORTE_SI_SE_CUELGA_SEG)  # ya está escribiendo el id
     tarea.cancel()
-    await ceder()
+    await hasta(lambda: corte.rondas == 1)  # el corte llegó y espera a la escritura
     soltar.set()
     with pytest.raises(asyncio.CancelledError):
         await tarea

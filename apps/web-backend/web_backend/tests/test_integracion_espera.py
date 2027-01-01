@@ -14,6 +14,7 @@ from turnos_dominio.lista_espera import generar_clave_de_enlace, huella_de_clave
 
 from web_backend.politica import VERSION_POLITICA  # noqa: E402
 from web_backend.tests import test_integracion_reservas as _res  # noqa: E402
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG  # noqa: E402
 from web_backend.tests.soporte import http  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _hora  # noqa: E402
 from web_backend.tests.test_integracion_acceso import _cookie, _encabezados  # noqa: E402
@@ -271,17 +272,9 @@ async def clave_de_canal(db_superuser):
             await db_superuser.execute("delete from vault.secrets where id = $1", creada)
 
 
-async def _esperar_bloqueo(db, pid):
-    for _ in range(200):
-        if await db.fetchval("select wait_event_type from pg_stat_activity where pid = $1", pid) == "Lock":
-            return
-        await asyncio.sleep(0.05)
-    pytest.fail("tomar el hueco no llegó a esperar por la ficha")
-
-
 @pytest.mark.parametrize("operacion", ["anonimizar", "unir_como_principal", "unir_como_absorbida"])
 async def test_tomar_un_hueco_mientras_el_panel_anonimiza_o_une_la_ficha_no_se_traba(
-    conectar_como, escenario, db_superuser, clave_de_canal, operacion
+    conectar_como, escenario, db_superuser, clave_de_canal, operacion, esperar_bloqueada
 ):
     """El panel ya tiene bloqueadas las fichas (su primer paso) cuando llega la confirmación. Si esta tomara el aviso
     antes que la ficha, al crear el turno las dos se esperarían entre sí (40P01)."""
@@ -318,10 +311,10 @@ async def test_tomar_un_hueco_mientras_el_panel_anonimiza_o_une_la_ficha_no_se_t
     )
     toma = asyncio.create_task(_tomar(app, escenario, sesion, token))
     try:
-        await _esperar_bloqueo(db_superuser, conn_web.get_server_pid())
-        await asyncio.wait_for(panel.execute(sql, *args), timeout=30)
+        await esperar_bloqueada(db_superuser, conn_web, toma)
+        await asyncio.wait_for(panel.execute(sql, *args), timeout=CORTE_SI_SE_CUELGA_SEG)
         await tx.commit()
-        r = await asyncio.wait_for(toma, timeout=30)
+        r = await asyncio.wait_for(toma, timeout=CORTE_SI_SE_CUELGA_SEG)
     finally:
         if not toma.done():
             toma.cancel()

@@ -14,8 +14,6 @@ from enviador_app.tests.soporte import (
     Mundo,
     Reportes,
     Telegram,
-    ceder,
-    hasta,
 )
 from enviador_app.tests.test_app import ENTORNO
 
@@ -47,7 +45,17 @@ def _vigencia_real(monkeypatch):
     monkeypatch.setattr("enviador_app.app.TIMEOUT_HEALTH_SEG", 60.0)
 
 
-async def test_cien_sondeos_concurrentes_hacen_una_sola_consulta_a_la_base():
+async def test_cien_sondeos_concurrentes_hacen_una_sola_consulta_a_la_base(monkeypatch):
+    llegados, todos = [], asyncio.Event()
+    real = salud.SondeoCacheado.ejecutar
+
+    async def ejecutar(self, sondeo):
+        llegados.append(self)
+        if len(llegados) == 100:
+            todos.set()
+        await real(self, sondeo)
+
+    monkeypatch.setattr(salud.SondeoCacheado, "ejecutar", ejecutar)
     mundo = MundoLento()
     app = crear_app(
         Config.desde_entorno(ENTORNO),
@@ -61,8 +69,7 @@ async def test_cien_sondeos_concurrentes_hacen_una_sola_consulta_a_la_base():
         cliente = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://enviador")
         mundo.soltar.clear()
         pedidos = asyncio.gather(*(cliente.get("/health") for _ in range(100)))
-        await hasta(lambda: mundo.en_uso > 0)
-        await ceder(1000)  # los cien quedan esperando esa consulta: avanzan por vueltas del bucle, no por reloj
+        await asyncio.wait_for(todos.wait(), CORTE_SI_SE_CUELGA_SEG)  # los cien llegaron al sondeo compartido
         mundo.soltar.set()
         respuestas = await asyncio.wait_for(pedidos, CORTE_SI_SE_CUELGA_SEG)
         assert {r.status_code for r in respuestas} == {200}

@@ -26,7 +26,7 @@ from platform_tenancy import tenant_tx  # noqa: E402
 from web_backend import acceso, cookie_sesion  # noqa: E402
 from web_backend import consultas_acceso as consultas  # noqa: E402
 from web_backend.app import crear_app  # noqa: E402
-from web_backend.tests.avance import esperar_bloqueada  # noqa: E402
+from web_backend.tests.avance import CORTE_SI_SE_CUELGA_SEG  # noqa: E402
 from web_backend.tests.soporte import CLAVE_HMAC, ORIGEN, config_prueba, http  # noqa: E402
 from web_backend.tests.soporte_acceso import EmailFalso, TurnstileFalso  # noqa: E402
 from web_backend.tests.test_integracion import _borrar, _negocio, _PoolDeUnaConexion  # noqa: E402
@@ -287,7 +287,9 @@ async def _sesion_de_hace_horas(db_superuser, horas=2):
     )
 
 
-async def test_dos_renovaciones_simultaneas_escriben_una_sola_vez(servicio, escenario, db_superuser, conectar_como):
+async def test_dos_renovaciones_simultaneas_escriben_una_sola_vez(
+    servicio, escenario, db_superuser, conectar_como, esperar_bloqueada
+):
     await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
     await _sesion_de_hace_horas(db_superuser)
     sesion_id = await db_superuser.fetchval("select id from public.sesiones_web")
@@ -298,14 +300,14 @@ async def test_dos_renovaciones_simultaneas_escriben_una_sola_vez(servicio, esce
     pendiente = asyncio.create_task(segunda.execute(consultas.SQL_RENOVAR_USO_SESION, sesion_id, escenario["a"]))
     await esperar_bloqueada(db_superuser, segunda, pendiente)
     await primera.execute("commit")
-    assert await asyncio.wait_for(pendiente, 10) == "UPDATE 0"
+    assert await asyncio.wait_for(pendiente, CORTE_SI_SE_CUELGA_SEG) == "UPDATE 0"
     await segunda.execute("commit")
     assert await db_superuser.fetchval("select now() - ultimo_uso_at < interval '1 minute' from public.sesiones_web")
 
 
 @pytest.mark.parametrize("revoca_primero", [True, False])
 async def test_una_renovacion_concurrente_con_una_revocacion_no_revive_la_sesion(
-    servicio, escenario, db_superuser, conectar_como, revoca_primero
+    servicio, escenario, db_superuser, conectar_como, revoca_primero, esperar_bloqueada
 ):
     await _abrir_sesion(servicio, escenario["slug_a"], escenario["a"])
     await _sesion_de_hace_horas(db_superuser)
@@ -318,7 +320,7 @@ async def test_una_renovacion_concurrente_con_una_revocacion_no_revive_la_sesion
     pendiente = asyncio.create_task(segundo.execute(sentencias[segundo], sesion_id, escenario["a"]))
     await esperar_bloqueada(db_superuser, segundo, pendiente)
     await primero.execute("commit")
-    await asyncio.wait_for(pendiente, 10)
+    await asyncio.wait_for(pendiente, CORTE_SI_SE_CUELGA_SEG)
     await segundo.execute("commit")
     revocada = await db_superuser.fetchval("select revocada_at is not null from public.sesiones_web")
     assert revocada  # la revocación nunca se pierde, gane quien gane el bloqueo

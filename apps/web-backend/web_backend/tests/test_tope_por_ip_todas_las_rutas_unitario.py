@@ -94,14 +94,24 @@ async def test_el_uso_normal_de_la_web_no_recibe_429(monkeypatch):
     que el navegador ya canceló siguen en curso en el servidor."""
     app, _ = app_de_prueba()
 
+    soltar = asyncio.Event()
+
     async def demora(_tenant_id):
-        await asyncio.sleep(0.02)
+        await soltar.wait()
 
     _pool_chico(monkeypatch, demora)
-    app.state.pedidos_simultaneos.espera_seg = CORTE_SI_SE_CUELGA_SEG  # que la máquina cargada no venza la espera
+    limite = app.state.pedidos_simultaneos
+    limite.espera_seg = CORTE_SI_SE_CUELGA_SEG  # que la máquina cargada no venza la espera
     rutas = ["/negocios/sol", "/negocios/sol/sesion", *[HUECOS] * 16]
 
-    respuestas = await asyncio.gather(*(_pedir(app, "GET", ruta) for ruta in rutas))
+    pedidos = [asyncio.create_task(_pedir(app, "GET", ruta)) for ruta in rutas]
+    # Los dieciocho se superponen de verdad: cada uno tiene su lugar, está en fila o ya respondió.
+    await hasta_que(
+        lambda: sum(limite._en_curso.values()) + en_fila(app) + sum(p.done() for p in pedidos) == len(rutas)
+    )
+    assert en_fila(app) > 0
+    soltar.set()
+    respuestas = await asyncio.gather(*pedidos)
 
     assert [r.status_code for r in respuestas] == [200, 401, *[200] * 16]
 

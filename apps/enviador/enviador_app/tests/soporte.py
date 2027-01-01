@@ -10,11 +10,14 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import httpx
 from platform_tenancy.testing import TransaccionPorExecute
 from turnos_email import ErrorEmail
+
+from enviador_app import espera
 
 UTC = timezone.utc  # noqa: UP017
 # Solo para que una prueba rota no se cuelgue: ninguna aserción depende de cuánto tarda la máquina.
@@ -36,10 +39,37 @@ async def hasta(condicion):
     await asyncio.wait_for(mirar(), CORTE_SI_SE_CUELGA_SEG)
 
 
-async def ceder(vueltas=50):
-    """Deja que el bucle de eventos atienda lo pendiente (un corte, un aviso), sin depender del reloj."""
-    for _ in range(vueltas):
-        await asyncio.sleep(0)
+def observar_semaforos(monkeypatch) -> list:
+    """Los semáforos que se creen de acá en adelante, para poder mirar quién quedó esperando su cupo."""
+    creados = []
+
+    class Observado(asyncio.Semaphore):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            creados.append(self)
+
+    monkeypatch.setattr(asyncio, "Semaphore", Observado)
+    return creados
+
+
+def esperan(*semaforos) -> int:
+    """Cuántos esperan un cupo. `asyncio` no lo expone: se mira la cola interna."""
+    return sum(not turno.done() for s in semaforos for turno in (s._waiters or ()))
+
+
+class RondasDelCorte:
+    """Observa que un corte llegó a quien no se suelta (`esperar_hasta_el_final`). Cada vez que alguien empieza a
+    esperar un cierre suma una ronda, y cada corte que recibe mientras espera suma otra."""
+
+    def __init__(self, monkeypatch):
+        self.rondas = 0
+
+        async def wait(tareas):
+            self.rondas += 1
+            return await asyncio.wait(tareas)
+
+        doble = SimpleNamespace(wait=wait, CancelledError=asyncio.CancelledError)
+        monkeypatch.setattr(espera, "asyncio", doble)
 
 
 # Valor de `plazo_fila_seg` que no vence por reloj sino cuando la prueba lo dice (`PlazoDeFila`).
@@ -72,7 +102,6 @@ class PlazoDeFila:
         """Lanza `procesando`, espera a que `paso` se cumpla, vence el plazo y devuelve la salida."""
         tarea = asyncio.ensure_future(procesando)
         await hasta(paso)
-        await ceder()
         self.vencido.set()
         return await asyncio.wait_for(tarea, CORTE_SI_SE_CUELGA_SEG)
 
@@ -201,7 +230,6 @@ class Mundo:
         self.falla_registrar_fallo = None  # `registrar_fallo_calendar` falla: la fila no se cierra
         self.demora_registrar_fallo = 0.0
         self.inferidos = []  # el `p_inferir_evento` de cada fallo registrado
-        self.demora_guardar_evento = 0.0
         self.falla_leer_turno = None
         self.falla_find_integration = None
         self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
@@ -379,8 +407,6 @@ class Conexion(TransaccionPorExecute):
         if "guardar_evento_calendar" in sql:
             if self.m.antes_de_guardar:
                 await self.m.antes_de_guardar.pop(0)()
-            if self.m.demora_guardar_evento:
-                await asyncio.sleep(self.m.demora_guardar_evento)
             if self.m.falla_guardar_evento is not None:
                 raise self.m.falla_guardar_evento
             id_, reclamo, evento, previo = args
