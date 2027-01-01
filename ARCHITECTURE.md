@@ -981,7 +981,7 @@ turnos-saas/                         (raíz del repo)
       turnos_seguridad_http/         # headers de seguridad, límite de body y captura de excepciones no manejadas de los backends
       turnos_proteccion_login/       # limitador de intentos, pedidos en curso por clave, IP real y verificación de Turnstile
       turnos_supabase_proxy/         # cliente de la REST de Supabase Auth (login, MFA, logout) de ambos backends
-      turnos_almacenamiento/         # cliente de Supabase Storage por HTTP para el logo del negocio (PNG, JPG o WebP de hasta 1 MB, validado por bytes, de hasta 4096 x 4096 px y sin datos después de la imagen; se publica una copia re-codificada con Pillow, sin EXIF)
+      turnos_almacenamiento/         # cliente de Supabase Storage por HTTP para el logo del negocio (PNG, JPG o WebP de hasta 1 MB, validado por bytes, de hasta 4096 x 4096 px y sin datos después de la imagen; se publica una copia re-codificada, de a una conversión por proceso: quien espera más de 5 s recibe 429 `logo_ocupado` sin que se abra su imagen con Pillow, sin EXIF)
       turnos_telefonos/              # normalización a E.164 (una sola función para bot y dashboard)
       turnos_email/                  # cliente de Resend por HTTP (timeout explícito, plazo total real, reintento solo ante 429/5xx (nunca ante red o timeout dentro del cliente: el outbox reintenta con una `Idempotency-Key` estable, derivada del id del outbox y del destinatario, y Resend no duplica el envío), sin datos personales en logs); la config se valida al arrancar en cada servicio con `turnos_config`
       # Regla: todo paquete compartido (`apps/shared/`) o del bot lleva el prefijo común `turnos_`, para que ningún nombre choque con una dependencia de PyPI ni con la biblioteca estándar.
