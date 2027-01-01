@@ -69,19 +69,6 @@
 }
 
 /* El sello va entero adentro, arriba a la derecha; con sello, la hora baja para que no la tape. */
-.enlace-talon .ui-sello {
-  top: 20px;
-  right: 16px;
-  padding: 0 12px;
-  line-height: 1.15;
-  border-width: 5px;
-  border-radius: 12px;
-  border-color: var(--negocio-acento);
-  color: var(--negocio-acento);
-  font-size: 28px;
-  white-space: nowrap;
-}
-
 .enlace-talon-sellado .enlace-talon-hora {
   margin-top: 40px;
 }
@@ -101,13 +88,6 @@
 @media (max-width: 359px) {
   .enlace-talon-hora {
     font-size: 64px;
-  }
-
-  .enlace-talon .ui-sello {
-    top: 46px;
-    right: 12px;
-    border-width: 4px;
-    font-size: 22px;
   }
 
   .enlace-talon-sellado .enlace-talon-hora {

@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Chip } from "./Pastilla";
+import { escribirHoja } from "../../test/estilos";
 
 // El contorno (`outline`) es del foco: si marcara también lo elegido, un botón elegido se vería igual con y sin foco.
 // Se cargan todas las hojas de la app, en el orden en que las importa `main.tsx`, para medir la cascada real.
@@ -16,10 +17,10 @@ const PROPIAS = readdirSync(SRC, { recursive: true, encoding: "utf8" })
 
 const hoja = document.createElement("style");
 // jsdom no aplica `:focus-visible`; `:focus` tiene la misma especificidad, así que la cascada se resuelve igual.
-hoja.textContent = [...BASE, ...PROPIAS]
+escribirHoja(hoja, [...BASE, ...PROPIAS]
   .map((ruta) => readFileSync(ruta, "utf8"))
   .join("\n")
-  .replaceAll(":focus-visible", ":focus");
+  .replaceAll(":focus-visible", ":focus"));
 beforeAll(() => document.head.append(hoja));
 afterAll(() => hoja.remove());
 
@@ -42,7 +43,8 @@ describe("foco visible sobre un botón elegido", () => {
     render(componente);
     const boton = screen.getByRole("button", { name: "Turnos", pressed: true });
     const sinFoco = apariencia(boton);
-    expect(getComputedStyle(boton).getPropertyValue("outline")).toBe("");
+    // Sin contorno puede leerse vacío o como ancho y color, pero nunca con un estilo de línea.
+    expect(getComputedStyle(boton).getPropertyValue("outline")).not.toMatch(/solid|dashed|dotted|double|auto/);
     await userEvent.tab();
     expect(boton).toHaveFocus();
     // jsdom guarda el estilo calculado hasta que cambia el DOM: el foco solo no lo invalida.
