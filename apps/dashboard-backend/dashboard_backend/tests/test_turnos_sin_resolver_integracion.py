@@ -67,7 +67,9 @@ async def test_una_baja_a_la_vez_que_la_aprobacion_no_deja_confirmar(
     negocio,  # noqa: F811
 ):
     """La aprobación espera a la baja que está en curso y, cuando termina, ya no confirma."""
-    turno = await _turno(db_superuser, negocio, inicio=INICIO)
+    turno = await _turno(db_superuser, negocio, INICIO, estado="pending")
+    contar = "select count(*) from public.notification_outbox where tenant_id = $1"
+    antes = await db_superuser.fetchval(contar, negocio["tenant"])
     app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
     transaccion = db_superuser.transaction()
     await transaccion.start()
@@ -91,7 +93,4 @@ async def test_una_baja_a_la_vez_que_la_aprobacion_no_deja_confirmar(
     assert esperaba
     assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "turno_sin_quien_lo_atienda")
     estado = await db_superuser.fetchval("select status from public.bookings where id = $1", turno)
-    avisos = await db_superuser.fetchval(
-        "select count(*) from public.notification_outbox where tenant_id = $1", negocio["tenant"]
-    )
-    assert (estado, avisos) == ("pending", 0)
+    assert (estado, await db_superuser.fetchval(contar, negocio["tenant"])) == ("pending", antes)
