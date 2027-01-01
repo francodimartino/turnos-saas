@@ -143,13 +143,15 @@ async def crear_booking(
     pending_expires_at: datetime | None,
     limites: LimitesReserva | None = None,
     ahora: datetime | None = None,
+    cuenta_de_canal: tuple[str, str] | None = None,
 ) -> BookingCreado | None:
     """Crea el turno del bot: `confirmed` si no hay vencimiento, `pending` si lo hay.
 
     Delega en `turnos_dominio.alta.crear_turno` (savepoint, locks, límites, liberación e insert; ver ese
     módulo). Lo que decide el bot: el estado sale del vencimiento, libera los `pending` vencidos que se
     solapan (los liberados vuelven en `BookingCreado.liberados` para avisarles después del commit) y aplica
-    `limites` si se los pasan (`ReservaRechazada` si alguno se excede, sin insertar). Devuelve `None` si el
+    `limites` si se los pasan (`ReservaRechazada` si alguno se excede, sin insertar), sumando con `cuenta_de_canal`
+    los turnos de las fichas borradas de esa cuenta. Devuelve `None` si el
     horario ya no se pudo tomar (choque).
     """
     return await alta.crear_turno(
@@ -163,6 +165,7 @@ async def crear_booking(
         estado="confirmed" if pending_expires_at is None else "pending",
         pending_expires_at=pending_expires_at,
         limites=limites,
+        cuenta_de_canal=cuenta_de_canal,
         liberar_vencidos=True,
         ahora=ahora,
     )
