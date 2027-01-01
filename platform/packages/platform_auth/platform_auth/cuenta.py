@@ -11,8 +11,8 @@ from typing import Any
 from platform_tenancy import actor_tx
 
 _SQL_NEGOCIOS = "select tenant_id, nombre, is_owner from public.listar_negocios_de_cuenta()"
-# Las que la cuenta del actor puede aceptar. La función repite las condiciones de `aceptar_pertenencia` (del actor,
-# pertenencia activa y negocio activo): si cambian en una, cambian en la otra.
+# Las que la cuenta del actor puede aceptar. Salen de `invitaciones_de_cuenta`, en la base, igual que lo que acepta
+# `aceptar_pertenencia`: la regla está en un solo lugar.
 _SQL_INVITACIONES = "select tenant_user_id, nombre from public.listar_invitaciones_de_cuenta()"
 _SQL_ACEPTAR = "select tenant_id, aceptada_ahora from public.aceptar_pertenencia($1)"
 

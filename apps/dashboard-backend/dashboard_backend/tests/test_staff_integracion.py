@@ -907,3 +907,34 @@ async def test_invitar_mientras_se_confirma_espera_y_deja_la_segunda_pendiente(
 
     assert r.status_code == 201, r.text
     assert await _aceptadas(db_superuser, invitado) == {escenario["a"]: True, escenario["b"]: False}
+
+
+async def test_aceptar_mientras_el_negocio_invita_de_nuevo_espera_y_ya_no_vale_la_anterior(
+    dashboard, escenario, db_superuser, esperar_bloqueada_por
+):
+    invitado = escenario["auth"]["invitado"]
+    await db_superuser.execute("update auth.users set email_confirmed_at = now() where id = $1", invitado)
+    anterior = await db_superuser.fetchval(
+        "insert into public.tenant_users (tenant_id, auth_user_id) values ($1, $2) returning id",
+        escenario["a"],
+        invitado,
+    )
+    cambiado = f"cambiado-{invitado.hex[:12]}@prueba.invalid"
+    await db_superuser.execute("update auth.users set email = $2 where id = $1", invitado, cambiado)
+    app = _app(dashboard)
+    async with db_superuser.transaction():
+        # el alta sin cuenta a medio hacer, con el lock por cuenta que toma invitar_staff
+        await db_superuser.execute(_SQL_BLOQUEAR_CUENTA, invitado)
+        nueva = await db_superuser.fetchval(
+            "insert into public.tenant_users (tenant_id, display_name, pending_invite_email) "
+            "values ($1, 'Ana', $2) returning id",
+            escenario["a"],
+            cambiado,
+        )
+        como = _como_en(escenario, "invitado", "a")
+        aceptar = asyncio.create_task(http(app).post(f"/auth/invitaciones/{anterior}/aceptar", headers=como))
+        await esperar_bloqueada_por(db_superuser, db_superuser, aceptar)
+
+    assert (await aceptar).status_code == 404
+    r = await http(app).get("/auth/invitaciones", headers=_como_en(escenario, "invitado", "a"))
+    assert [i["id"] for i in r.json()["invitaciones"]] == [str(nueva)]

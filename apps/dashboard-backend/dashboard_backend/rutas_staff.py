@@ -34,7 +34,7 @@ el pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y 
 (`staff`); agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Toda
 persona invitada queda como invitación pendiente, tenga o no cuenta el email, y nada de lo que ve quien invita
 distingue los dos casos: un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Supabase, y al
-confirmar queda aceptado solo si es la única pertenencia vigente de la cuenta (si no, la acepta con su sesión); uno
+confirmar queda aceptado solo si es lo único que tiene la cuenta (si no, la acepta con su sesión); uno
 con cuenta confirmada recibe, después de la respuesta, un email con el nombre de este negocio y el enlace para
 aceptar. La respuesta es la misma en los dos casos (201 `creado: true`) y tarda al menos
 `staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros negocios. Reinvitar a quien está pendiente es
