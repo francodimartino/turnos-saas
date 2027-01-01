@@ -6,7 +6,9 @@ Permisos (§2.4; el owner vivo siempre los tiene). Las lecturas las puede hacer 
   POST   /servicios                                          edit_prices
   PATCH  /servicios/{id}                                     edit_prices
   DELETE /servicios/{id}                                     edit_prices
-  GET    /profesionales, /profesionales/{id}                 cualquier staff
+  GET    /profesionales, /profesionales/{id}                 cualquier staff (la lista informa además los turnos sin
+                                                             resolver de quien ya no atiende, solo a quien puede ver y
+                                                             gestionar turnos)
   POST   /profesionales                                      manage_staff (vincular una cuenta con `tenant_user_id`:
                                                              solo el owner vivo; sin vínculo basta manage_staff)
   PATCH  /profesionales/{id}                                 manage_staff (is_active=false dispara en la base el
@@ -52,6 +54,7 @@ from dashboard_backend import (
     catalogo_servicios,
     conexion_calendar,
     idempotencia,
+    turnos_sin_resolver,
 )
 from dashboard_backend.catalogo_asignaciones import ErrorAsignacionInexistente
 from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente, ErrorSoloOwner
@@ -74,7 +77,7 @@ from dashboard_backend.esquemas_catalogo import (
 )
 from dashboard_backend.idempotencia_http import ClaveIdempotencia
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
-from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
+from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalListadoOut, ProfesionalOut, ServicioOut
 from dashboard_backend.rutas_calendar import conexion_corta, fabrica_calendario
 
 router = APIRouter(tags=["catalogo"])
@@ -165,13 +168,24 @@ async def borrar_servicio(servicio_id: uuid.UUID, tx: EditaPrecios):
 # --- profesionales ------------------------------------------------------------------------------------------
 
 
-@router.get("/profesionales", response_model=list[ProfesionalOut])
+@router.get("/profesionales", response_model=list[ProfesionalListadoOut])
 async def listar_los_profesionales(
     tx: Lectura, incluir_inactivos: bool = False, limite: Limite = 100, offset: Offset = 0
 ) -> Any:
-    return await catalogo_profesionales.listar_profesionales(
+    filas = await catalogo_profesionales.listar_profesionales(
         tx.conn, tx.sesion.tenant_id, incluir_inactivos, limite, offset
     )
+    cantidades = None
+    if any(not f["is_active"] for f in filas) and await turnos_sin_resolver.puede_resolver(tx.conn, tx.sesion):
+        pendientes = await turnos_sin_resolver.sin_resolver(tx.conn, tx.sesion.tenant_id)
+        cantidades = {f["id"]: f["cantidad"] for f in pendientes}
+    return [
+        {
+            **f,
+            "turnos_sin_resolver": None if f["is_active"] or cantidades is None else cantidades.get(f["id"], 0),
+        }
+        for f in filas
+    ]
 
 
 @router.get("/profesionales/{profesional_id}", response_model=ProfesionalOut)

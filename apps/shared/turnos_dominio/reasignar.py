@@ -5,8 +5,9 @@ reglas de disponibilidad de siempre (horario semanal, bloqueos y otros turnos). 
 nuevo, no se exige que empiece en la grilla: el turno ya existe (el negocio lo pudo cargar a las 10:10) y conserva su
 día y hora. Si el turno tiene un cambio de horario esperando respuesta, también tiene que tener libre el propuesto.
 
-El cambio conserva día, hora, duración, servicio, pack, estado y notas: solo cambian la persona y el id del evento de
-calendario, que era de la persona anterior. Sin FastAPI: `conn` es la de la transacción del negocio y el turno ya tiene
+El cambio conserva día, hora, duración, servicio, pack, estado y notas: solo cambian la persona, quién la atendía antes
+(`professional_anterior_id`, para contárselo al cliente) y el id del evento de calendario, que era de la persona
+anterior. Sin FastAPI: `conn` es la de la transacción del negocio y el turno ya tiene
 que venir bloqueado por quien llama.
 """
 
@@ -30,9 +31,19 @@ CAMBIO_PENDIENTE_OCUPADO = "cambio_pendiente_ocupado"
 
 # El id del evento de calendario es de la persona anterior: se borra del turno y se retira después del COMMIT.
 SQL_PASAR = """
-update public.bookings set professional_id = $3, google_calendar_event_id = null
-where tenant_id = $1 and id = $2 and status in ('pending', 'confirmed')
-returning id
+update public.bookings as b set professional_id = $3, google_calendar_event_id = null,
+  professional_anterior_id = case
+    when b.professional_anterior_id = $3 then null  -- volvió con quien la atendía
+    -- quien lo deja sigue atendiendo y antes hubo alguien que ya no: la persona que falta es esa
+    when exists (select 1 from public.professionals p
+                  where p.tenant_id = $1 and p.id = b.professional_id and p.is_active)
+     and exists (select 1 from public.professionals p
+                  where p.tenant_id = $1 and p.id = b.professional_anterior_id and not p.is_active)
+      then b.professional_anterior_id
+    else b.professional_id
+  end
+where b.tenant_id = $1 and b.id = $2 and b.status in ('pending', 'confirmed')
+returning b.id
 """
 
 
