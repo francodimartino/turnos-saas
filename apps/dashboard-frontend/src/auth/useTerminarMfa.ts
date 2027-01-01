@@ -26,8 +26,8 @@ export function useTerminarMfa() {
       else navegar("/elegir-negocio", { replace: true, state: { aviso: `No pudimos entrar a ese negocio. ${aviso}` } });
       return;
     }
-    const invitacion = invitacionPendiente();
     await recargar();
+    const invitacion = invitacionPendiente();
     definirPasoMfa(null);
     if (invitacion === null) navegar("/", { replace: true });
     else navegar(rutaDeInvitacion(invitacion), { replace: true, state: { ingreso: true } });

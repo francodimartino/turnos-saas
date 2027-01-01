@@ -3,10 +3,10 @@ import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cerrarSesion, login } from "../../api/auth";
+import { cerrarSesion, login, obtenerSesion } from "../../api/auth";
 import { solicitar } from "../../api/cliente";
 import { App } from "../../App";
-import { invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPendiente";
+import { atarInvitacionASesion, invitacionPendiente, recordarInvitacion } from "../../auth/invitacionPendiente";
 import { ProveedorReautenticacion } from "../../auth/Reautenticacion";
 import { ProveedorSesion } from "../../auth/SesionContext";
 import { instalarBackend, retenida, SIN_SESION, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
@@ -837,5 +837,73 @@ describe("«Ya sos parte» en una cuenta que entró sin negocio", () => {
     expect(backend.cuantas(ENTRAR)).toBe(1);
     await usuario.click(ir);
     await waitFor(() => expect(backend.cuantas(ENTRAR)).toBe(2));
+  });
+});
+
+describe("ingresar encima de una sesión abierta con una invitación de ella", () => {
+  it.each([
+    ["directo", false],
+    ["con segundo factor", true],
+  ])("otra persona (%s): no la acepta ni queda anotada", async (_n, conFactor) => {
+    let quien = "u-1";
+    const backend = cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        "GET /auth/sesion": () => ({
+          cuerpo: { user_id: quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+        }),
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+        "POST /auth/login": () => {
+          if (conFactor) return { cuerpo: { siguiente_paso: "verificar_mfa", factor_id: "factor-uno", expira_en: 3600 } };
+          quien = "u-2";
+          return LOGIN_OK;
+        },
+        "POST /auth/mfa/verificar": () => ((quien = "u-2"), LOGIN_OK),
+      },
+    });
+    const usuario = userEvent.setup();
+    montar("/login");
+    await screen.findByLabelText("Email");
+    await waitFor(() => expect(backend.cuantas("GET /auth/negocios")).toBeGreaterThan(0));
+    await act(async () => {});
+    recordarInvitacion(ID);
+    atarInvitacionASesion();
+    await ingresar(usuario);
+    if (conFactor) {
+      await usuario.type(await screen.findByLabelText("Código de 6 dígitos"), "123456");
+      await usuario.click(screen.getByRole("button", { name: "Verificar" }));
+    }
+
+    expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
+    expect(backend.cuantas(ACEPTAR)).toBe(0);
+    expect(invitacionPendiente()).toBeNull();
+  });
+});
+
+describe("«Ya sos parte» y la sesión pasa a ser de otra persona sin ningún 401", () => {
+  it("el mensaje se descarta y no se entra al negocio de la anterior", async () => {
+    let quien = "u-1";
+    const backend = cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        "GET /auth/sesion": () => ({
+          cuerpo: { user_id: quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+        }),
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+        [ACEPTAR]: () => ({ cuerpo: { tenant_id: NEGOCIO.id, ya_era_parte: true } }),
+      },
+    });
+    montar();
+    await aceptarCuandoSePuede(userEvent.setup());
+    await screen.findByText("Ya sos parte de este equipo.");
+    quien = "u-2";
+    // Quien ingresó encima se descubre en cualquier lectura de la sesión: queda recordado como la persona nueva.
+    await act(async () => {
+      await obtenerSesion();
+    });
+
+    await waitFor(() => expect(screen.queryByText("Ya sos parte de este equipo.")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(0);
   });
 });

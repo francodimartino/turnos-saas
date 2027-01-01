@@ -4,6 +4,7 @@
  */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cerrarSesion, login, obtenerSesion, refrescarSesion } from "../api/auth";
 import {
@@ -15,14 +16,17 @@ import {
   cambiarDeSesion,
   cambiandoDeSesion,
   renovandoEnComun,
+  reiniciarEstadoDeRefresh,
+  contarSesiones,
 } from "../api/cliente";
 import { crearConClave } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 import { personaActiva } from "../api/personaActiva";
 import { instalarBackend, retenida, sesionDe, SIN_SESION } from "../test/falsoBackend";
-import { invitacionPendiente, recordarInvitacion } from "./invitacionPendiente";
+import { atarInvitacionASesion, invitacionPendiente, recordarInvitacion } from "./invitacionPendiente";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
 import { ProveedorSesion, useSesion } from "./SesionContext";
+import { Login } from "../paginas/Login";
 
 const ID = "cccccccc-0000-4000-8000-000000000003";
 const LOGIN_OK = { cuerpo: { siguiente_paso: "listo", expira_en: 3600 } };
@@ -1057,5 +1061,201 @@ describe("lo que dispara un pedido automático", () => {
       "GET /hoy",
     ]);
     expect(siguientes.filter((l) => !l.cabeceras.has("X-Pedido-Automatico")).map((l) => l.clave)).toEqual([]);
+  });
+});
+
+describe("la invitación de una cuenta ingresada que todavía no tiene negocio", () => {
+  const SIN_NEGOCIO = { status: 403, cuerpo: { detail: { codigo: "negocio_no_disponible" } } };
+  const CUENTA = { cuerpo: { user_id: "u-9" } };
+
+  it.each([
+    ["401", SIN_SESION],
+    ["negocio_no_disponible", SIN_NEGOCIO],
+  ])("vence con la página abierta (la sesión contesta %s) y se olvida", async (_n, rechazo) => {
+    recordarInvitacion(ID);
+    let vencida = false;
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [rechazo],
+      "GET /auth/cuenta": () => (vencida ? SIN_SESION : CUENTA),
+      "POST /auth/refrescar": () => (vencida ? SIN_SESION : { cuerpo: {} }),
+    });
+    await montar(rechazo === SIN_SESION ? "anonima" : "sin_acceso");
+    expect(invitacionPendiente()).toBe(ID);
+    vencida = true;
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it.each([
+    ["falta el segundo factor", [{ status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } }]],
+    [
+      "falla la segunda lectura de la sesión",
+      [
+        { cuerpo: { user_id: "u-9", tenant_id: "", aal: "aal1", permisos: [] } },
+        { status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } },
+      ],
+    ],
+  ])("con sesión pero sin panel porque %s: al vencer se olvida", async (_n, sesion) => {
+    recordarInvitacion(ID);
+    instalarBackend({ ...BASE, "GET /auth/sesion": sesion });
+    await montar("anonima");
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("con sesión pero sin poder leer los negocios: al vencer se olvida", async () => {
+    recordarInvitacion(ID);
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [{ cuerpo: { user_id: "u-9", tenant_id: "", aal: "aal1", permisos: [] } }],
+      "GET /auth/negocios": [{ status: 429, cuerpo: { detail: { codigo: "demasiados_pedidos" } } }],
+    });
+    await montar("limitada");
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("vence y después se recarga la página: se olvida", async () => {
+    recordarInvitacion(ID);
+    let vencida = false;
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [SIN_SESION],
+      "GET /auth/cuenta": () => (vencida ? SIN_SESION : CUENTA),
+      "POST /auth/refrescar": () => (vencida ? SIN_SESION : { cuerpo: {} }),
+    });
+    const vista = await montar("anonima");
+    vista.unmount();
+    reiniciarEstadoDeRefresh();
+    vencida = true;
+    await montar("anonima");
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("quien todavía no ingresó la conserva, también al recargar", async () => {
+    recordarInvitacion(ID);
+    const backend = instalarBackend({ ...BASE, "GET /auth/sesion": [SIN_SESION], "GET /auth/cuenta": [SIN_SESION] });
+    const vista = await montar("anonima");
+    // Otra consulta ya sin refresco de por medio (como la de la pantalla de ingreso): tampoco la marca.
+    const preguntas = backend.cuantas("GET /auth/cuenta");
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(backend.cuantas("GET /auth/cuenta")).toBeGreaterThan(preguntas));
+    await act(async () => {});
+    vista.unmount();
+    reiniciarEstadoDeRefresh();
+    await montar("anonima");
+    expect(invitacionPendiente()).toBe(ID);
+  });
+});
+
+describe("la sesión se vuelve a pedir y es de otra persona, sin ningún 401", () => {
+  it("no queda la invitación de la anterior", async () => {
+    let quien = "u-1";
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": () => ({
+        cuerpo: { user_id: quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+      }),
+    });
+    await montar("activa");
+    recordarInvitacion(ID);
+    const cambio = contarSesiones();
+    quien = "u-2";
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(invitacionPendiente()).toBeNull());
+    expect(contarSesiones()).toBeGreaterThan(cambio);
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
+  });
+});
+
+describe("ingresar encima de una sesión abierta, sin salir", () => {
+  const INVITADA = "dddddddd-0000-4000-8000-000000000004";
+
+  async function ingresarEncima(quien: string) {
+    let actual = "u-1";
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": () => ({
+        cuerpo: { user_id: actual, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+      }),
+    });
+    await montar("activa");
+    // Anotada con la sesión abierta: es de quien la tiene.
+    recordarInvitacion(ID);
+    atarInvitacionASesion();
+    actual = quien;
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await act(async () => {});
+  }
+
+  it("otra persona: no queda la invitación de la anterior", async () => {
+    await ingresarEncima("u-2");
+    await waitFor(() => expect(invitacionPendiente()).toBeNull());
+  });
+
+  it("la misma persona: se conserva", async () => {
+    await ingresarEncima("u-1");
+    expect(invitacionPendiente()).toBe(ID);
+  });
+
+  it("después de salir, la de quien ingresa ya no es de la anterior", async () => {
+    let actual = "u-1";
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": () => ({
+        cuerpo: { user_id: actual, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+      }),
+    });
+    await montar("activa");
+    await userEvent.setup().click(screen.getByRole("button", { name: "salir" }));
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("anonima"));
+    recordarInvitacion(INVITADA);
+    actual = "u-2";
+    await login("b@n.com", "clave");
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
+    expect(invitacionPendiente()).toBe(INVITADA);
+  });
+
+  it("la sesión que se lee y vence antes de aplicarse también olvida la invitación", async () => {
+    recordarInvitacion(ID);
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1" })],
+      "GET /auth/negocios": [SIN_SESION],
+    });
+    await montar("anonima");
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it.each([
+    ["la que ya pasó por una sesión no viaja", true, undefined],
+    ["la de quien todavía no había ingresado viaja como siempre", false, ID],
+  ])("en el pedido de ingreso, %s", async (_n, conSesion, esperada) => {
+    const leida = { cuerpo: { user_id: "u-1", tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] } };
+    const backend = instalarBackend({ ...BASE, "GET /auth/sesion": [conSesion ? leida : SIN_SESION] });
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <Login />
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+    // Con la sesión abierta ya leída (si no hubiera ninguna, la marcada se olvida sola al cargar).
+    await waitFor(() => expect(backend.cuantas(conSesion ? "GET /auth/negocios" : "GET /auth/sesion")).toBeGreaterThan(0));
+    await act(async () => {});
+    recordarInvitacion(ID);
+    if (conSesion) atarInvitacionASesion();
+    const usuario = userEvent.setup();
+    await usuario.type(screen.getByLabelText("Email"), "b@n.com");
+    await usuario.type(screen.getByLabelText("Contraseña"), "clave");
+    await usuario.click(screen.getByRole("button", { name: "Ingresar" }));
+    await waitFor(() => expect(backend.cuantas("POST /auth/login")).toBe(1));
+    const cuerpo = backend.llamadas.find((l) => l.clave === "POST /auth/login")?.cuerpo as { tenant_user_id?: string };
+    expect(cuerpo.tenant_user_id).toBe(esperada);
   });
 });

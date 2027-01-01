@@ -13,6 +13,9 @@ import {
   contarSesiones,
   ErrorApi,
   registrarAlCambiarDePersona,
+  registrarAlIngresarOtra,
+  olvidarUltimaPersona,
+  ultimaPersona,
   registrarAlPerderNegocio,
   registrarAlPerderSesion,
   type NegocioPerdido,
@@ -40,6 +43,8 @@ export type EstadoSesion =
 export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
 
 interface Resultado {
+  /** La cuenta se identificó aunque no haya podido leer la sesión. */
+  conCuenta?: boolean;
   estado: EstadoSesion;
   /** `null` si no se pudo leer la lista. */
   negocios: Negocio[] | null;
@@ -72,6 +77,14 @@ const Contexto = createContext<ValorSesion | null>(null);
 
 function esError(e: unknown, codigo: string): boolean {
   return e instanceof ErrorApi && e.estado === 403 && e.codigo === codigo;
+}
+
+/** ¿Hay una cuenta ingresada, aunque no pueda leer `/auth/sesion`? */
+function identificada(): Promise<boolean> {
+  return identificarCuenta().then(
+    () => true,
+    () => false,
+  );
 }
 
 async function negociosOpcionales(alFallar?: (e: unknown) => void): Promise<Negocio[] | null> {
@@ -120,7 +133,7 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
         olvidarNegocio();
         return resolverSesion(rechazado);
       }
-      await identificarCuenta().catch(() => undefined);
+      await identificada();
       return cambio() ? null : { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
     // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
@@ -128,8 +141,8 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     const sinSaber = sinRespuesta(e);
     if (sinSaber !== null) return sinSaber;
     // Puede haber una cuenta sin negocio todavía: hace falta saber cuál antes de que pida nada.
-    if (e instanceof ErrorApi && e.estado === 401) await identificarCuenta().catch(() => undefined);
-    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    const conCuenta = esError(e, "mfa_requerida") || (e instanceof ErrorApi && e.estado === 401 && (await identificada()));
+    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null, conCuenta };
   }
 
   let limite: Resultado | null = null;
@@ -142,13 +155,13 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     return resultado({ estado: "sin_acceso" });
   if (sesion.tenantId === "") {
     // Sin negocio elegido y sin la lista no hay nada que ofrecer.
-    if (limite !== null) return limite;
+    if (limite !== null) return { ...(limite as Resultado), conCuenta: true };
     if (unico === undefined) return resultado({ estado: "eligiendo" });
     fijarNegocio(unico.id);
     try {
       sesion = await obtenerSesion();
     } catch (e) {
-      return cambio() ? null : (sinRespuesta(e) ?? resultado({ estado: "anonima" }));
+      return cambio() ? null : { ...(sinRespuesta(e) ?? resultado({ estado: "anonima" })), conCuenta: true };
     }
     if (cambio()) return null;
     if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
@@ -193,7 +206,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     (r: Resultado | null) => {
       if (r === null) return;
       const { estado } = r.estado;
-      if (estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
+      // Con una cuenta ingresada, aunque no tenga negocio, al vencer se limpia igual que al salir.
+      if (r.conCuenta || estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
       aplicar(r);
     },
     [anotarSesion, aplicar],
@@ -287,6 +301,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const limpiarSesion = useCallback(
     (olvidarLaInvitacion: boolean) => {
       huboSesion.current = false;
+      olvidarUltimaPersona();
       anotarPersona(null);
       olvidarNegocio();
       reiniciarClavesPendientes();
@@ -303,7 +318,11 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(
     // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login. También
     // pasa al cargar sin haber ingresado: ahí la invitación anotada es de quien va a ingresar y se conserva.
-    () => registrarAlPerderSesion(() => limpiarSesion(huboSesion.current || invitacionConSesion())),
+    // `ultimaPersona` cubre la sesión que se leyó y venció antes de llegar a aplicarse.
+    () =>
+      registrarAlPerderSesion(() =>
+        limpiarSesion(huboSesion.current || invitacionConSesion() || ultimaPersona() !== null),
+      ),
     [limpiarSesion],
   );
 
@@ -316,6 +335,19 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         void resolverSesion().then(aplicarSiSigue);
       }),
     [limpiarSesion, aplicarSiSigue],
+  );
+
+  useEffect(
+    // Ingresó otra persona sin que la anterior saliera: lo guardado era de la anterior.
+    () =>
+      registrarAlIngresarOtra(() => {
+        olvidarInvitacion();
+        olvidarNegocio();
+        reiniciarClavesPendientes();
+        recordarFactorMfa(null);
+        setNegocios(null);
+      }),
+    [],
   );
 
   const olvidarNegocioTrasMfa = useCallback(() => setNegocioTrasMfa(null), []);

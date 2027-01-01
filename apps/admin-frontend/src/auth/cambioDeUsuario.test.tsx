@@ -14,6 +14,7 @@ import {
   solicitar,
   cambiarDeSesion,
   cambiandoDeSesion,
+  contarSesiones,
 } from "../api/cliente";
 import { mensajeDeError } from "../compartido/mensajesDeError";
 import { AccionCancelada, ProveedorReautenticacion, useReautenticar } from "./Reautenticacion";
@@ -756,5 +757,78 @@ describe("cada protección de la comprobación de la persona", () => {
     expect(p.cuantas("GET /auth/sesion")).toBe(preguntas);
     expect(p.cuantas("GET /clientes")).toBe(0);
     await ingreso;
+  });
+});
+
+describe("la sesión se vuelve a pedir y es de otra persona, sin ningún 401", () => {
+  it("es otra sesión y se avisa", async () => {
+    let cuerpo: Record<string, unknown> = { user_id: "u-1", aal: "aal2", factor_mfa_id: "factor-1" };
+    backend({ "GET /auth/sesion": () => ({ cuerpo }) });
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <ProveedorReautenticacion>
+            <Sonda />
+          </ProveedorReautenticacion>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent("factor-1"));
+    const cambio = vi.fn();
+    registrarAlCambiarDePersona(cambio);
+    const antes = contarSesiones();
+    cuerpo = { user_id: "u-2", aal: "aal1", factor_mfa_id: null };
+    await act(async () => {
+      await obtenerSesion();
+    });
+    // Es otra sesión: lo que estaba en el aire con la anterior ya no vale.
+    expect(contarSesiones()).toBeGreaterThan(antes);
+    expect(cambio).toHaveBeenCalledTimes(1);
+  });
+
+  it("al recargar, el factor anterior se olvida", async () => {
+    let cuerpo: Record<string, unknown> = { user_id: "u-1", aal: "aal2", factor_mfa_id: "factor-1" };
+    backend({ "GET /auth/sesion": () => ({ cuerpo }) });
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <ProveedorReautenticacion>
+            <Sonda />
+          </ProveedorReautenticacion>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent("factor-1"));
+    cuerpo = { user_id: "u-2", aal: "aal1", factor_mfa_id: null };
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent("ninguno"));
+    expect(screen.getByTestId("estado")).toHaveTextContent("activa");
+  });
+});
+
+describe("ingresar encima de una sesión abierta, sin salir", () => {
+  it.each([
+    ["otra persona: no queda el factor de la anterior", "u-2", "ninguno"],
+    ["la misma persona: se conserva", "u-1", "factor-1"],
+  ])("%s", async (_n, quien, factor) => {
+    let cuerpo: Record<string, unknown> = { user_id: "u-1", aal: "aal2", factor_mfa_id: "factor-1" };
+    backend({ "GET /auth/sesion": () => ({ cuerpo }) });
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <ProveedorReautenticacion>
+            <Sonda />
+          </ProveedorReautenticacion>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent("factor-1"));
+    cuerpo = { user_id: quien, aal: "aal1", factor_mfa_id: null };
+    await act(async () => {
+      await login("b@n.com", "clave");
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await act(async () => {});
+    await waitFor(() => expect(screen.getByTestId("factor")).toHaveTextContent(factor));
   });
 });
