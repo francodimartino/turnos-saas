@@ -1,7 +1,7 @@
 -- Desconectar a mano un Google Calendar: la revocación queda en la cola de retiros, sin borrar eventos.
 --
 -- Qué prueba: la conexión se borra y el retiro se anota en la misma llamada, con su credencial; no suma eventos, ni los
--- futuros ni las limpiezas pendientes, ni los que se guarden después; al atenderlo no se revoca un permiso que usa otra
+-- futuros, los ids de traspaso ni las limpiezas pendientes, ni los que se guarden después; al atenderlo no se revoca un permiso que usa otra
 -- conexión (otro negocio, o el mismo perfil que volvió a conectar); y solo `dashboard_service` la ejecuta.
 begin;
 select plan(20);
@@ -40,17 +40,17 @@ do $$ begin
   perform pg_temp.conectar(9, 'google-local', 2);
 end $$;
 
--- Un turno futuro de Ana con evento y una limpieza pendiente suya: ninguno es cosa del retiro.
+-- Un turno futuro de Ana con evento, id de traspaso y una limpieza pendiente suya: ninguno es cosa del retiro.
 insert into public.services (id, tenant_id, name, duration_minutes, price)
 values ('00000000-0000-0000-0000-0000013200e1', '00000000-0000-0000-0000-0000013200a1', 'Corte', 30, 100);
 insert into public.end_customers (id, tenant_id, name)
 values ('00000000-0000-0000-0000-0000013200f1', '00000000-0000-0000-0000-0000013200a1', 'Cliente');
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
-                             google_calendar_event_id)
+                             google_calendar_event_id, calendar_id_traspaso)
 values ('00000000-0000-0000-0000-000001320051', '00000000-0000-0000-0000-0000013200a1',
         '00000000-0000-0000-0000-0000013200f1', '00000000-0000-0000-0000-0000013200e1',
         '00000000-0000-0000-0000-0000013200b1', tstzrange('2031-03-01 10:00+00', '2031-03-01 10:30+00'), 'confirmed',
-        'evento132');
+        'evento132', 'traspaso132');
 do $$ begin
   perform public.audit_log_append('00000000-0000-0000-0000-0000013200a1', 'system', null, 'calendar_scrub_pending',
     'tenants', '00000000-0000-0000-0000-0000013200a1',
@@ -70,7 +70,7 @@ set constraints all immediate;
 update public.bookings set google_calendar_event_id = 'guardado132'
  where id = '00000000-0000-0000-0000-000001320051';
 select is((select count(*)::int from public.calendar_retiro_eventos), 0,
-  'no suma eventos: ni futuros, ni limpiezas pendientes, ni los que se guardan después');
+  'no suma eventos: ni futuros, ni ids de traspaso, ni limpiezas pendientes, ni los que se guardan después');
 select is((select google_calendar_event_id from public.bookings
             where id = '00000000-0000-0000-0000-000001320051'), 'guardado132', 'el turno conserva su evento');
 select is(pg_temp.desconectar(1), null, 'repetir no encuentra nada');
