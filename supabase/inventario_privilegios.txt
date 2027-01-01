@@ -160,7 +160,7 @@ purge_job | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATED
 purge_job | esquema | public | USAGE
 purge_job | funcion | public.audit_chain_heads() | EXECUTE
 purge_job | funcion | public.begin_tenant_purge(p_tenant_id uuid) | EXECUTE
-purge_job | funcion | public.calendar_scrub_debe_limpiarse(p_tenant_id uuid, p_event_id text) | EXECUTE
+purge_job | funcion | public.calendar_scrub_debe_limpiarse(p_tenant_id uuid, p_event_id text, p_integration_id uuid) | EXECUTE
 purge_job | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 purge_job | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE
 purge_job | funcion | public.list_calendar_scrubs_pending(p_limit integer) | EXECUTE
@@ -169,7 +169,7 @@ purge_job | funcion | public.marcar_borrado_reaplicado(p_tenant_id uuid, p_recur
 purge_job | funcion | public.mark_tenant_purged(p_tenant_id uuid) | EXECUTE
 purge_job | funcion | public.prune_inbound_messages() | EXECUTE
 purge_job | funcion | public.purge_tenant_data(p_tenant_id uuid) | EXECUTE
-purge_job | funcion | public.record_calendar_scrub_result(p_tenant_id uuid, p_event_id text, p_resuelta boolean, p_motivo text) | EXECUTE
+purge_job | funcion | public.record_calendar_scrub_result(p_tenant_id uuid, p_event_id text, p_resuelta boolean, p_motivo text, p_integration_id uuid) | EXECUTE
 purge_job | funcion | public.unlink_platform_admin_accounts(p_tenant_id uuid) | EXECUTE
 purge_job | funcion | public.write_audit_log(p_action text, p_entity text, p_entity_id uuid, p_metadata jsonb, p_tenant_id uuid) | EXECUTE
 scheduler_job | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOINHERIT

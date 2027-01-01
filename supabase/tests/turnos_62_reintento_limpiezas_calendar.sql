@@ -99,10 +99,10 @@ select is(  -- 7
      from unnest(array['bot_service', 'dashboard_service', 'scheduler_job', 'platform_admin',
                        'platform_admin_readonly', 'anon', 'authenticated', 'service_role']) r(rol)
     where has_function_privilege(r.rol, 'public.list_calendar_scrubs_pending(integer)', 'execute')
-       or has_function_privilege(r.rol, 'public.record_calendar_scrub_result(uuid, text, boolean, text)', 'execute')),
+       or has_function_privilege(r.rol, 'public.record_calendar_scrub_result(uuid, text, boolean, text, uuid)', 'execute')),
   null, 'ningun otro rol (ni dashboard/bot/platform_admin) puede ejecutarlas');
 select ok(has_function_privilege('purge_job', 'public.list_calendar_scrubs_pending(integer)', 'execute')  -- 8
-          and has_function_privilege('purge_job', 'public.record_calendar_scrub_result(uuid, text, boolean, text)',
+          and has_function_privilege('purge_job', 'public.record_calendar_scrub_result(uuid, text, boolean, text, uuid)',
                                      'execute'), 'purge_job puede ejecutar ambas');
 select is(pg_temp.como('bot_service', 'select count(*)::text from public.list_calendar_scrubs_pending()'),  -- 9
   'err 42501', 'bot_service no lista');
