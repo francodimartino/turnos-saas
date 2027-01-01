@@ -40,6 +40,8 @@ export type EstadoSesion =
 export type ResultadoDeEntrar = "ok" | "/mfa/enrolar" | "/mfa/verificar";
 
 interface Resultado {
+  /** La cuenta se identificó aunque no haya podido leer la sesión. */
+  conCuenta?: boolean;
   estado: EstadoSesion;
   /** `null` si no se pudo leer la lista. */
   negocios: Negocio[] | null;
@@ -72,6 +74,14 @@ const Contexto = createContext<ValorSesion | null>(null);
 
 function esError(e: unknown, codigo: string): boolean {
   return e instanceof ErrorApi && e.estado === 403 && e.codigo === codigo;
+}
+
+/** ¿Hay una cuenta ingresada, aunque no pueda leer `/auth/sesion`? */
+function identificada(): Promise<boolean> {
+  return identificarCuenta().then(
+    () => true,
+    () => false,
+  );
 }
 
 async function negociosOpcionales(alFallar?: (e: unknown) => void): Promise<Negocio[] | null> {
@@ -120,7 +130,7 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
         olvidarNegocio();
         return resolverSesion(rechazado);
       }
-      await identificarCuenta().catch(() => undefined);
+      await identificada();
       return cambio() ? null : { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };
     }
     // 401 (sin sesión o refresh vencido) o 403 `mfa_requerida` (sesión aal1 de un owner):
@@ -128,8 +138,8 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     const sinSaber = sinRespuesta(e);
     if (sinSaber !== null) return sinSaber;
     // Puede haber una cuenta sin negocio todavía: hace falta saber cuál antes de que pida nada.
-    if (e instanceof ErrorApi && e.estado === 401) await identificarCuenta().catch(() => undefined);
-    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    const conCuenta = esError(e, "mfa_requerida") || (e instanceof ErrorApi && e.estado === 401 && (await identificada()));
+    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null, conCuenta };
   }
 
   let limite: Resultado | null = null;
@@ -148,7 +158,7 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     try {
       sesion = await obtenerSesion();
     } catch (e) {
-      return cambio() ? null : (sinRespuesta(e) ?? resultado({ estado: "anonima" }));
+      return cambio() ? null : { ...(sinRespuesta(e) ?? resultado({ estado: "anonima" })), conCuenta: true };
     }
     if (cambio()) return null;
     if (sesion.tenantId === "") return resultado({ estado: "eligiendo" });
@@ -193,7 +203,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     (r: Resultado | null) => {
       if (r === null) return;
       const { estado } = r.estado;
-      if (estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
+      // Con una cuenta ingresada, aunque no tenga negocio, al vencer se limpia igual que al salir.
+      if (r.conCuenta || estado === "activa" || estado === "eligiendo" || estado === "sin_acceso") anotarSesion();
       aplicar(r);
     },
     [anotarSesion, aplicar],

@@ -15,6 +15,8 @@ import {
   cambiarDeSesion,
   cambiandoDeSesion,
   renovandoEnComun,
+  reiniciarEstadoDeRefresh,
+  contarSesiones,
 } from "../api/cliente";
 import { crearConClave } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
@@ -947,5 +949,98 @@ describe("cada protección de la comprobación de la persona", () => {
     await expect(refrescarSesion()).rejects.toMatchObject({ codigo: "sesion_cambiada" });
     expect(p.cuantas("POST /auth/refrescar")).toBe(0);
     await ingreso;
+  });
+});
+
+describe("la invitación de una cuenta ingresada que todavía no tiene negocio", () => {
+  const SIN_NEGOCIO = { status: 403, cuerpo: { detail: { codigo: "negocio_no_disponible" } } };
+  const CUENTA = { cuerpo: { user_id: "u-9" } };
+
+  it.each([
+    ["401", SIN_SESION],
+    ["negocio_no_disponible", SIN_NEGOCIO],
+  ])("vence con la página abierta (la sesión contesta %s) y se olvida", async (_n, rechazo) => {
+    recordarInvitacion(ID);
+    let vencida = false;
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [rechazo],
+      "GET /auth/cuenta": () => (vencida ? SIN_SESION : CUENTA),
+      "POST /auth/refrescar": () => (vencida ? SIN_SESION : { cuerpo: {} }),
+    });
+    await montar(rechazo === SIN_SESION ? "anonima" : "sin_acceso");
+    expect(invitacionPendiente()).toBe(ID);
+    vencida = true;
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it.each([
+    ["falta el segundo factor", [{ status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } }]],
+    [
+      "falla la segunda lectura de la sesión",
+      [
+        { cuerpo: { user_id: "u-9", tenant_id: "", aal: "aal1", permisos: [] } },
+        { status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } },
+      ],
+    ],
+  ])("con sesión pero sin panel porque %s: al vencer se olvida", async (_n, sesion) => {
+    recordarInvitacion(ID);
+    instalarBackend({ ...BASE, "GET /auth/sesion": sesion });
+    await montar("anonima");
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("vence y después se recarga la página: se olvida", async () => {
+    recordarInvitacion(ID);
+    let vencida = false;
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [SIN_SESION],
+      "GET /auth/cuenta": () => (vencida ? SIN_SESION : CUENTA),
+      "POST /auth/refrescar": () => (vencida ? SIN_SESION : { cuerpo: {} }),
+    });
+    const vista = await montar("anonima");
+    vista.unmount();
+    reiniciarEstadoDeRefresh();
+    vencida = true;
+    await montar("anonima");
+    expect(invitacionPendiente()).toBeNull();
+  });
+
+  it("quien todavía no ingresó la conserva, también al recargar", async () => {
+    recordarInvitacion(ID);
+    const backend = instalarBackend({ ...BASE, "GET /auth/sesion": [SIN_SESION], "GET /auth/cuenta": [SIN_SESION] });
+    const vista = await montar("anonima");
+    // Otra consulta ya sin refresco de por medio (como la de la pantalla de ingreso): tampoco la marca.
+    const preguntas = backend.cuantas("GET /auth/cuenta");
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(backend.cuantas("GET /auth/cuenta")).toBeGreaterThan(preguntas));
+    await act(async () => {});
+    vista.unmount();
+    reiniciarEstadoDeRefresh();
+    await montar("anonima");
+    expect(invitacionPendiente()).toBe(ID);
+  });
+});
+
+describe("la sesión se vuelve a pedir y es de otra persona, sin ningún 401", () => {
+  it("no queda la invitación de la anterior", async () => {
+    let quien = "u-1";
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": () => ({
+        cuerpo: { user_id: quien, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+      }),
+    });
+    await montar("activa");
+    recordarInvitacion(ID);
+    const cambio = contarSesiones();
+    quien = "u-2";
+    await userEvent.setup().click(screen.getByRole("button", { name: "recargar" }));
+    await waitFor(() => expect(invitacionPendiente()).toBeNull());
+    expect(contarSesiones()).toBeGreaterThan(cambio);
+    await waitFor(() => expect(screen.getByTestId("estado")).toHaveTextContent("activa"));
   });
 });

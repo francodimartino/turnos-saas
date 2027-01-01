@@ -135,8 +135,12 @@ let alCambiarDePersona: (() => void) | null = null;
 let sinComprobar = false;
 
 export function recordarPersona(userId: string, ruta = "/auth/sesion"): void {
+  // Otra persona sin que mediara un 401 (la sesión se volvió a pedir por otro motivo): es otra sesión.
+  const otra = persona !== null && persona !== userId;
+  if (otra) cambiarDeSesion();
   persona = userId;
   rutaDeIdentidad = ruta;
+  if (otra) alCambiarDePersona?.();
 }
 
 /** La app registra acá qué hacer cuando la sesión renovada es de otra persona (ingresó en otra pestaña). */
