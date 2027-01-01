@@ -146,7 +146,7 @@ async def modificar_profesional(
     fila = await conn.fetchrow(sql, tenant_id, profesional_id, *valores)
     if fila is None:
         raise ErrorProfesionalInexistente
-    # Desactivar es un evento propio (en la base dispara el borrado del secret de Calendar).
+    # Desactivar es un evento propio. Desactivar o cambiar la cuenta retira en la base la conexión de Calendar.
     desactiva = cambios.get("is_active") is False
     await registrar(
         conn,

@@ -457,6 +457,26 @@ async def test_el_estado_cuenta_como_termino_el_retiro_solo_en_el_propio_negocio
     }
 
 
+async def test_el_estado_informa_un_retiro_que_no_se_pudo_revocar():
+    app, conn, _ = app_calendar()
+    prof = conn.agregar_profesional(TENANT, vinculado_a=YO)
+    _como(conn)
+    conn.retiros[(TENANT, prof)] = {
+        "estado": "sin_revocar",
+        "eventos_sin_borrar": 0,
+        "creado_at": datetime(2030, 1, 1, tzinfo=timezone.utc),  # noqa: UP017
+        "cerrado_at": datetime(2030, 1, 2, tzinfo=timezone.utc),  # noqa: UP017
+    }
+    r = await http(app).get(f"/profesionales/{prof}/calendar", headers=_h(escribe=False))
+    assert r.status_code == 200
+    assert r.json()["retiro"] == {
+        "estado": "sin_revocar",
+        "eventos_sin_borrar": 0,
+        "desde": "2030-01-01T00:00:00+00:00",
+        "cerrado": "2030-01-02T00:00:00+00:00",
+    }
+
+
 async def test_estado_funciona_sin_google_configurado_e_informa_que_no_lo_esta(monkeypatch):
     for variable in VARIABLES_GOOGLE:
         monkeypatch.delenv(variable, raising=False)

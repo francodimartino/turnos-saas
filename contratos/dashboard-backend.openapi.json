@@ -3418,7 +3418,8 @@
             "enum": [
               "pendiente",
               "completo",
-              "vencido"
+              "vencido",
+              "sin_revocar"
             ],
             "title": "Estado",
             "type": "string"

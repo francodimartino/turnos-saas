@@ -19,7 +19,7 @@ insert into definer_esperadas values
   ('list_tenants_due_for_purge'), ('begin_tenant_purge'), ('purge_tenant_data'), ('mark_tenant_purged'),
   ('prune_inbound_messages'), ('expire_pending_bookings'), ('prune_bot_sessions'), ('tenants_con_vencimientos'),
   ('calendar_scrub_targets'), ('get_tenant_staff_identity'),
-  ('calendar_retiros_borrar_secret'), ('iniciar_retiro_calendar'), ('professionals_baja_retira_calendar'), ('tenant_users_baja_retira_calendar'), ('bookings_evento_tras_retiro'), ('reclamar_retiro_calendar'), ('eventos_retiro_calendar'), ('marcar_evento_retirado'), ('retiro_calendar_permiso_en_uso'), ('reprogramar_retiro_calendar'), ('cerrar_retiro_calendar'), ('borrar_retiros_calendar_de_tenant_purgado'), ('calendar_conexiones_registrar'), ('verify_audit_chain'),
+  ('calendar_retiros_borrar_secret'), ('iniciar_retiro_calendar'), ('professionals_baja_retira_calendar'), ('tenant_users_baja_retira_calendar'), ('professionals_cambio_de_cuenta_retira_calendar'), ('retirar_calendar_sin_permiso'), ('tenant_users_sin_permiso_retira_calendar'), ('tenant_user_permissions_sin_permiso_retira_calendar'), ('bookings_evento_tras_retiro'), ('reclamar_retiro_calendar'), ('eventos_retiro_calendar'), ('marcar_evento_retirado'), ('retiro_calendar_permiso_en_uso'), ('reprogramar_retiro_calendar'), ('cerrar_retiro_calendar'), ('borrar_retiros_calendar_de_tenant_purgado'), ('calendar_conexiones_registrar'), ('verify_audit_chain'),
   ('release_expired_pending_overlaps'), ('list_calendar_scrubs_pending'), ('record_calendar_scrub_result'),
   ('unlink_platform_admin_accounts'), ('discard_calendar_scrub'), ('audit_chain_heads'),
   ('marcar_borrado_reaplicado'),
@@ -55,7 +55,8 @@ insert into definer_esperadas values
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
 -- calendar_retiros_borrar_secret, iniciar_retiro_calendar, professionals_baja_retira_calendar,
--- tenant_users_baja_retira_calendar, bookings_evento_tras_retiro, calendar_retiro_toma_limpiezas, borrar_retiros_calendar_de_tenant_purgado, calendar_conexiones_registrar, borrar_sesiones_web_de_ficha_anonimizada, cerrar_acceso_de_ficha_con_email_cambiado,
+-- tenant_users_baja_retira_calendar, professionals_cambio_de_cuenta_retira_calendar, retirar_calendar_sin_permiso,
+-- tenant_users_sin_permiso_retira_calendar, tenant_user_permissions_sin_permiso_retira_calendar, bookings_evento_tras_retiro, calendar_retiro_toma_limpiezas, borrar_retiros_calendar_de_tenant_purgado, calendar_conexiones_registrar, borrar_sesiones_web_de_ficha_anonimizada, cerrar_acceso_de_ficha_con_email_cambiado,
 -- borrar_datos_web_de_tenant_purgado, podar_fallos_codigo_web_del_tenant, borrar_fallos_codigo_web_de_tenant_purgado,
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
 -- borrar_claves_reserva_web_de_tenant_purgado, borrar_solicitudes_cambio_email_de_tenant_purgado,

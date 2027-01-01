@@ -2437,7 +2437,7 @@ export interface components {
              * Estado
              * @enum {string}
              */
-            estado: "pendiente" | "completo" | "vencido";
+            estado: "pendiente" | "completo" | "vencido" | "sin_revocar";
             /** Eventos Sin Borrar */
             eventos_sin_borrar: number;
         };

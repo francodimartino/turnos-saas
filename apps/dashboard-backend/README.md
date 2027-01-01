@@ -187,7 +187,8 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | Marca del local | `/local/logo` (POST, DELETE), `/local/apariencia` (PATCH) | `manage_schedule` |
 
 - `confirmation_mode` acepta `auto` y `approval`; `deposit` devuelve 422 hasta que se integre el cobro.
-- Desactivar un profesional (`PATCH {"is_active": false}`) elimina en la base el secret de su Google Calendar.
+- Desactivar un profesional (`PATCH {"is_active": false}`), o cambiar o quitar su cuenta (`tenant_user_id`), retira en la
+  base su conexión de Google Calendar (ver "Google Calendar por profesional").
 - Validación: la forma la revisa Pydantic; los límites de datos (duración > 0, precio >= 0, fin > inicio, día 0-6,
   bloqueo no vacío, `booking_approval_timeout_hours` 1-168) los hace cumplir la base y `errores_db.py` los traduce:
   `check` -> 422 `valor_invalido`, clave foránea al escribir -> 422 `referencia_invalida`, al borrar -> 409 `en_uso`
@@ -405,7 +406,7 @@ desde el dashboard, no Franco (§2.11.5).
 | `POST /profesionales/{id}/calendar/conexion` | `{url}` de Google con un `state` firmado (HMAC, 10 minutos) que ata tenant y profesional. |
 | `GET /calendar/callback?code&state` | Sin efecto: no lee `code` ni `state`, no toca la base ni llama a Google; solo redirige (303) a `DASHBOARD_ORIGIN/profesionales`. La conexión se completa por el `POST`. |
 | `POST /calendar/callback` `{code, state}` | Vuelta de Google: valida el `state`, canjea el código, guarda y responde JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
-| `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar}`; nunca credenciales. |
+| `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`; nunca credenciales. `retiro` es el último retiro automático (`estado`: `pendiente`, `completo`, `vencido` o `sin_revocar`, este último cuando no se pudo revocar el permiso; `eventos_sin_borrar`, `desde`, `cerrado`) o `null`. |
 | `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
 
 - **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) maneja SU calendario sin
@@ -450,19 +451,21 @@ desde el dashboard, no Franco (§2.11.5).
   `calendar.events`.
 - **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
   el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
-  cuenta vinculada al profesional tenga algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
+  cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
   desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
   secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
-  revocación fallida (`error_inesperado`). Solo mira profesionales vinculados a la cuenta: uno sin vincular, conectado
-  con la misma cuenta de Google en dos negocios, sigue compartiendo el permiso.
+  revocación fallida (`error_inesperado`). Compara cuentas del panel, no de Google: dos cuentas del panel conectadas con la
+  misma cuenta de Google comparten el permiso.
+- **Retiro automático:** al dar de baja una cuenta o un perfil, y al cambiar o quitar la cuenta de un perfil, la base
+  retira la conexión y el enviador borra los eventos futuros y revoca (`ARCHITECTURE.md` §7.1).
 
 ### Operación: revocación que falló
 
 Si Google no responde (red caída, 400, 5xx), la desconexión local se completa igual y **no se reintenta
 automáticamente**: reintentar obligaría a guardar el token en una tabla aparte, justo lo que se quiere borrar. La
-falla queda en `audit_log` y el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
+falla queda en `audit_log` (también la de un retiro automático, con `motivo` `retiro`) y el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
 
-- **Encontrar las fallas** (el `motivo` es `error_red`, `http_<estado>` o `error_inesperado`; nunca incluye el token):
+- **Encontrar las fallas** (el `motivo` es `error_red`, `http_<estado>`, `error_inesperado` o `retiro`; nunca incluye el token):
 
   ```sql
   select created_at, tenant_id, entity_id as profesional_id, metadata->>'motivo' as motivo
