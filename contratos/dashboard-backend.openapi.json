@@ -1983,6 +1983,16 @@
           "puede_conectar": {
             "title": "Puede Conectar",
             "type": "boolean"
+          },
+          "retiro": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetiroCalendarOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1990,7 +2000,8 @@
           "conectado",
           "conectado_desde",
           "google_configurado",
-          "puede_conectar"
+          "puede_conectar",
+          "retiro"
         ],
         "title": "EstadoCalendarOut",
         "type": "object"
@@ -3179,6 +3190,48 @@
           "profesional_id"
         ],
         "title": "ResultadoCallbackOut",
+        "type": "object"
+      },
+      "RetiroCalendarOut": {
+        "properties": {
+          "cerrado": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cerrado"
+          },
+          "desde": {
+            "format": "date-time",
+            "title": "Desde",
+            "type": "string"
+          },
+          "estado": {
+            "enum": [
+              "pendiente",
+              "completo",
+              "vencido"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "eventos_sin_borrar": {
+            "title": "Eventos Sin Borrar",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estado",
+          "eventos_sin_borrar",
+          "desde",
+          "cerrado"
+        ],
+        "title": "RetiroCalendarOut",
         "type": "object"
       },
       "SaludOut": {

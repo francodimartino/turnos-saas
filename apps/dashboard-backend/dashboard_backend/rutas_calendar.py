@@ -6,7 +6,7 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   POST   /profesionales/{id}/calendar/conexion   devuelve `{url}` de Google para que el navegador la abra
   GET    /calendar/callback                      sin efecto: redirige al dashboard (no escribe, no llama a Google)
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
-  GET    /profesionales/{id}/calendar            `{conectado, conectado_desde, google_configurado, puede_conectar}`
+  GET    /profesionales/{id}/calendar   `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`
   DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
                                                  (idempotente; si Google falla, desconecta igual y lo deja auditado;
                                                  no revoca si la persona usa Calendar en otro negocio)
@@ -212,6 +212,7 @@ async def estado(professional_id: uuid.UUID, request: Request, identidad: Identi
         fila = await _autorizar_o_http(tx, professional_id)
         integracion = await calendar.leer_integracion(tx.conn, tx.sesion, professional_id)
         puede = await calendar.puede_conectar(tx.conn, tx.sesion, fila)
+        retiro = await calendar.leer_retiro(tx.conn, tx.sesion, professional_id)
     configurado = await calendar.configurado(fabrica, conexion_corta(request, identidad))
     return {
         "profesional_id": str(professional_id),
@@ -219,6 +220,7 @@ async def estado(professional_id: uuid.UUID, request: Request, identidad: Identi
         "conectado_desde": None if integracion is None else integracion["created_at"],
         "google_configurado": configurado,
         "puede_conectar": puede,
+        "retiro": retiro,
     }
 
 

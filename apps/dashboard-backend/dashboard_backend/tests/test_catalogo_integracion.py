@@ -288,7 +288,9 @@ async def test_profesionales_exigen_manage_staff_para_escribir(app, escenario):
     assert (await personal("POST", "/profesionales", {"name": "Z"})).status_code == 201
 
 
-async def test_desactivar_un_profesional_elimina_su_secret_de_calendar(a, escenario, db_superuser):
+async def test_desactivar_un_profesional_retira_su_secret_de_calendar_y_al_terminar_lo_borra(
+    a, escenario, db_superuser
+):
     pid = await _profesional(a)
     t = escenario["tenant"]["a"]
     nombre = f"it-cal-{uuid.uuid4().hex[:8]}"
@@ -307,14 +309,23 @@ async def test_desactivar_un_profesional_elimina_su_secret_de_calendar(a, escena
         assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secret_id) == 1
         r = await a("PATCH", f"/profesionales/{pid}", {"is_active": False})
         assert r.status_code == 200 and r.json()["is_active"] is False
-        assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secret_id) == 0
+        # La conexión desaparece en el acto: el secret solo lo alcanza el retiro, hasta que termina de borrar.
         assert (
             await db_superuser.fetchval(
-                "select secret_id from public.tenant_integrations where professional_id = $1", uuid.UUID(pid)
+                "select count(*) from public.tenant_integrations where professional_id = $1", uuid.UUID(pid)
             )
-            is None
+            == 0
         )
+        retiro = await db_superuser.fetchrow(
+            "select id, estado, secret_id from public.calendar_retiros where professional_id = $1", uuid.UUID(pid)
+        )
+        assert (retiro["estado"], retiro["secret_id"]) == ("pendiente", secret_id)
+        async with db_superuser.transaction():  # el cierre que hace el enviador, termine bien o agote el plazo
+            await db_superuser.execute("select set_config('app.current_tenant_id', $1, true)", str(t))
+            await db_superuser.fetchval("select public.cerrar_retiro_calendar($1, 0)", retiro["id"])
+        assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secret_id) == 0
     finally:
+        await db_superuser.execute("delete from public.calendar_retiros where professional_id = $1", uuid.UUID(pid))
         await db_superuser.execute("delete from vault.secrets where id = $1", secret_id)
 
 
