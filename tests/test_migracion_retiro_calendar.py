@@ -12,7 +12,7 @@ import pytest
 MIGRACIONES = Path(__file__).resolve().parents[1] / "supabase" / "migrations"
 
 
-CAMBIO_DE_CUENTA = "20260103005680_retiro_de_calendar_al_cambiar_de_cuenta.sql"
+CAMBIO_DE_CUENTA = "20260103005730_retiro_de_calendar_al_cambiar_de_cuenta.sql"
 
 
 def _sql(nombre: str = "20260103005650_retiro_de_calendar_en_la_baja.sql") -> str:
