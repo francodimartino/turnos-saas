@@ -43,6 +43,8 @@ LOGO_A = f"{TENANT_A}/logo-{'a' * 32}.png"
 CAMPOS_DE_TURNO_PROPIO = {
     "codigo",
     "id",
+    "atendia_antes",
+    "profesional_atiende",
     "servicio",
     "profesional",
     "inicio",

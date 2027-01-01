@@ -1,6 +1,6 @@
 -- Aviso de cambio de persona: la función es solo del enviador, solo ve su negocio y decide qué sigue vigente.
 begin;
-select plan(16);
+select plan(19);
 
 select ok(
   has_function_privilege('enviador', 'public.reasignacion_de_outbox(uuid, text)', 'execute'),
@@ -85,6 +85,20 @@ select results_eq(
   $$select vigente, anterior, anterior_activo, slug from public.reasignacion_de_outbox('00000000-0000-0000-0000-0000001270f2', repeat('a', 64))$$,
   $$values (true, 'Juanita'::text, false, 'reasignacion-a'::text)$$,
   'sale solo el último, y nombra a quien el cliente conocía');
+select results_eq(
+  $$select cliente, plazo from public.reasignacion_de_outbox('00000000-0000-0000-0000-0000001270f2', null)$$,
+  $$values ('Cliente'::text, null::text)$$,
+  'trae el nombre para el saludo; sin ajuste, el plazo va nulo');
+update public.tenants set settings = jsonb_build_object('cancelacion_plazo_horas', 24)
+ where id = '00000000-0000-0000-0000-0000001270a1';
+select is((select plazo from public.reasignacion_de_outbox('00000000-0000-0000-0000-0000001270f2', null)), '24',
+  'y el plazo del negocio para cambiar online');
+insert into public.professionals (id, tenant_id, name) values
+  ('00000000-0000-0000-0000-0000001270c9', '00000000-0000-0000-0000-0000001270a2', 'De otro negocio');
+select throws_ok(
+  $$update public.bookings set professional_anterior_id = '00000000-0000-0000-0000-0000001270c9'
+     where id = '00000000-0000-0000-0000-0000001270e1'$$,
+  '23503', null, 'la persona anterior tiene que ser del mismo negocio');
 select is((select count(*)::int from public.enlaces_turno where booking_id = '00000000-0000-0000-0000-0000001270e1'), 1,
   'el aviso vigente crea el enlace privado');
 select is((select vigente from public.reasignacion_de_outbox('00000000-0000-0000-0000-0000001270f4', repeat('b', 64))), false,

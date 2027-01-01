@@ -76,6 +76,8 @@ async def test_leer_el_enlace_devuelve_solo_ese_turno_sin_datos_personales_y_sin
         "en_plazo": True,
         "horas_plazo": 2,
         "contacto": None,
+        "atendia_antes": None,
+        "profesional_atiende": True,
     }
     assert _foto(pool) == antes
     for dato in (NOMBRE, TELEFONO, "ejemplo.test", str(turno["end_customer_id"]), str(turno["id"])):
