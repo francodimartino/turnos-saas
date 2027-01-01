@@ -45,7 +45,7 @@ insert into definer_esperadas values
   ('outbox_destinatarios'), ('registrar_entrega_outbox'), ('registrar_entrega_reclamada'), ('encolar_aviso_negocio'),
   ('consultar_entregas_outbox'), ('cerrar_outbox_reclamado'), ('motivo_rechazo_outbox'),
   ('leer_turno_calendar'), ('guardar_evento_calendar'), ('registrar_fallo_calendar'), ('calendar_reclamo_vigente'), ('registrar_sobrante_calendar'), ('calendar_registrar_fallo'),
-  ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
+  ('calendar_turno_a_limpiar'), ('calendar_ids_vigentes'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
   ('listar_negocios_de_cuenta'), ('buscar_cuenta_por_email'), ('aceptar_pertenencia'),
   ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email'),
   ('aceptar_pertenencias_al_confirmar_email'),
@@ -67,7 +67,8 @@ insert into definer_esperadas values
 -- avisos_negocio_exigir_destinatario, outbox_destinatarios (la usan resolve_outbox_delivery y registrar_entrega_outbox),
 -- aceptar_pertenencias_al_confirmar_email (disparador sobre auth.users), tenant_users_conocer_identidad (disparador),
 -- calendar_registrar_fallo (la usan registrar_fallo_calendar y claim_notification_outbox), calendar_turno_a_limpiar (la
--- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar).
+-- regla de qué evento puede tener un nombre que ya no debe estar: la usan las funciones de Calendar),
+-- calendar_ids_vigentes (los ids que puede tener hoy el evento de un turno: la usan la limpieza y el retiro).
 create temp table esperado (fn text, rol text);
 insert into esperado values
   ('reclamar_retiro_calendar', 'enviador'),
