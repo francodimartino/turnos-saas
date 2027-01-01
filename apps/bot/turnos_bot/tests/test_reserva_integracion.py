@@ -970,3 +970,44 @@ async def test_reservar_sobre_un_pendiente_vigente_sigue_rechazado_y_no_avisa(po
     (fila,) = await bookings(db_superuser, a.tenant_id)
     assert fila["id"] == vigente and fila["status"] == "pending"
     assert not [ll for ll in bot.telegram.llamadas[antes:] if "venció" in ll["cuerpo"].get("text", "")]
+
+
+async def _borrar_y_empezar_de_cero(bot, e, usuario: str, telefono: str) -> None:
+    await bot.texto(e, usuario, "borrar mis datos")
+    await bot.boton(e, usuario, "idn:borrar_si")
+    await bot.texto(e, usuario, "hola")
+    await bot.boton(e, usuario, "idn:cero")
+    await bot.contacto(e, usuario, telefono)
+    await bot.texto(e, usuario, "Ana Prueba")
+
+
+@pytest.mark.parametrize(
+    ("ajustes", "motivo"),
+    [
+        ({"booking_max_active_per_customer": 50, "booking_max_per_hour": 2}, flujo.TEXTO_LIMITE_POR_HORA),
+        (
+            {"booking_max_active_per_customer": 2, "booking_max_per_hour": 60},
+            "Ya tenés 2 turnos pendientes o confirmados",
+        ),
+    ],
+)
+async def test_borrar_los_datos_y_empezar_de_cero_no_reinicia_los_topes(
+    pool_bot, db_superuser, locales, ajustes, motivo
+):
+    (a, la), _ = locales
+    await _settings(db_superuser, a.tenant_id, **ajustes)
+    bot = Bot(pool_bot)
+    await bot.alta(a, "3031", TEL_1)
+    inicio, _ = _dia_de_atencion()
+    for minutos in (0, 30):
+        assert flujo.TEXTO_CONFIRMADO in textos(await _reservar(bot, a, "3031", la, inicio, minutos))
+    await _borrar_y_empezar_de_cero(bot, a, "3031", TEL_1)
+    fichas = await db_superuser.fetchval("select count(*) from public.end_customers where tenant_id = $1", a.tenant_id)
+    assert fichas == 2  # la borrada y la nueva
+
+    assert motivo in textos(await _reservar(bot, a, "3031", la, inicio, 60))
+    assert len(await bookings(db_superuser, a.tenant_id)) == 2
+
+    # Otra cuenta de Telegram del mismo negocio no hereda nada.
+    await bot.alta(a, "3032", TEL_2, "Beto Prueba")
+    assert flujo.TEXTO_CONFIRMADO in textos(await _reservar(bot, a, "3032", la, inicio, 60))

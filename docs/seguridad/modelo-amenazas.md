@@ -67,6 +67,8 @@ Se protege: los turnos y los datos de quien conversa con el bot.
 | R | Negar un pedido | Se registra el id del mensaje (no su texto) en `inbound_messages`, y el turno queda con su fecha de creación y su evento en `audit_log` |
 | I | Fuga del token del bot por logs o Sentry | Filtro de secretos antes de serializar; los clientes `httpx` se fijan en `WARNING`; el token vive en el Vault |
 | D | Inundar el webhook | **La regla de rate limiting combinada de Cloudflare cubre el webhook: prevista en el deploy, todavía no creada** (`docs/deploy.md`: una regla en el plan Free, por IP, 100 pedidos en 10 segundos). Hoy el control confirmado es el del bot: tope de 30 mensajes por minuto por chat, con filtro en memoria antes de llegar a la base (`limite_chat`, `apps/bot/turnos_bot/webhook.py`, punto 4b); límite de turnos por persona; tamaño máximo del cuerpo |
+| D | Llenar la agenda de un negocio reiniciando los topes de reserva de una cuenta | Los topes de turnos activos y por hora son de la persona en ese negocio: incluyen los turnos de sus fichas borradas (la base los cuenta por el seudónimo y devuelve solo cantidades) y las reservas de una misma cuenta se serializan. **Riesgo residual:** los topes son por cuenta de Telegram; varias cuentas suman cada una los suyos |
+| S | Registrarse con un nombre que no se ve o que se lee distinto de lo que es, en el panel y el calendario del negocio | El bot y la web limpian el nombre con la misma regla (`turnos_dominio.nombres`): sin caracteres invisibles, de control ni de dirección del texto, y con al menos una letra |
 | E | Un negocio opera sobre otro | El rol `bot_service` trabaja con el negocio en contexto y RLS lo limita; el bot no arranca con otro rol |
 
 ## 4. Panel del negocio (owner y staff)
