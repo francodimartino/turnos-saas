@@ -240,6 +240,50 @@ async def test_ser_el_profesional_vinculado_no_alcanza_para_mover():
     assert r.status_code == 403
 
 
+# --- quien ya no atiende ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("accion", "cambios", "cuerpo"),
+    [
+        ("aprobar", {}, None),
+        ("mover", {"status": "confirmed", "pending_expires_at": None}, {"start_at": NUEVO_INICIO.isoformat()}),
+    ],
+)
+async def test_de_quien_ya_no_atiende_no_se_aprueba_ni_se_mueve(accion, cambios, cuerpo):
+    app, conn, calendario, bot = app_turnos()
+    fila = _turno(conn, **cambios)
+    antes = (fila["status"], fila["start_at"])
+    conn.inactivos.add(fila["professional_id"])
+    r = await _llamar(app, "post", f"/turnos/{fila['id']}/{accion}", cuerpo, _h())
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "turno_sin_quien_lo_atienda"
+    assert (fila["status"], fila["start_at"]) == antes
+    assert not conn.auditoria and not calendario.llamadas and not bot.mensajes
+    assert not conn.sentencias_que_contienen("enqueue_notification")
+    assert not conn.sentencias_que_contienen("update public.booking")
+
+
+async def test_quien_atiende_se_retiene_antes_que_el_turno():
+    app, conn, _, _ = app_turnos()
+    fila = _turno(conn)
+    r = await http(app).post(f"/turnos/{fila['id']}/aprobar", headers=_h())
+    assert r.status_code == 200, r.text
+    orden = conn.sentencias()
+    assert orden.index(t.SQL_BLOQUEAR_QUIEN_ATIENDE) < orden.index(t.SQL_TURNO)
+    assert "for share of p" in t.SQL_BLOQUEAR_QUIEN_ATIENDE
+
+
+@pytest.mark.parametrize("accion", ["rechazar", "cancelar"])
+async def test_de_quien_ya_no_atiende_se_rechaza_y_se_cancela(accion):
+    app, conn, _, _ = app_turnos()
+    fila = _turno(conn)
+    conn.inactivos.add(fila["professional_id"])
+    r = await http(app).post(f"/turnos/{fila['id']}/{accion}", headers=_h())
+    assert r.status_code == 200, r.text
+    assert conn.turnos[fila["id"]]["status"] == "cancelled"
+
+
 # --- aprobar -------------------------------------------------------------------------------------------------
 
 

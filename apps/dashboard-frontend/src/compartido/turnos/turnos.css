@@ -97,7 +97,8 @@
   font-size: 0.875rem;
 }
 
-.turno-talon p.turno-sin-atencion {
+.turno-talon p.turno-sin-atencion,
+.pedido p.turno-sin-atencion {
   margin-top: var(--ui-e2);
   padding: var(--ui-e2) var(--ui-e3);
   border-radius: var(--ui-radio);

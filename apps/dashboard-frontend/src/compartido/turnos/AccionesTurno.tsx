@@ -24,7 +24,7 @@ import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
 import "./turnos.css";
 
 /** Conflictos tras los cuales la pantalla ya no refleja la realidad: se vuelve a pedir y el mensaje queda arriba. */
-const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido"];
+const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido", "turno_sin_quien_lo_atienda"];
 
 export type Accion = "aprobar" | "rechazar" | "completar" | "mover" | "cancelar" | "aprobar_cambio" | "rechazar_cambio";
 

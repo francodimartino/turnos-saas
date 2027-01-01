@@ -246,7 +246,32 @@ describe("pasar los turnos", () => {
     expect(backend.cuantas(PASAR)).toBe(2);
   });
 
-  it("si no se sabe si se guardó, no repite: mira cómo quedó y recién ahí cuenta", async () => {
+  it("sin respuesta, repite una vez con la misma clave y contenido, y nombra a quien no recibe el aviso", async () => {
+    const s = servidor([turno(1), turno(2)]);
+    const pasar = s.pasar({ aviso: (id) => (id === "t-2" ? "sin_canal" : "encolado") });
+    let guardada: RespuestaFalsa | undefined;
+    const { backend, u } = montar({
+      [LISTA]: s.listar,
+      // La primera vez se guarda y la respuesta se corta; la segunda el servidor devuelve lo guardado.
+      [PASAR]: async (c, url) => {
+        if (guardada !== undefined) return guardada;
+        guardada = await pasar(c, url);
+        return { status: 502, cuerpo: {} };
+      },
+    });
+    await u.click(await screen.findByRole("button", { name: "Pedro · 2 de 2" }));
+    await u.click(screen.getByRole("button", { name: "Pasar 2 turnos" }));
+    await confirmarEnvio(u);
+    expect(await screen.findByText("1 cliente no recibe el aviso: avisale vos. Cliente 2.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText(/Puede haber clientes sin avisar/)).toBeNull();
+    const [primera, segunda, ...mas] = cuerpos(backend, PASAR);
+    expect(mas).toEqual([]);
+    expect(segunda?.claveIdempotencia).toBe(primera?.claveIdempotencia);
+    expect(segunda?.cuerpo).toEqual(primera?.cuerpo);
+  });
+
+  it("si tampoco responde la repetición, mira cómo quedó y avisa que puede haber clientes sin avisar", async () => {
     const s = servidor([turno(1), turno(2)]);
     const pasar = s.pasar();
     const { backend, u } = montar({
@@ -264,7 +289,8 @@ describe("pasar los turnos", () => {
     expect(screen.queryByText(/Pasamos|Listo/)).toBeNull();
     await mirarComoQuedo(u);
     expect(await screen.findByText("Listo. No queda ningún turno de Juanita.")).toBeInTheDocument();
-    expect(backend.cuantas(PASAR)).toBe(1);
+    expect(screen.getByText("Puede haber clientes sin avisar.")).toBeInTheDocument();
+    expect(backend.cuantas(PASAR)).toBe(2);
   });
 
   it("desde un turno se ve solo ese y al pasarlo aparecen los demás", async () => {

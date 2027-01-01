@@ -26,6 +26,9 @@ _MARCAS_INVISIBLES = re.compile("[\u034f\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U0
 # Lo que se ve como uno o varios puntos: guía de uno y de dos, suspensivos y los puntos de otro ancho.
 _PUNTOS_PARECIDOS = str.maketrans(dict.fromkeys("\u2024\u2025\u2026\u3002\ufe52\uff0e\uff61", "."))
 _PUNTOS_REPETIDOS = re.compile(r"\.{2,}")
+# Un punto seguido de dos letras dentro de la primera palabra es la forma de un dominio aunque antes del punto haya un
+# guion u otro signo. Se mira sin las marcas que acompañan a las letras, que en otros alfabetos van entre ellas.
+_TERMINA_COMO_DOMINIO = re.compile(r"\.[^\W\d_]{2}")
 # Lo que puede acompañar a las letras de un nombre ("D'Angelo", "O’Connor", "Pérez-Gómez", "J.P.", "Gal·la").
 _SIGNOS_DE_UN_NOMBRE = frozenset("'\u2019-.\u00b7")
 # Con seis cifras o más, en total y con o sin separadores, el campo trae un teléfono.
@@ -102,7 +105,12 @@ def _nombre_de_pila(nombre: str | None) -> str:
     palabra = partes[0].strip(_SIGNOS_DE_BORDE)
     if unicodedata.normalize("NFKC", palabra).casefold() in _ROTULOS_DE_TELEFONO:
         return ""
-    return palabra if _es_un_nombre(palabra) else ""
+    return palabra if _es_un_nombre(palabra) and not _termina_como_dominio(palabra) else ""
+
+
+def _termina_como_dominio(palabra: str) -> bool:
+    letras = "".join(c for c in unicodedata.normalize("NFKC", palabra) if not unicodedata.category(c).startswith("M"))
+    return _TERMINA_COMO_DOMINIO.search(letras) is not None
 
 
 def saludo(nombre: str | None, largo: int | None = None) -> str:

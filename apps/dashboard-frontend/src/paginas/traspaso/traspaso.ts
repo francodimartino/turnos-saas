@@ -1,5 +1,6 @@
 /* Las cuentas de pasar turnos: quién puede, qué se manda y qué se cuenta después. */
 import { pasarTurnos, TANDA, type Asignacion, type ResultadoDePasar, type TurnoFuturo } from "../../api/bajas";
+import { quedoSinSaber } from "../../compartido/useSinSaber";
 
 /** Lo elegido por turno: el id de la persona. */
 export type Elegidos = Readonly<Record<string, string>>;
@@ -31,12 +32,30 @@ export interface Envio {
   corte: { error: unknown } | null;
 }
 
+/**
+ * Una tanda. Si no se sabe qué pasó, se repite una sola vez: es el mismo contenido y lleva la misma clave, así que no
+ * pasa nada dos veces y el servidor devuelve lo que guardó, con quién se quedó sin aviso.
+ */
+async function pasarTanda(profesionalId: string, tanda: Asignacion[]): Promise<ResultadoDePasar> {
+  try {
+    return await pasarTurnos(profesionalId, tanda);
+  } catch (error) {
+    if (!quedoSinSaber(error)) throw error;
+    try {
+      return await pasarTurnos(profesionalId, tanda);
+    } catch {
+      // Lo que dijo la repetición no aclara qué pasó la primera vez.
+      throw error;
+    }
+  }
+}
+
 /** Manda de a `TANDA`, una tras otra. Nunca lanza: lo que ya salió se conserva. */
 export async function pasarEnTandas(profesionalId: string, asignaciones: readonly Asignacion[]): Promise<Envio> {
   const envio: Envio = { pasados: [], noPasados: [], corte: null };
   for (let i = 0; i < asignaciones.length; i += TANDA) {
     try {
-      const r = await pasarTurnos(profesionalId, asignaciones.slice(i, i + TANDA));
+      const r = await pasarTanda(profesionalId, asignaciones.slice(i, i + TANDA));
       envio.pasados.push(...r.pasados);
       envio.noPasados.push(...r.no_pasados);
     } catch (error) {

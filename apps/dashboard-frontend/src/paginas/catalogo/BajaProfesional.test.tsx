@@ -123,7 +123,7 @@ describe("guardar con 'Activo' destildado", () => {
     await destildar(u);
     await u.click(await screen.findByRole("button", { name: "Dar de baja" }));
     const hoja = await screen.findByRole("dialog", { name: "Listo. Ana ya no atiende." });
-    expect(hoja).not.toHaveTextContent(/turno/);
+    expect(hoja).not.toHaveTextContent(/\d+ turnos?|Pasar/);
     expect(backend.cuantas(FUTUROS)).toBe(0);
   });
 
@@ -214,6 +214,36 @@ describe("Eliminar profesional", () => {
     await u.click(await screen.findByRole("button", { name: "Sí, eliminar" }));
     await mirarComoQuedo(u);
     expect(backend.cuantas(PATCH)).toBe(0);
+  });
+});
+
+describe("quien da de baja sin ver turnos", () => {
+  const FRASE = "Si tenía turnos, los resuelve quien maneja la agenda.";
+
+  it.each([
+    ["sin turnos", [{ status: 204 }] as RespuestaFalsa[]],
+    ["con turnos", [EN_USO]],
+  ])("lo lee antes de confirmar, haya o no turnos (%s)", async (_caso, borrado) => {
+    const { u } = await montar({ [DELETE]: borrado }, { sesion: SIN_TURNOS });
+    await eliminar(u);
+    await screen.findByRole("button", { name: "Sí, eliminar" });
+    expect(enHoja().getByText(FRASE)).toBeInTheDocument();
+  });
+
+  it("y otra vez al terminar", async () => {
+    const { u } = await montar({}, { sesion: SIN_TURNOS });
+    await destildar(u);
+    await u.click(await screen.findByRole("button", { name: "Dar de baja" }));
+    expect(await screen.findByRole("dialog", { name: "Listo. Ana ya no atiende." })).toHaveTextContent(FRASE);
+  });
+
+  it("quien los ve no la lee", async () => {
+    const { u } = await montar();
+    await destildar(u);
+    await screen.findByRole("button", { name: "Dar de baja" });
+    expect(screen.queryByText(FRASE)).toBeNull();
+    await u.click(screen.getByRole("button", { name: "Dar de baja" }));
+    expect(await screen.findByRole("dialog", { name: "Listo. Ana ya no atiende." })).not.toHaveTextContent(FRASE);
   });
 });
 

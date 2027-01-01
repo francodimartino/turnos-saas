@@ -106,6 +106,24 @@ async def test_sin_sesion_es_401(accion):
     assert r.status_code == 401
 
 
+# --- quien ya no atiende ---------------------------------------------------------------------------------------
+
+
+async def test_de_quien_ya_no_atiende_no_se_aprueba_el_cambio_y_si_se_rechaza():
+    app, conn, calendario, bot = app_turnos()
+    fila = _con_cambio(conn)
+    conn.inactivos.add(fila["professional_id"])
+    r = await http(app).post(f"/turnos/{fila['id']}/cambio/aprobar", headers=_h())
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["codigo"] == "turno_sin_quien_lo_atienda"
+    assert fila["start_at"] == INICIO and fila["starts_at_propuesto"] == PROPUESTO
+    assert not conn.auditoria and not _encolados(conn) and not calendario.llamadas and not bot.mensajes
+
+    r = await http(app).post(f"/turnos/{fila['id']}/cambio/rechazar", headers=_h())
+    assert r.status_code == 200, r.text
+    assert fila["start_at"] == INICIO and fila["starts_at_propuesto"] is None
+
+
 # --- aprobar --------------------------------------------------------------------------------------------------
 
 

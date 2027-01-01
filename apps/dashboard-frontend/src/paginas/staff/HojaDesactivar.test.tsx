@@ -56,6 +56,16 @@ async function abrir(rutas: Record<string, ManejadorFalso | RespuestaFalsa[]> = 
 }
 
 describe("desactivar a quien además atiende", () => {
+  it("sin ver turnos, dar de baja dice quién los resuelve, antes y al terminar", async () => {
+    const FRASE = "Si tenía turnos, los resuelve quien maneja la agenda.";
+    const { u, backend } = await abrir({}, { sesion: GESTOR });
+    await u.click(await screen.findByRole("radio", { name: /No, deja de atender/ }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(FRASE);
+    await u.click(screen.getByRole("button", { name: "Desactivar y dar de baja" }));
+    expect(await screen.findByRole("dialog", { name: "Listo. Juanita ya no atiende." })).toHaveTextContent(FRASE);
+    expect(backend.cuantas(FUTUROS)).toBe(0);
+  });
+
   it("pregunta si sigue atendiendo, sin nada marcado y con el botón apagado", async () => {
     await abrir();
     const grupo = await screen.findByRole("group", { name: "¿Sigue atendiendo?" });

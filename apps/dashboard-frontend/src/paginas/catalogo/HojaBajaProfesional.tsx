@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { Profesional } from "../../api/catalogo";
 import { BajaTerminada } from "../../compartido/bajas/BajaTerminada";
 import { leerAntesDeLaBaja, leerComoQuedo, type AntesDeLaBaja, type BajaHecha } from "../../compartido/bajas/datosDeBaja";
-import { turnosFuturos } from "../../compartido/bajas/textos";
+import { LOS_RESUELVE_LA_AGENDA, turnosFuturos } from "../../compartido/bajas/textos";
 import { usePuedeResolver } from "../../compartido/bajas/usePuedeResolver";
 import { Boton } from "../../compartido/ui/Boton";
 import { EstadoCargando, EstadoError } from "../../compartido/ui/Estados";
@@ -100,6 +100,7 @@ export function HojaBajaProfesional({ modo, profesional, guardarBaja, inactivar,
               </p>
             )}
             {antes.total === null && !borra && <p>Ningún turno se cancela.</p>}
+            {!puedeResolver && <p>{LOS_RESUELVE_LA_AGENDA}</p>}
             {antes.conCalendario && <p>Se desconecta su Google Calendar y se borran de ahí los turnos futuros.</p>}
             {profesional.tenant_user_id && <p className="bajas-nota">Su acceso al panel no cambia. Se saca desde Equipo.</p>}
             {error !== null && (

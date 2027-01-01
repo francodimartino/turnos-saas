@@ -2,6 +2,8 @@
 ve y gestiona turnos y solo del negocio de la sesión. Datos ficticios.
 """
 
+import asyncio
+
 import pytest
 
 pytestmark = pytest.mark.integracion
@@ -56,3 +58,40 @@ async def test_los_ve_quien_puede_pasarlos_y_solo_los_de_su_negocio(
     )
     cantidades, tareas = await _leer(app, escenario, "owner")
     assert cantidades[str(juanita)] == 0 and tareas == []
+
+
+async def test_una_baja_a_la_vez_que_la_aprobacion_no_deja_confirmar(
+    dashboard,  # noqa: F811
+    db_superuser,
+    escenario,  # noqa: F811
+    negocio,  # noqa: F811
+):
+    """La aprobación espera a la baja que está en curso y, cuando termina, ya no confirma."""
+    turno = await _turno(db_superuser, negocio, inicio=INICIO)
+    app, _, _ = app_con_pool(_PoolDeUnaConexion(dashboard))
+    transaccion = db_superuser.transaction()
+    await transaccion.start()
+    await db_superuser.execute(
+        "update public.professionals set is_active = false where id = $1", negocio["profesional"]
+    )
+    pedido = asyncio.create_task(http(app).post(f"/turnos/{turno}/aprobar", headers=_h(escenario, "owner")))
+
+    async def esperando_o_terminado():
+        consulta = (
+            "select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))"
+        )
+        while not pedido.done() and not await db_superuser.fetchval(consulta):  # noqa: ASYNC110 - avisa la base
+            await asyncio.sleep(0.02)
+
+    await asyncio.wait_for(esperando_o_terminado(), 60)
+    esperaba = not pedido.done()
+    await transaccion.commit()
+    r = await pedido
+
+    assert esperaba
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, "turno_sin_quien_lo_atienda")
+    estado = await db_superuser.fetchval("select status from public.bookings where id = $1", turno)
+    avisos = await db_superuser.fetchval(
+        "select count(*) from public.notification_outbox where tenant_id = $1", negocio["tenant"]
+    )
+    assert (estado, avisos) == ("pending", 0)

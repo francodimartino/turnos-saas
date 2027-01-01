@@ -1,9 +1,13 @@
 import { useId, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { LIMITE_TURNOS, type Turno } from "../../api/turnos";
 import { Boton } from "../ui/Boton";
 import { EstadoCargando } from "../ui/Estados";
 import { Hoja } from "../ui/Hoja";
 import { TrasUnMomento } from "../TrasUnMomento";
+import { rutaDePasar } from "../bajas/BajaTerminada";
+import { usePuedeResolver } from "../bajas/usePuedeResolver";
+import { pedirSalida } from "../salidas";
 import { AccionesTurno } from "./AccionesTurno";
 import type { AlCambiar } from "./cambios";
 import { useEnVuelo } from "./enVuelo";
@@ -19,18 +23,32 @@ interface PropsDeFila {
   turno: Turno;
   ahora: number;
   alCambiar: AlCambiar;
+  /** Quien figura ya no atiende: no se aprueba. */
+  sinAtencion: boolean;
   children: ReactNode;
 }
 
-function Fila({ turno, ahora, alCambiar, children }: PropsDeFila) {
+function Fila({ turno, ahora, alCambiar, sinAtencion, children }: PropsDeFila) {
   const id = useId();
+  const navegar = useNavigate();
+  const puedeResolver = usePuedeResolver();
   return (
     <li className="pedido" aria-labelledby={id}>
       <p id={id} className="pedido-nombre">
         {nombreCompleto(turno)}
       </p>
       {children}
-      <AccionesTurno turno={turno} ahora={ahora} alCambiar={alCambiar} variante="fila" descritoPor={id} />
+      {sinAtencion && (
+        <>
+          <p className="turno-sin-atencion">{turno.professional_name} ya no atiende.</p>
+          {puedeResolver && Date.parse(turno.start_at) > ahora && (
+            <Boton variante="cliente" aria-describedby={id} onClick={() => pedirSalida(() => void navegar(rutaDePasar(turno.professional_id, turno.id)))}>
+              Pasar a otra persona
+            </Boton>
+          )}
+        </>
+      )}
+      <AccionesTurno turno={turno} ahora={ahora} alCambiar={alCambiar} variante="fila" descritoPor={id} sinAtencion={sinAtencion} />
     </li>
   );
 }
@@ -62,7 +80,7 @@ interface Props {
  */
 export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Props) {
   const { ocupados } = useEnVuelo();
-  const { nuevos, cambios, carga, error, reintentar } = pedidos;
+  const { nuevos, cambios, noAtienden, carga, error, reintentar } = pedidos;
   return (
     <Hoja titulo="Esperan tu OK" alCerrar={alCerrar} bloqueada={ocupados.size > 0}>
       {aviso}
@@ -86,7 +104,7 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Prop
       {nuevos.length > 0 && (
         <Grupo titulo="Turnos nuevos">
           {nuevos.map((t) => (
-            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar}>
+            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar} sinAtencion={noAtienden.has(t.professional_id)}>
               <p>
                 {t.service_name} con {t.professional_name} · {diaCorto(diaDe(t.start_at))}, {horaDe(t.start_at)}
               </p>
@@ -102,7 +120,7 @@ export function EsperanTuOk({ pedidos, ahora, alCambiar, alCerrar, aviso }: Prop
       {cambios.length > 0 && (
         <Grupo titulo="Cambios de horario">
           {cambios.map((t) => (
-            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar}>
+            <Fila key={t.id} turno={t} ahora={ahora} alCambiar={alCambiar} sinAtencion={noAtienden.has(t.professional_id)}>
               <p>
                 {corto(t.start_at)} <span aria-hidden="true">→</span>
                 <span className="ui-solo-lectores">pide pasar a</span> {corto(t.starts_at_propuesto ?? "")}

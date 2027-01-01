@@ -2,7 +2,8 @@ import { useNavigate } from "react-router-dom";
 import { Boton } from "../ui/Boton";
 import { Hoja } from "../ui/Hoja";
 import type { BajaHecha } from "./datosDeBaja";
-import { FALLO_CALENDARIO, turnos } from "./textos";
+import { FALLO_CALENDARIO, LOS_RESUELVE_LA_AGENDA, turnos } from "./textos";
+import { usePuedeResolver } from "./usePuedeResolver";
 import "./bajas.css";
 
 export const rutaDePasar = (profesionalId: string, turnoId?: string) =>
@@ -19,6 +20,7 @@ interface Props {
 /** La hoja "Listo. {nombre} ya no atiende.", con lo que queda por hacer. */
 export function BajaTerminada({ baja, explicacion, alCerrar }: Props) {
   const navegar = useNavigate();
+  const puedeResolver = usePuedeResolver();
   const quedan = baja.restantes ?? 0;
   return (
     <Hoja titulo={`Listo. ${baja.nombre} ya no atiende.`} textoCerrar={quedan > 0 ? "Más tarde" : "Cerrar"} alCerrar={alCerrar}>
@@ -29,6 +31,7 @@ export function BajaTerminada({ baja, explicacion, alCerrar }: Props) {
             {FALLO_CALENDARIO}
           </p>
         )}
+        {!puedeResolver && <p>{LOS_RESUELVE_LA_AGENDA}</p>}
         {quedan > 0 && (
           <>
             <p>

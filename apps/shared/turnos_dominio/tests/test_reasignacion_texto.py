@@ -79,12 +79,39 @@ def test_el_asunto_no_admite_saltos_de_linea_y_acota_los_nombres():
 
 @pytest.mark.parametrize("armar", [email_reasignacion, mensaje_reasignacion])
 @pytest.mark.parametrize(
-    "nombre", ["www.premio.com", "ana@x.com", "http://premio", "Entrá/acá", "1155554444", "evil..com"]
+    "nombre",
+    [
+        "www.premio.com",
+        "ana@x.com",
+        "http://premio",
+        "Entrá/acá",
+        "1155554444",
+        "evil..com",
+        "evil-.com",
+        "हिः.com",
+        "premio'.भारत",
+    ],
 )
 def test_un_nombre_con_forma_de_direccion_no_entra_al_saludo(armar, nombre):
     texto = armar(**{**DATOS, "cliente": nombre})
 
     assert texto.startswith("Hola.") and nombre not in texto
+
+
+@pytest.mark.parametrize("armar", [email_reasignacion, mensaje_reasignacion])
+@pytest.mark.parametrize(
+    ("nombre", "de_pila"),
+    [
+        ("J.", "J"),
+        ("J.P. López", "J.P"),
+        ("Ma. José", "Ma"),
+        ("Mª", "Mª"),
+        ("M.ª José", "M.ª"),
+        ("Ana-María", "Ana-María"),
+    ],
+)
+def test_un_nombre_abreviado_o_compuesto_se_saluda_como_siempre(armar, nombre, de_pila):
+    assert armar(**{**DATOS, "cliente": nombre}).startswith(f"Hola {de_pila}.")
 
 
 @pytest.mark.parametrize("armar", [email_reasignacion, mensaje_reasignacion])

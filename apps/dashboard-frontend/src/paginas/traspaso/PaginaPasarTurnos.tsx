@@ -170,8 +170,11 @@ function PasarTurnos({ profesionalId }: { profesionalId: string }) {
           despues = await releer();
         },
         () => {
+          // De la tanda que quedó sin respuesta no se sabe a quién le llegó el aviso.
+          avisos.push("Puede haber clientes sin avisar.");
           if (despues === null) {
             recargar();
+            mostrar({ hechos: [], deEnvio: true, avisos, conTope });
             return;
           }
           const siguen = new Set(despues.turnos.map((t) => t.id));

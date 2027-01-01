@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { listarProfesionales, type Profesional } from "../../api/catalogo";
 import { BajaTerminada } from "../../compartido/bajas/BajaTerminada";
 import { leerAntesDeLaBaja, leerComoQuedo, type AntesDeLaBaja, type BajaHecha } from "../../compartido/bajas/datosDeBaja";
-import { turnosFuturos } from "../../compartido/bajas/textos";
+import { LOS_RESUELVE_LA_AGENDA, turnosFuturos } from "../../compartido/bajas/textos";
 import { usePuedeResolver } from "../../compartido/bajas/usePuedeResolver";
 import { Boton } from "../../compartido/ui/Boton";
 import { EstadoCargando, EstadoError } from "../../compartido/ui/Estados";
@@ -71,6 +71,7 @@ interface PropsDePregunta {
 function Pregunta({ titulo, cargado, fallo, reintentar, confirmar, alCerrar }: PropsDePregunta) {
   const nombreDelGrupo = useId();
   const [deja, setDeja] = useState<boolean | null>(null);
+  const puedeResolver = usePuedeResolver();
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ocupado = useRef(false);
@@ -118,10 +119,13 @@ function Pregunta({ titulo, cargado, fallo, reintentar, confirmar, alCerrar }: P
           </fieldset>
         )}
         {antes !== null && deja === true && (
-          <p>
-            Ningún turno se cancela.
-            {antes.conCalendario && " Se desconecta su Google Calendar y se borran de ahí los turnos futuros."}
-          </p>
+          <>
+            <p>
+              Ningún turno se cancela.
+              {antes.conCalendario && " Se desconecta su Google Calendar y se borran de ahí los turnos futuros."}
+            </p>
+            {!puedeResolver && <p>{LOS_RESUELVE_LA_AGENDA}</p>}
+          </>
         )}
         {error !== null && (
           <p data-resultado tabIndex={-1} role="alert" className="lista-error">

@@ -6,6 +6,7 @@ import { instalarBackend, sesionDe } from "../../test/falsoBackend";
 import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes/HojaDeMensajes";
 import { conAncho } from "../../test/medios";
 import { montarConSesion } from "../../test/montar";
+import { HojaRevisar } from "../hoy/HojaRevisar";
 import { PaginaTurnos } from "./PaginaTurnos";
 
 // Todos los datos son inventados.
@@ -111,6 +112,67 @@ describe("agenda de quien ya no atiende", () => {
     expect(within(hoja).getByRole("button", { name: "Rechazar" })).toBeInTheDocument();
     expect(within(hoja).getByRole("button", { name: "Pasar a otra persona" })).toBeInTheDocument();
     expect(within(hoja).queryByRole("button", { name: "Aprobar" })).toBeNull();
+  });
+});
+
+describe("esperan tu OK con turnos de quien ya no atiende", () => {
+  const CAMBIO = turno({ id: "t-3", customer_name: "Ema Ruiz", starts_at_propuesto: `${DIA}T18:00:00+00:00`, ends_at_propuesto: `${DIA}T18:30:00+00:00` }, "17");
+
+  function abrir({ sesion = sesionDe({ is_owner: true, aal: "aal2" }), profesionales = [JUANITA, PEDRO], rutas = {} } = {}) {
+    const backend = instalarBackend({
+      "GET /auth/sesion": [sesion],
+      "GET /profesionales": [{ cuerpo: profesionales }],
+      "GET /turnos": (_c, url) => ({ cuerpo: { turnos: url.includes("cambio_pendiente=true") ? [CAMBIO] : [PENDIENTE], limite: 200, offset: 0 } }),
+      ...rutas,
+    });
+    montarConSesion(
+      <Routes>
+        <Route path="/" element={<HojaRevisar alCerrar={() => {}} alCambiar={() => {}} />} />
+        <Route path="*" element={<Destino />} />
+      </Routes>,
+      "/",
+    );
+    return { backend, u: userEvent.setup() };
+  }
+
+  it("no ofrece aprobar: dice que ya no atiende y deja rechazar o pasar a otra persona", async () => {
+    const { u } = abrir();
+    const nuevos = await screen.findByRole("group", { name: "Turnos nuevos" });
+    const cambios = screen.getByRole("group", { name: "Cambios de horario" });
+    for (const grupo of [nuevos, cambios]) {
+      expect(grupo).toHaveTextContent("Juanita ya no atiende.");
+      expect(within(grupo).queryByRole("button", { name: /Aprobar/ })).toBeNull();
+      expect(within(grupo).getByRole("button", { name: /Rechazar/ })).toBeInTheDocument();
+    }
+    await u.click(within(nuevos).getByRole("button", { name: "Pasar a otra persona" }));
+    expect(screen.getByTestId("destino")).toHaveTextContent("/profesionales/p-1/turnos?turno=t-2");
+  });
+
+  it("sin poder gestionar los turnos del equipo no ofrece pasar", async () => {
+    abrir({ sesion: sesionDe({ is_owner: false, aal: "aal1", permisos: ["approve_bookings"] }) });
+    const nuevos = await screen.findByRole("group", { name: "Turnos nuevos" });
+    expect(nuevos).toHaveTextContent("Juanita ya no atiende.");
+    expect(within(nuevos).queryByRole("button", { name: "Pasar a otra persona" })).toBeNull();
+    expect(within(nuevos).queryByRole("button", { name: /Aprobar/ })).toBeNull();
+  });
+
+  it("con la pantalla vieja, el rechazo del servidor se muestra y la hoja se pone al día", async () => {
+    let dadaDeBaja = false;
+    const mensaje = "Quien atendía este turno ya no atiende: pasalo a otra persona.";
+    const { u } = abrir({
+      rutas: {
+        "GET /profesionales": () => ({ cuerpo: [{ ...JUANITA, is_active: !dadaDeBaja }, PEDRO] }),
+        "POST /turnos/t-2/aprobar": () => {
+          dadaDeBaja = true;
+          return { status: 409, cuerpo: { detail: { codigo: "turno_sin_quien_lo_atienda", mensaje } } };
+        },
+      },
+    });
+    const nuevos = await screen.findByRole("group", { name: "Turnos nuevos" });
+    await u.click(within(nuevos).getByRole("button", { name: /Aprobar/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensaje);
+    expect(await within(nuevos).findByRole("button", { name: "Pasar a otra persona" })).toBeInTheDocument();
+    expect(within(nuevos).queryByRole("button", { name: /Aprobar/ })).toBeNull();
   });
 });
 
