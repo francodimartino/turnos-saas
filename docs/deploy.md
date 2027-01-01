@@ -202,6 +202,17 @@ el Vault de Supabase (se cargan desde el panel admin; cada uno en su propio secr
 | `LOGIN_IP_HEADER`, `LOGIN_PROXIES_CONFIABLES`, `LOGIN_LIMITE_IP`, `LOGIN_LIMITE_EMAIL`, `LOGIN_LIMITE_REFRESCO`, `LOGIN_VENTANA_SEG`, `TURNSTILE_SECRET_KEY`, `HTTP_MAX_BODY_BYTES` | Ver "Compartidas" | | |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SENTRY_DSN`, `GOOGLE_OAUTH_*`, `DB_STATEMENT_CACHE_SIZE` | Ver "Compartidas" | | |
 
+#### Memoria al convertir logos
+
+El servicio convierte un logo por vez y acepta hasta 2048 px de lado; el panel achica en el navegador lo que mide más
+(hasta 4096). Pico medido del proceso al convertir una imagen de 2048 x 2048, con una base de unos 17 MB (Windows, Pillow
+12.2.0): WebP con transparencia, unos 96 MB (el peor caso); WebP sin transparencia, 85 MB; JPG, 51 MB; PNG, 39 MB. A eso
+hay que sumarle lo que ya usa el servicio: **el día del deploy**, subir un WebP grande con transparencia y mirar la memoria
+en las métricas de Render.
+
+**Orden del deploy:** primero el dashboard-frontend y después este servicio. Un panel anterior no achica, y este servicio
+le rechaza lo que mida más de 2048 px.
+
 ### turnos-admin-backend
 
 | Variable | Para qué | De dónde sale | Secreto |
