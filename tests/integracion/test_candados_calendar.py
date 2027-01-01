@@ -14,7 +14,14 @@ pytestmark = pytest.mark.integracion
 
 asyncpg = pytest.importorskip("asyncpg")
 
-_CANDADO = "hashtextextended('google_calendar:' || $1::uuid::text, 0)"
+_TOMAR_CANDADO = "select pg_advisory_xact_lock(hashtextextended('google_calendar:' || $1::uuid::text, 0))"
+_PROBAR_CANDADO = "select pg_try_advisory_xact_lock(hashtextextended('google_calendar:' || $1::uuid::text, 0))"
+_BORRAR_DEL_NEGOCIO = (
+    "delete from public.audit_log where tenant_id = $1",
+    "delete from public.professionals where tenant_id = $1",
+    "delete from public.tenant_users where tenant_id = $1",
+    "delete from public.tenants where id = $1",
+)
 _CONECTAR = (
     "select public.store_professional_integration("
     """'google_calendar', $1::uuid, '{"calendar_id": "primary"}'::jsonb, '{}')"""
@@ -49,9 +56,8 @@ async def negocio(db_superuser):
     finally:
         async with db_superuser.transaction():
             await db_superuser.execute("set local session_replication_role = replica")
-            for tabla in ("audit_log", "professionals", "tenant_users"):
-                await db_superuser.execute(f"delete from public.{tabla} where tenant_id = $1", d["tenant"])
-            await db_superuser.execute("delete from public.tenants where id = $1", d["tenant"])
+            for sentencia in _BORRAR_DEL_NEGOCIO:
+                await db_superuser.execute(sentencia, d["tenant"])
             await db_superuser.execute("delete from auth.users where id = $1", d["auth"])
 
 
@@ -89,7 +95,7 @@ async def test_espera_el_candado_del_calendario_del_profesional(
     await suya.start()
     tarea = None
     try:
-        await db_superuser.execute(f"select pg_advisory_xact_lock({_CANDADO})", negocio["perfil"])
+        await db_superuser.execute(_TOMAR_CANDADO, negocio["perfil"])
         await _con_contexto(otra, negocio)
         tarea = asyncio.create_task(otra.execute(sql, *(negocio[a] for a in args)))
         espero = await _quedo_esperando(db_superuser, pid, tarea)
@@ -117,7 +123,7 @@ async def test_conectar_toma_las_pertenencias_antes_que_el_candado(db_superuser,
         await _con_contexto(panel, negocio)
         tarea = asyncio.create_task(panel.execute(_CONECTAR, negocio["perfil"]))
         espero = await _quedo_esperando(db_superuser, pid, tarea)
-        libre = await db_superuser.fetchval(f"select pg_try_advisory_xact_lock({_CANDADO})", negocio["perfil"])
+        libre = await db_superuser.fetchval(_PROBAR_CANDADO, negocio["perfil"])
     finally:
         await baja.rollback()
         if tarea is not None:
