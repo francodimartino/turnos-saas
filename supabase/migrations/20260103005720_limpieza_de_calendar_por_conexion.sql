@@ -216,12 +216,16 @@ begin
         perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
         update public.bookings b
            set google_calendar_event_id = pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', '')
-         where b.tenant_id = p_tenant_id and b.id = v_booking;
-        perform public.audit_log_append(p_tenant_id, 'system', null, 'calendar_scrub_pending', 'bookings', v_booking,
-          jsonb_build_object('event_id', p_event_id, 'integration_id', v_conexion_actual,
-                             'professional_id', v_profesional, 'booking_id', v_booking, 'motivo', 'traspaso'));
-        perform public.encolar_aviso_negocio('sincronizacion_calendar',
-          jsonb_build_object('booking_id', v_booking), 0);
+         where b.tenant_id = p_tenant_id and b.id = v_booking
+           -- si cambió desde que se leyó, ese otro evento no se pisa
+           and b.google_calendar_event_id = p_event_id and b.professional_id = v_profesional;
+        if found then
+          perform public.audit_log_append(p_tenant_id, 'system', null, 'calendar_scrub_pending', 'bookings', v_booking,
+            jsonb_build_object('event_id', p_event_id, 'integration_id', v_conexion_actual,
+                               'professional_id', v_profesional, 'booking_id', v_booking, 'motivo', 'traspaso'));
+          perform public.encolar_aviso_negocio('sincronizacion_calendar',
+            jsonb_build_object('booking_id', v_booking), 0);
+        end if;
         perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
       end if;
     end if;
@@ -276,6 +280,10 @@ begin
        and case when tg_op = 'INSERT'
                 then exists (select 1 from public.calendar_retiro_eventos e
                               where e.retiro_id = new.id and e.event_id = c.event_id)
+                     -- la limpieza pendiente en el calendario de otra persona no es de este retiro
+                     and not exists (select 1 from public.tenant_integrations ti
+                                      where ti.tenant_id = new.tenant_id and ti.id = c.integration_id
+                                        and ti.professional_id is distinct from new.professional_id)
                 else not exists (select 1 from public.tenant_integrations ti
                                   where ti.tenant_id = new.tenant_id and ti.id = c.integration_id) end
   loop
@@ -291,3 +299,37 @@ create trigger calendar_retiros_cierra_limpiezas
   after update of estado on public.calendar_retiros
   for each row when (old.estado = 'pendiente' and new.estado <> 'pendiente')
   execute function public.calendar_retiro_toma_limpiezas();
+
+-- Como estaba (20260103005650) más la reposición: dos perfiles pueden compartir el mismo Google, y borrar el evento de
+-- quien se da de baja borra el vigente de otra persona. Si el turno guarda ese id, se encola su sincronización.
+create or replace function public.marcar_evento_retirado(p_id uuid, p_intentos integer, p_evento_id text)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_tenant uuid;
+  v_booking uuid;
+begin
+  delete from public.calendar_retiro_eventos e
+   using public.calendar_retiros r
+   where r.id = e.retiro_id and r.id = p_id and r.intentos = p_intentos and r.estado = 'pendiente'
+     and r.tenant_id = nullif(current_setting('app.current_tenant_id', true), '')::uuid
+     and e.tenant_id = r.tenant_id and e.event_id = p_evento_id
+  returning e.tenant_id, e.booking_id into v_tenant, v_booking;
+  if not found then
+    return false;
+  end if;
+  if exists (select 1 from public.bookings b
+              where b.tenant_id = v_tenant and b.id = v_booking and b.google_calendar_event_id = p_evento_id) then
+    perform public.encolar_aviso_negocio('sincronizacion_calendar',
+      pg_catalog.jsonb_build_object('booking_id', v_booking), 0);
+  end if;
+  return true;
+end
+$$;
+revoke all on function public.marcar_evento_retirado(uuid, integer, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.marcar_evento_retirado(uuid, integer, text) to enviador;

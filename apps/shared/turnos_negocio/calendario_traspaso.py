@@ -12,10 +12,12 @@ from typing import Any
 
 from platform_audit import registrar
 from platform_calendar import AccionSync
+from turnos_dominio import encolar_sincronizacion_calendario
 
 _log = logging.getLogger("turnos_negocio.calendario_traspaso")
 
 SQL_PERSONA = "select professional_id from public.bookings where tenant_id = $1 and id = $2"
+SQL_EVENTO = "select google_calendar_event_id from public.bookings where tenant_id = $1 and id = $2"
 SQL_INTEGRACION = "select public.find_integration('google_calendar', $1)"
 
 
@@ -39,7 +41,16 @@ def limpieza_de_traspaso(
     return datos
 
 
-async def retirar_del_anterior(conn: Any, servicio: Any, turno_id: uuid.UUID, anterior: uuid.UUID, evento: str) -> None:
+async def reponer_si_lo_guarda(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID, evento: str) -> None:
+    """Después de retirar: dos personas pueden compartir el mismo Google, y entonces se borró también el vigente. Si el
+    turno guarda ese id, se encola su sincronización, que repone el evento que falte."""
+    if await conn.fetchval(SQL_EVENTO, tenant_id, turno_id) == evento:
+        await encolar_sincronizacion_calendario(conn, booking_id=turno_id, primer_intento_en_segundos=0)
+
+
+async def retirar_del_anterior(
+    conn: Any, servicio: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID, anterior: uuid.UUID, evento: str
+) -> None:
     """Saca `evento` de la agenda de `anterior` o lo deja anotado. `servicio` es `None` si no se pudo armar."""
     integracion = await conn.fetchval(SQL_INTEGRACION, anterior)
     if servicio is not None:
@@ -47,6 +58,7 @@ async def retirar_del_anterior(conn: Any, servicio: Any, turno_id: uuid.UUID, an
             retiro = await servicio.retirar_evento(anterior, evento)
             if retiro.accion is not AccionSync.SIN_CONEXION:
                 _log.warning("evento_sobrante_retirado")
+                await reponer_si_lo_guarda(conn, tenant_id, turno_id, evento)
                 return
         except Exception as error:  # noqa: BLE001 - Google o la conexión: queda anotado
             _log.warning("evento_sobrante_sin_retirar", extra={"error": type(error).__name__})
