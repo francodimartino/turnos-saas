@@ -972,6 +972,9 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
 
 ## Rotación de las credenciales nuevas
 
+Cada cuánto se cambia cada una está en [`seguridad/claves.md`](seguridad/claves.md): las claves de servicio, cada 90
+días.
+
 No todas se rotan igual. Las claves de API (Resend) y las de Turnstile permiten crear la nueva, cargarla, comprobar y
 recién después revocar la anterior. **Las contraseñas de los roles de base de datos no**: no hay dos contraseñas
 vigentes a la vez. Ningún valor pasa por el chat ni se versiona.
