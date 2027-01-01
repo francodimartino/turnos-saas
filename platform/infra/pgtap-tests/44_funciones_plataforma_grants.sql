@@ -49,12 +49,15 @@ insert into definer_esperadas values
   ('calendar_turno_a_limpiar'), ('calendar_scrub_debe_limpiarse'), ('revoke_user_sessions'),
   ('listar_negocios_de_cuenta'), ('buscar_cuenta_por_email'), ('aceptar_pertenencia'),
   ('cuenta_tiene_calendar_conectado'), ('descartar_solicitudes_cambio_email'),
-  ('aceptar_pertenencias_al_confirmar_email');
+  ('aceptar_pertenencias_al_confirmar_email'),
+  ('reasignacion_de_outbox'),
+  ('calendar_retiro_toma_limpiezas'), ('traspasos_de_hoy');
 
 -- Allowlist de EXECUTE por rol de aplicacion.
 -- Sin ningun EXECUTE (solo las alcanzan otras funciones o triggers): audit_log_append, pseudonymize_channel_user,
 -- calendar_retiros_borrar_secret, iniciar_retiro_calendar, professionals_baja_retira_calendar,
--- tenant_users_baja_retira_calendar, professionals_cambio_de_cuenta_retira_calendar, bookings_evento_tras_retiro, borrar_retiros_calendar_de_tenant_purgado, calendar_conexiones_registrar, borrar_sesiones_web_de_ficha_anonimizada, cerrar_acceso_de_ficha_con_email_cambiado,
+-- tenant_users_baja_retira_calendar, professionals_cambio_de_cuenta_retira_calendar,
+-- bookings_evento_tras_retiro, calendar_retiro_toma_limpiezas, borrar_retiros_calendar_de_tenant_purgado, calendar_conexiones_registrar, borrar_sesiones_web_de_ficha_anonimizada, cerrar_acceso_de_ficha_con_email_cambiado,
 -- borrar_datos_web_de_tenant_purgado, podar_fallos_codigo_web_del_tenant, borrar_fallos_codigo_web_de_tenant_purgado,
 -- borrar_datos_web_de_tenant_purgado, podar_reservas_web_ip_del_tenant, borrar_reservas_web_ip_de_tenant_purgado,
 -- borrar_claves_reserva_web_de_tenant_purgado, borrar_solicitudes_cambio_email_de_tenant_purgado,
@@ -119,6 +122,8 @@ insert into esperado values
   ('prune_notification_outbox', 'scheduler_job'),
   ('resolve_outbox_delivery', 'enviador'),
   ('registrar_entrega_outbox', 'enviador'), ('registrar_entrega_reclamada', 'enviador'),
+  ('reasignacion_de_outbox', 'enviador'),
+  ('traspasos_de_hoy', 'dashboard_service'),
   ('encolar_aviso_negocio', 'bot_service'), ('encolar_aviso_negocio', 'dashboard_service'),
   ('encolar_aviso_negocio', 'web_reservas'),
   ('consultar_entregas_outbox', 'enviador'),

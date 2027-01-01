@@ -165,6 +165,7 @@ def turno_de_calendario(**cambios):
         "cliente": "Ana Perez",
         "cliente_anonimizado": False,
         "tenant_activo": True,
+        "id_traspaso": None,  # el id que el traspaso guardó en el turno
     }
     return {**base, **cambios}
 
@@ -186,6 +187,8 @@ class Mundo:
         self.cierres_perdidos = set()  # ids de filas que otro proceso ya cerró
         self.falla_resolver = False
         self.motivos = {}  # id de la fila -> lo que devuelve `motivo_rechazo_outbox`
+        self.reasignaciones = {}  # id de la fila -> lo que devuelve `reasignacion_de_outbox`
+        self.huellas_de_enlace = []
         self.lecturas_de_motivo = []  # (contexto de tenant, id de la fila)
         self.falla_registrar_entrega = None
         self.registro_rechazado = False  # la base devuelve `false` al registrar: la fila ya no es de esta instancia
@@ -224,6 +227,7 @@ class Mundo:
         self.falla_guardar_evento = None
         self.falla_reclamo_vigente = None
         self.cambios_al_estado = []  # cambian el turno tras la próxima lectura del reclamo
+        self.calendarios_de_sobrantes = []  # de quién era el calendario de cada sobrante (None: la persona del turno)
         self.sobrante_rechazado = False  # `registrar_sobrante_calendar` devuelve false
         self.sobrantes = []  # (tenant, fila, evento, motivo) de cada `registrar_sobrante_calendar`
         self.antes_de_guardar = []  # corutinas (una por guardado) que corren justo antes de que la base responda
@@ -234,6 +238,7 @@ class Mundo:
         self.falla_find_integration = None
         self.falla_leer_turno_siempre_desde = None  # tras esta cantidad de lecturas, `leer_turno_calendar` falla
         self.lecturas = []  # (contexto de tenant, id de la fila) de cada lectura de destinatarios o de turno
+        self.calendario_desconectado = set()  # quienes lo tuvieron y lo desconectaron con la fila ya encolada
         self.cambios_al_leer = []  # funciones que cambian los turnos tras la próxima lectura (una por lectura)
 
     def poner(self, fila_, destinos):
@@ -281,6 +286,9 @@ class Conexion(TransaccionPorExecute):
             self.contexto = args[0]
 
     async def fetchrow(self, sql, *args):
+        if "reasignacion_de_outbox" in sql:
+            self.m.huellas_de_enlace.append(args[1])
+            return self.m.reasignaciones.get(args[0])
         filas = await self.fetch(sql, *args)
         return filas[0] if filas else None
 
@@ -402,14 +410,18 @@ class Conexion(TransaccionPorExecute):
         if "registrar_sobrante_calendar" in sql:
             if self.m.sobrante_rechazado or args[0] not in self.m.turno_de_fila:
                 return False  # la base solo registra sobre filas de Calendar del negocio del contexto
-            self.m.sobrantes.append((self.contexto, *args))
+            # como la base: quien no pudo crear el evento de un traspaso (nunca tuvo Calendar) no deja limpieza
+            if args[2] == "traspaso" and args[3] not in self.m.calendario_conectado | self.m.calendario_desconectado:
+                return True
+            self.m.sobrantes.append((self.contexto, *args[:3]))
+            self.m.calendarios_de_sobrantes.append(args[3])
             return True
         if "guardar_evento_calendar" in sql:
             if self.m.antes_de_guardar:
                 await self.m.antes_de_guardar.pop(0)()
             if self.m.falla_guardar_evento is not None:
                 raise self.m.falla_guardar_evento
-            id_, reclamo, evento, previo = args
+            id_, reclamo, evento, previo, profesional = args
             self.m.reclamos_calendario.append(reclamo)
             if id_ in self.m.filas_cerradas:
                 return False  # la base real solo escribe filas `pending`
@@ -417,7 +429,9 @@ class Conexion(TransaccionPorExecute):
                 return False  # otra instancia reclamó la fila: la base no escribe
             self.m.guardados.append((self.contexto, id_, evento, previo))
             turno = self.m.turnos.get(self.m.turno_de_fila.get(id_))
-            if turno is None or turno["evento_id"] != previo or turno["evento_id"] == evento:
+            if turno is None or turno["profesional_id"] != profesional:
+                return False  # ya no es de la persona en cuyo calendario se creó
+            if turno["evento_id"] != previo or turno["evento_id"] == evento:
                 return False
             turno["evento_id"] = evento
             return True
@@ -547,6 +561,7 @@ class GoogleSimulado:
         self.errores = []  # estados HTTP que devuelven los próximos pedidos a la API de eventos (uno por pedido)
         self.error_de_red = None
         self.tras_crear = None  # corrutina que corre después de que Google creó el evento y antes de contestar
+        self.tras_reescribir = None  # lo mismo, después de aplicar un PUT
         self.demora = 0.0  # lo que tarda en contestar un pedido de eventos (3600 = no contesta)
         self.entrados = 0  # pedidos de eventos que llegaron, aunque todavía no se hayan contestado
         self.retener = None  # asyncio.Event: los pedidos de eventos no se contestan hasta que se abra
@@ -589,6 +604,8 @@ class GoogleSimulado:
         if req.method == "PUT":
             if evento in self.eventos:
                 self.eventos[evento] = cuerpo
+                if self.tras_reescribir is not None:
+                    await self.tras_reescribir()
                 return httpx.Response(200, json={"id": evento})
             return httpx.Response(410 if evento in self.borrados else 404, json={"error": {"message": "no existe"}})
         if req.method == "PATCH":  # lo que hace `anonimizar_eventos`

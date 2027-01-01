@@ -755,6 +755,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profesionales/{profesional_id}/turnos-futuros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Turnos Futuros */
+        get: operations["turnos_futuros_profesionales__profesional_id__turnos_futuros_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profesionales/{profesional_id}/turnos-futuros/pasar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pasar */
+        post: operations["pasar_profesionales__profesional_id__turnos_futuros_pasar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profesionales/{professional_id}/calendar": {
         parameters: {
             query?: never;
@@ -1257,6 +1291,19 @@ export interface components {
             /** Color Secundario */
             color_secundario?: unknown;
         };
+        /** Asignacion */
+        Asignacion: {
+            /**
+             * Profesional Id
+             * Format: uuid
+             */
+            profesional_id: string;
+            /**
+             * Turno Id
+             * Format: uuid
+             */
+            turno_id: string;
+        };
         /** AsignacionOut */
         AsignacionOut: {
             /** Confirmation Mode */
@@ -1283,6 +1330,14 @@ export interface components {
             canales: components["schemas"]["CanalOut"][];
             /** Staff */
             staff: components["schemas"]["DestinatarioOut"][];
+        };
+        /** BajaStaff */
+        BajaStaff: {
+            /**
+             * Deja De Atender
+             * @default false
+             */
+            deja_de_atender: boolean;
         };
         /** BloqueoIn */
         BloqueoIn: {
@@ -1850,6 +1905,11 @@ export interface components {
             puede_conectar: boolean;
             retiro: components["schemas"]["RetiroCalendarOut"] | null;
         };
+        /** EstadoCalendarioOut */
+        EstadoCalendarioOut: {
+            /** Estado */
+            estado: string;
+        };
         /** EstadoStaffOut */
         EstadoStaffOut: {
             /** Id */
@@ -2067,6 +2127,16 @@ export interface components {
             /** Negocios */
             negocios: components["schemas"]["NegocioOut"][];
         };
+        /** NoPasadoOut */
+        NoPasadoOut: {
+            /** Motivo */
+            motivo: string;
+            /**
+             * Turno Id
+             * Format: uuid
+             */
+            turno_id: string;
+        };
         /** OwnerCuerpo */
         OwnerCuerpo: {
             /** Is Owner */
@@ -2104,6 +2174,42 @@ export interface components {
             total_sessions: number;
             /** Used Sessions */
             used_sessions: number;
+        };
+        /** PasadoOut */
+        PasadoOut: {
+            /** Aviso */
+            aviso: string;
+            calendario: components["schemas"]["EstadoCalendarioOut"];
+            /** Calendario Anterior */
+            calendario_anterior: string | null;
+            /**
+             * Profesional Id
+             * Format: uuid
+             */
+            profesional_id: string;
+            /** Profesional Name */
+            profesional_name: string;
+            /**
+             * Turno Id
+             * Format: uuid
+             */
+            turno_id: string;
+        };
+        /** PasarOut */
+        PasarOut: {
+            /** No Pasados */
+            no_pasados: components["schemas"]["NoPasadoOut"][];
+            /** Pasados */
+            pasados: components["schemas"]["PasadoOut"][];
+            /** Restantes */
+            restantes: number;
+            /** Tope */
+            tope: number;
+        };
+        /** PasarTurnos */
+        PasarTurnos: {
+            /** Asignaciones */
+            asignaciones: components["schemas"]["Asignacion"][];
         };
         /** PedidoEnEsperaOut */
         PedidoEnEsperaOut: {
@@ -2168,6 +2274,16 @@ export interface components {
             id: string;
             /** Permission Keys */
             permission_keys: string[];
+        };
+        /** PersonaOut */
+        PersonaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** ProfesionalEnAgendaOut */
         ProfesionalEnAgendaOut: {
@@ -2744,6 +2860,39 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** TurnoFuturoOut */
+        TurnoFuturoOut: {
+            /** Cambio Pendiente */
+            cambio_pendiente: boolean;
+            /** Customer Name */
+            customer_name: string | null;
+            /**
+             * End At
+             * Format: date-time
+             */
+            end_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Pueden Tomarlo */
+            pueden_tomarlo: components["schemas"]["PersonaOut"][];
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Service Name */
+            service_name: string;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+            /** Status */
+            status: string;
+        };
         /** TurnoListadoOut */
         TurnoListadoOut: {
             /** Booking Pack Id */
@@ -2835,6 +2984,15 @@ export interface components {
              * Format: date-time
              */
             start_at: string;
+        };
+        /** TurnosFuturosOut */
+        TurnosFuturosOut: {
+            /** Tope */
+            tope: number;
+            /** Total */
+            total: number;
+            /** Turnos */
+            turnos: components["schemas"]["TurnoFuturoOut"][];
         };
         /** UnionAnticipadaOut */
         UnionAnticipadaOut: {
@@ -4648,6 +4806,78 @@ export interface operations {
             };
         };
     };
+    turnos_futuros_profesionales__profesional_id__turnos_futuros_get: {
+        parameters: {
+            query?: {
+                limite?: number;
+                desde?: number;
+                turno_id?: string[] | null;
+            };
+            header?: never;
+            path: {
+                profesional_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnosFuturosOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    pasar_profesionales__profesional_id__turnos_futuros_pasar_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                profesional_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasarTurnos"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasarOut"];
+                };
+            };
+            /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     estado_profesionales__professional_id__calendar_get: {
         parameters: {
             query?: never;
@@ -5129,7 +5359,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BajaStaff"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

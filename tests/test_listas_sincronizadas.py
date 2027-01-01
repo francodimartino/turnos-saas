@@ -436,9 +436,13 @@ def test_regla_de_slug_detecta_diferencia():
 # --- Plantillas de turno del CHECK del outbox -------------------------------------------------------------------------
 
 
+# La última migración que redefine el CHECK de plantillas del outbox: es el vigente.
+MIGRACION_DEL_CHECK_DE_PLANTILLAS = "supabase/migrations/20260103005660_reasignacion_de_turnos.sql"
+
+
 def _plantillas_de_turno_del_check() -> frozenset[str]:
     """Las plantillas del cliente del CHECK de `notification_outbox`, sin las de cambio de horario."""
-    sql = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004000_outbox_multicanal.sql"))
+    sql = re.sub(r"--[^\n]*", "", _leer(MIGRACION_DEL_CHECK_DE_PLANTILLAS))
     check = re.search(r"destino = 'cliente' and template in \(([^)]*)\)", sql)
     assert check, "falta el CHECK de plantillas del cliente"
     del_cliente = frozenset(re.findall(r"'([a-z_]+)'", check.group(1)))
@@ -457,7 +461,7 @@ def test_las_plantillas_y_canales_de_los_avisos_coinciden_con_el_check_de_la_tab
     from turnos_negocio import plantillas_cliente, plantillas_negocio
 
     # el CHECK de plantillas vigente es el de la última migración que lo redefine; el de canales, el de la original
-    sql = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004830_cambio_vencido_original_pasado.sql"))
+    sql = re.sub(r"--[^\n]*", "", _leer(MIGRACION_DEL_CHECK_DE_PLANTILLAS))
     sql_canales = re.sub(r"--[^\n]*", "", _leer("supabase/migrations/20260103004000_outbox_multicanal.sql"))
     cliente = re.search(r"destino = 'cliente' and template in \(([^)]*)\)", sql)
     negocio = re.search(r"destino = 'negocio' and template in \(([^)]*)\)", sql)

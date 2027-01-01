@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from dashboard_backend import turnos as turnos_dashboard
 from turnos_bot.cambios import calendario as cambios_bot
+from turnos_bot.reserva import calendario as reserva_bot
 
 pytestmark = pytest.mark.integracion
 
@@ -60,7 +61,7 @@ async def _evento(db, d):
 
 async def test_el_bot_guarda_su_id_si_el_turno_sigue_sin_evento(db_superuser, turno):
     await db_superuser.execute(
-        cambios_bot.SQL_GUARDAR_EVENTO, turno["booking"], turno["tenant"], "evento-del-bot", None
+        cambios_bot.SQL_GUARDAR_EVENTO, turno["booking"], turno["tenant"], "evento-del-bot", None, turno["prof"]
     )
     assert await _evento(db_superuser, turno) == "evento-del-bot"
 
@@ -71,7 +72,7 @@ async def test_el_bot_no_pisa_el_evento_que_guardo_el_enviador(db_superuser, tur
     )
     # el bot había leído "sin evento": su guardado no pisa el del enviador
     await db_superuser.execute(
-        cambios_bot.SQL_GUARDAR_EVENTO, turno["booking"], turno["tenant"], "evento-del-bot", None
+        cambios_bot.SQL_GUARDAR_EVENTO, turno["booking"], turno["tenant"], "evento-del-bot", None, turno["prof"]
     )
     assert await _evento(db_superuser, turno) == "evento-del-enviador"
 
@@ -80,7 +81,9 @@ async def test_el_bot_cambia_el_id_que_leyo_y_lo_borra_al_cancelar(db_superuser,
     await db_superuser.execute(
         "update public.bookings set google_calendar_event_id = 'viejo' where id = $1", turno["booking"]
     )
-    await db_superuser.execute(cambios_bot.SQL_GUARDAR_EVENTO, turno["booking"], turno["tenant"], None, "viejo")
+    await db_superuser.execute(
+        cambios_bot.SQL_GUARDAR_EVENTO, turno["booking"], turno["tenant"], None, "viejo", turno["prof"]
+    )
     assert await _evento(db_superuser, turno) is None
 
 
@@ -89,10 +92,31 @@ async def test_el_dashboard_no_pisa_el_evento_que_guardo_otro(db_superuser, turn
         "update public.bookings set google_calendar_event_id = 'evento-del-enviador' where id = $1", turno["booking"]
     )
     await db_superuser.execute(
-        turnos_dashboard.SQL_GUARDAR_EVENTO, turno["tenant"], turno["booking"], "evento-del-dashboard", None
+        turnos_dashboard.SQL_GUARDAR_EVENTO,
+        turno["tenant"],
+        turno["booking"],
+        "evento-del-dashboard",
+        None,
+        turno["prof"],
     )
     assert await _evento(db_superuser, turno) == "evento-del-enviador"
     await db_superuser.execute(
-        turnos_dashboard.SQL_GUARDAR_EVENTO, turno["tenant"], turno["booking"], "nuevo", "evento-del-enviador"
+        turnos_dashboard.SQL_GUARDAR_EVENTO,
+        turno["tenant"],
+        turno["booking"],
+        "nuevo",
+        "evento-del-enviador",
+        turno["prof"],
     )
     assert await _evento(db_superuser, turno) == "nuevo"
+
+
+async def test_ninguno_guarda_su_id_si_el_turno_ya_es_de_otra_persona(db_superuser, turno):
+    anterior = uuid.uuid4()  # la persona que se había leído; ahora el turno es de `turno["prof"]`
+    booking, tenant = turno["booking"], turno["tenant"]
+    await db_superuser.execute(cambios_bot.SQL_GUARDAR_EVENTO, booking, tenant, "del-bot", None, anterior)
+    await db_superuser.execute(reserva_bot._GUARDAR_EVENTO, booking, tenant, "de-la-reserva", anterior)
+    await db_superuser.execute(turnos_dashboard.SQL_GUARDAR_EVENTO, tenant, booking, "del-panel", None, anterior)
+    assert await _evento(db_superuser, turno) is None
+    await db_superuser.execute(reserva_bot._GUARDAR_EVENTO, booking, tenant, "de-la-reserva", turno["prof"])
+    assert await _evento(db_superuser, turno) == "de-la-reserva"

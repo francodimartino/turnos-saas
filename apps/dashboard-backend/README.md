@@ -516,6 +516,10 @@ obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/au
 `borrado_datos` (anonimizar un cliente) y `fallo_integracion` (Supabase Auth, Auth Admin API, Turnstile, Google
 Calendar, almacenamiento y base). Las respuestas HTTP no cambian. Ver `dashboard_backend/eventos.py`.
 
+## Pasar turnos a otra persona
+
+`GET /profesionales/{id}/turnos-futuros` y `POST /profesionales/{id}/turnos-futuros/pasar` (`reasignacion.py`, ARCHITECTURE.md §7.1). `POST /staff/{id}/desactivar` admite `{"deja_de_atender": true}`. El evento del calendario anterior queda anotado para borrarse en la transacción del traspaso, y un turno se pasa a lo sumo 5 veces por día (`tope_diario_de_traspasos`).
+
 ## Tests
 
 `pytest apps/dashboard-backend` (sin instalar nada ni exportar `PYTHONPATH`). Supabase Auth va simulado (tokens y

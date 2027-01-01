@@ -10,9 +10,10 @@ datos del cliente.
 import logging
 import uuid
 
-from platform_calendar import AccionSync, ErrorConfiguracionCalendar
+from platform_calendar import AccionSync, ErrorCalendar, ErrorConfiguracionCalendar
 from platform_tenancy import tenant_tx
-from turnos_negocio.calendario import evento_de_turno, id_evento_de_turno
+from turnos_negocio.calendario import evento_de_turno, id_para_crear
+from turnos_negocio.calendario_traspaso import retirar_del_anterior, ya_es_de_otra_persona
 
 from turnos_bot.compartido import accion_de_calendario
 from turnos_bot.despachador import AccionPosterior, Recursos
@@ -21,7 +22,7 @@ from turnos_bot.identidad.calendario import fabrica_calendario_deshabilitada
 logger = logging.getLogger("bot.reserva.calendario")
 
 _LEER_BOOKING = """
-select b.id, b.status, b.professional_id, b.google_calendar_event_id,
+select b.id, b.status, b.professional_id, b.google_calendar_event_id, b.calendar_id_traspaso,
        lower(b.time_range) as inicio, upper(b.time_range) as fin,
        s.name as servicio, ec.name as cliente
 from public.bookings b
@@ -33,13 +34,16 @@ where b.id = $1 and b.tenant_id = $2
 # `is null`: si otra sincronización ya guardó un evento, no se pisa.
 _GUARDAR_EVENTO = (
     "update public.bookings set google_calendar_event_id = $3 "
-    "where id = $1 and tenant_id = $2 and google_calendar_event_id is null"
+    "where id = $1 and tenant_id = $2 and google_calendar_event_id is null and professional_id = $4"
 )
+_EVENTO_GUARDADO = "select google_calendar_event_id from public.bookings where tenant_id = $1 and id = $2"
 
 
 async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uuid.UUID, cliente_http) -> None:
     fabrica = recursos.fabrica_calendario or fabrica_calendario_deshabilitada
     # El almacén de secretos usa la conexión: la transacción con el contexto de tenant sigue abierta.
+    # El error se relanza afuera: dentro, el ROLLBACK se llevaría lo anotado para limpiar.
+    fallo = None
     async with tenant_tx(recursos.pool, tenant_id) as conn:
         fila = await conn.fetchrow(_LEER_BOOKING, booking_id, tenant_id)
         if fila is None or fila["status"] != "confirmed" or fila["google_calendar_event_id"]:
@@ -49,17 +53,33 @@ async def _sincronizar(recursos: Recursos, tenant_id: uuid.UUID, booking_id: uui
         except ErrorConfiguracionCalendar:
             logger.warning("calendario_no_configurado")
             return
+        propio = id_para_crear(booking_id, fila["calendar_id_traspaso"])  # el mismo que usan el dashboard y el enviador
         evento = evento_de_turno(
             servicio=fila["servicio"],
             cliente_nombre=fila["cliente"],
             cliente_anonimizado=False,
             inicio=fila["inicio"],
             fin=fila["fin"],
-            id_a_crear=id_evento_de_turno(booking_id),  # el mismo id que usan el dashboard y el enviador
+            id_a_crear=propio,
         )
-        resultado = await servicio.sincronizar_evento(fila["professional_id"], evento)
-        if resultado.accion is AccionSync.CREADO and resultado.event_id:
-            await conn.execute(_GUARDAR_EVENTO, booking_id, tenant_id, resultado.event_id)
+        persona = fila["professional_id"]
+        try:
+            resultado = await servicio.sincronizar_evento(persona, evento)
+        except ErrorCalendar as error:
+            # Google pudo crearlo aunque la respuesta no haya llegado.
+            if await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona):
+                await retirar_del_anterior(conn, servicio, tenant_id, booking_id, persona, propio)
+            fallo = error
+        else:
+            if resultado.accion is AccionSync.CREADO and resultado.event_id:
+                hecho = await conn.execute(_GUARDAR_EVENTO, booking_id, tenant_id, resultado.event_id, persona)
+                sobra = await ya_es_de_otra_persona(conn, tenant_id, booking_id, persona)
+                if not sobra and hecho == "UPDATE 0":
+                    sobra = await conn.fetchval(_EVENTO_GUARDADO, tenant_id, booking_id) != resultado.event_id
+                if sobra:
+                    await retirar_del_anterior(conn, servicio, tenant_id, booking_id, persona, resultado.event_id)
+    if fallo is not None:
+        raise fallo
 
 
 def sincronizar_reserva(tenant_id: uuid.UUID, booking_id: uuid.UUID) -> AccionPosterior:

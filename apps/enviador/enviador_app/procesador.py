@@ -84,16 +84,19 @@ from platform_notifications import (
 )
 from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
+from turnos_dominio.lista_espera import generar_clave_de_enlace, huella_de_clave_de_enlace
 from turnos_negocio import (
     ASUNTO_TURNOS_CANCELADOS,
     PLANTILLA_SINCRONIZACION_CALENDARIO,
     PLANTILLA_TURNO_CANCELADO,
+    PLANTILLA_TURNO_REASIGNADO,
     PLANTILLA_TURNO_RECHAZADO,
     ParametrosDeAvisoInvalidos,
     TurnosCanceladosInvalidos,
     asunto_aviso_turno,
     asunto_con_negocio,
     mensaje_aviso_turno,
+    mensaje_reasignacion,
     mensaje_turnos_cancelados,
     turnos_de_params,
     validar_parametros_del_aviso,
@@ -237,8 +240,10 @@ class ProcesadorOutbox:
         google: ConfigGoogle | None = None,
         plazo_calendario_seg: float = PLAZO_CALENDARIO_SEG,
         sincronizador: SincronizadorCalendario | None = None,
+        origen_web: str | None = None,
     ) -> None:
         self._pool = pool
+        self._origen_web = origen_web
         self._cliente_http = cliente_http
         self._cliente_email = cliente_email
         self._base_url_telegram = base_url_telegram
@@ -373,6 +378,27 @@ class ProcesadorOutbox:
         )
         return await self._descartar(fila, MOTIVO_PAYLOAD_INVALIDO)
 
+    async def _texto_de_reasignacion(self, fila: Any, turno: Any, negocio: str | None) -> str | None:
+        """El aviso de cambio de persona con lo vigente ahora, o `None` si ya no hay nada que avisar. El enlace privado
+        se crea acá: el token no queda guardado (solo su huella)."""
+        token = generar_clave_de_enlace() if self._origen_web else None
+        huella = huella_de_clave_de_enlace(token) if token else None
+        async with tenant_tx(self._pool, fila["tenant_id"]) as conn:
+            datos = await conn.fetchrow("select * from public.reasignacion_de_outbox($1, $2)", fila["id"], huella)
+        if datos is None or not datos["vigente"]:
+            return None
+        enlace = f"{self._origen_web}/{datos['slug']}/turno#{token}" if token and datos["slug"] else None
+        if enlace is None:
+            log.warning("aviso_sin_direccion_publica", extra={"outbox_id": str(fila["id"])})
+        return mensaje_reasignacion(
+            inicio=turno["starts_at"],
+            profesional=turno["professional_name"],
+            anterior=datos["anterior"],
+            anterior_activo=datos["anterior_activo"] is not False,
+            negocio=negocio,
+            enlace=enlace,
+        )
+
     async def procesar(self, fila: Any, credenciales: CredencialesDelLote) -> SalidaFila:
         try:
             parametros = validar_parametros_del_aviso(fila)
@@ -402,6 +428,11 @@ class ProcesadorOutbox:
                     "motivo": "negocio_sin_nombre",
                 },
             )
+        reasignado = fila["template"] == PLANTILLA_TURNO_REASIGNADO
+        if reasignado:
+            texto_reasignado = await self._texto_de_reasignacion(fila, turno, negocio)
+            if texto_reasignado is None:
+                return await self._descartar(fila, "reasignacion_no_vigente")
         try:
             agrupados = turnos_de_params(parametros.servicios, parametros.turnos)
         except TurnosCanceladosInvalidos:
@@ -410,6 +441,8 @@ class ProcesadorOutbox:
             return await self._descartar_por_payload(fila, ParametrosDeAvisoInvalidos(["turnos"]))
         if agrupados is not None:
             texto = mensaje_turnos_cancelados(agrupados)
+        elif reasignado:
+            texto = str(texto_reasignado)
         else:
             individual = mensaje_aviso_turno(
                 fila["template"],
@@ -582,6 +615,8 @@ class ProcesadorOutbox:
             return SalidaFila("enviada" if cerrada else "cerrada", None, [exito])
         try:
             resultado = await self._sincronizador.sincronizar(fila)
+        except ParametrosDeAvisoInvalidos as invalido:
+            return await self._descartar_por_payload(fila, invalido)
         except FalloCalendario as fallo:
             return await self._fallo_de_calendario(fila, fallo)
         except Exception as error:  # noqa: BLE001 - un error inesperado se trata como un fallo transitorio de Calendar

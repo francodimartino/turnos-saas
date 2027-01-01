@@ -22,6 +22,11 @@ import unicodedata
 from datetime import datetime
 from typing import Any
 
+from turnos_negocio.reasignacion import (
+    ASUNTO_TURNO_REASIGNADO,
+    PLANTILLA_TURNO_REASIGNADO,
+    mensaje_reasignacion,
+)
 from turnos_negocio.zona import ZONA_HORARIA
 
 PLANTILLA_VENCIMIENTO = "turno_vencido"
@@ -112,6 +117,7 @@ ASUNTOS_AVISO = {
     PLANTILLA_CAMBIO_HORARIO_RECHAZADO: "Tu cambio de horario no fue aprobado",
     PLANTILLA_CAMBIO_HORARIO_VENCIDO: "Tu pedido de cambio de horario venció",
     PLANTILLA_CAMBIO_HORARIO_VENCIDO_CANCELADO: "Tu turno fue cancelado: venció tu cambio de horario",
+    PLANTILLA_TURNO_REASIGNADO: ASUNTO_TURNO_REASIGNADO,
     PLANTILLA_AVISO_NEGOCIO_RESERVA: "Nueva reserva",
     PLANTILLA_AVISO_NEGOCIO_CANCELACION: "Se canceló un turno",
     PLANTILLA_AVISO_NEGOCIO_MOVIMIENTO: "Se movió un turno",
@@ -204,7 +210,7 @@ def plantillas_conocidas() -> frozenset[str]:
     sin las de cambio."""
     return frozenset(
         {PLANTILLA_VENCIMIENTO, PLANTILLA_RESERVA_CONFIRMADA, PLANTILLA_RESERVA_PENDIENTE, *PLANTILLAS_DASHBOARD}
-    )
+    ) | {PLANTILLA_TURNO_REASIGNADO}
 
 
 def plantillas_cliente() -> frozenset[str]:
@@ -244,6 +250,8 @@ def mensaje_aviso_turno(
     Reproduce los textos que mandan el dashboard y el bot en el envío inmediato y arma los del cambio de horario y
     los del negocio (en esos, un `profesional` ausente se dice "el profesional"); nunca lleva datos del cliente.
     """
+    if plantilla == PLANTILLA_TURNO_REASIGNADO:
+        return mensaje_reasignacion(inicio=inicio, profesional=profesional, negocio=negocio)
     if plantilla == PLANTILLA_VENCIMIENTO:
         return mensaje_vencimiento(inicio, servicio)
     if plantilla in PLANTILLAS_DASHBOARD:

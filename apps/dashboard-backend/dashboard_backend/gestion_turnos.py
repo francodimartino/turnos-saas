@@ -196,7 +196,7 @@ class EstadoDesconocido(ErrorTurno):
 
 
 async def _cargar(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> Any:
-    fila = await conn.fetchrow(t.SQL_TURNO, tenant_id, turno_id)
+    fila = await t.leer_bloqueado(conn, tenant_id, turno_id)
     if fila is None:
         raise TurnoNoEncontrado
     return fila
@@ -217,7 +217,7 @@ async def autorizar_y_cargar(
         await verificar_permiso(conn, sesion, PERMISO_GESTIONAR)
     except PermisoDenegado:
         if profesional_vinculado:
-            fila = await conn.fetchrow(t.SQL_TURNO, sesion.tenant_id, turno_id)
+            fila = await t.leer_bloqueado(conn, sesion.tenant_id, turno_id)
             if fila is not None and fila["professional_auth_user_id"] == sesion.user_id:
                 return fila
         raise
@@ -562,7 +562,7 @@ async def cancelar_en_bloque(
     confirmadas: list[Any] = []
     omitidas = 0
     for id_turno in sorted(f["id"] for f in filas):  # siempre en el mismo orden: dos pedidos a la vez no se traban
-        fila = await conn.fetchrow(t.SQL_TURNO, sesion.tenant_id, id_turno)  # bloquea el turno hasta el COMMIT
+        fila = await t.leer_bloqueado(conn, sesion.tenant_id, id_turno)  # bloquea el turno hasta el COMMIT
         if fila is None or fila["status"] not in ("pending", "confirmed") or fila["start_at"] <= ahora:
             omitidas += 1
             continue

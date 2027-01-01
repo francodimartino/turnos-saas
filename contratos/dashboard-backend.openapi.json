@@ -249,6 +249,26 @@
         "title": "AparienciaParche",
         "type": "object"
       },
+      "Asignacion": {
+        "properties": {
+          "profesional_id": {
+            "format": "uuid",
+            "title": "Profesional Id",
+            "type": "string"
+          },
+          "turno_id": {
+            "format": "uuid",
+            "title": "Turno Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turno_id",
+          "profesional_id"
+        ],
+        "title": "Asignacion",
+        "type": "object"
+      },
       "AsignacionOut": {
         "properties": {
           "confirmation_mode": {
@@ -314,6 +334,17 @@
           "canales"
         ],
         "title": "AvisosOut",
+        "type": "object"
+      },
+      "BajaStaff": {
+        "properties": {
+          "deja_de_atender": {
+            "default": false,
+            "title": "Deja De Atender",
+            "type": "boolean"
+          }
+        },
+        "title": "BajaStaff",
         "type": "object"
       },
       "BloqueoIn": {
@@ -2024,6 +2055,19 @@
         "title": "EstadoCalendarOut",
         "type": "object"
       },
+      "EstadoCalendarioOut": {
+        "properties": {
+          "estado": {
+            "title": "Estado",
+            "type": "string"
+          }
+        },
+        "required": [
+          "estado"
+        ],
+        "title": "EstadoCalendarioOut",
+        "type": "object"
+      },
       "EstadoStaffOut": {
         "properties": {
           "id": {
@@ -2628,6 +2672,25 @@
         "title": "NegociosOut",
         "type": "object"
       },
+      "NoPasadoOut": {
+        "properties": {
+          "motivo": {
+            "title": "Motivo",
+            "type": "string"
+          },
+          "turno_id": {
+            "format": "uuid",
+            "title": "Turno Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turno_id",
+          "motivo"
+        ],
+        "title": "NoPasadoOut",
+        "type": "object"
+      },
       "OwnerCuerpo": {
         "properties": {
           "is_owner": {
@@ -2704,6 +2767,104 @@
           "created_at"
         ],
         "title": "PackOut",
+        "type": "object"
+      },
+      "PasadoOut": {
+        "properties": {
+          "aviso": {
+            "title": "Aviso",
+            "type": "string"
+          },
+          "calendario": {
+            "$ref": "#/components/schemas/EstadoCalendarioOut"
+          },
+          "calendario_anterior": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendario Anterior"
+          },
+          "profesional_id": {
+            "format": "uuid",
+            "title": "Profesional Id",
+            "type": "string"
+          },
+          "profesional_name": {
+            "title": "Profesional Name",
+            "type": "string"
+          },
+          "turno_id": {
+            "format": "uuid",
+            "title": "Turno Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turno_id",
+          "profesional_id",
+          "profesional_name",
+          "calendario",
+          "calendario_anterior",
+          "aviso"
+        ],
+        "title": "PasadoOut",
+        "type": "object"
+      },
+      "PasarOut": {
+        "properties": {
+          "no_pasados": {
+            "items": {
+              "$ref": "#/components/schemas/NoPasadoOut"
+            },
+            "title": "No Pasados",
+            "type": "array"
+          },
+          "pasados": {
+            "items": {
+              "$ref": "#/components/schemas/PasadoOut"
+            },
+            "title": "Pasados",
+            "type": "array"
+          },
+          "restantes": {
+            "title": "Restantes",
+            "type": "integer"
+          },
+          "tope": {
+            "title": "Tope",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pasados",
+          "no_pasados",
+          "restantes",
+          "tope"
+        ],
+        "title": "PasarOut",
+        "type": "object"
+      },
+      "PasarTurnos": {
+        "properties": {
+          "asignaciones": {
+            "items": {
+              "$ref": "#/components/schemas/Asignacion"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Asignaciones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asignaciones"
+        ],
+        "title": "PasarTurnos",
         "type": "object"
       },
       "PedidoEnEsperaOut": {
@@ -2881,6 +3042,25 @@
           "permission_keys"
         ],
         "title": "PermisosStaffOut",
+        "type": "object"
+      },
+      "PersonaOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PersonaOut",
         "type": "object"
       },
       "ProfesionalEnAgendaOut": {
@@ -4533,6 +4713,73 @@
         "title": "TurnoDetalleOut",
         "type": "object"
       },
+      "TurnoFuturoOut": {
+        "properties": {
+          "cambio_pendiente": {
+            "title": "Cambio Pendiente",
+            "type": "boolean"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "end_at": {
+            "format": "date-time",
+            "title": "End At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pueden_tomarlo": {
+            "items": {
+              "$ref": "#/components/schemas/PersonaOut"
+            },
+            "title": "Pueden Tomarlo",
+            "type": "array"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "start_at",
+          "end_at",
+          "status",
+          "service_id",
+          "service_name",
+          "customer_name",
+          "cambio_pendiente",
+          "pueden_tomarlo"
+        ],
+        "title": "TurnoFuturoOut",
+        "type": "object"
+      },
       "TurnoListadoOut": {
         "properties": {
           "booking_pack_id": {
@@ -4752,6 +4999,32 @@
           "start_at"
         ],
         "title": "TurnoSinConfirmarOut",
+        "type": "object"
+      },
+      "TurnosFuturosOut": {
+        "properties": {
+          "tope": {
+            "title": "Tope",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "turnos": {
+            "items": {
+              "$ref": "#/components/schemas/TurnoFuturoOut"
+            },
+            "title": "Turnos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "tope",
+          "turnos"
+        ],
+        "title": "TurnosFuturosOut",
         "type": "object"
       },
       "UnionAnticipadaOut": {
@@ -7399,6 +7672,157 @@
         ]
       }
     },
+    "/profesionales/{profesional_id}/turnos-futuros": {
+      "get": {
+        "operationId": "turnos_futuros_profesionales__profesional_id__turnos_futuros_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profesional_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profesional Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "desde",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Desde",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "turno_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Turno Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnosFuturosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Turnos Futuros"
+      }
+    },
+    "/profesionales/{profesional_id}/turnos-futuros/pasar": {
+      "post": {
+        "operationId": "pasar_profesionales__profesional_id__turnos_futuros_pasar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profesional_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profesional Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasarTurnos"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido."
+          }
+        },
+        "summary": "Pasar"
+      }
+    },
     "/profesionales/{professional_id}/calendar": {
       "delete": {
         "operationId": "desconectar_profesionales__professional_id__calendar_delete",
@@ -8122,6 +8546,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BajaStaff"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Datos"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

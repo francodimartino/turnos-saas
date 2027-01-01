@@ -49,12 +49,14 @@ class Conn(TransaccionPorExecute):
             if self._base.falla_regla is not None:
                 raise self._base.falla_regla
             self._base.consultas_de_regla.append(args[1])
+            self._base.conexiones_de_la_regla.append(args[2])
             self._base.consultas_con_negocio.append((args[0], args[1]))
             if args[1] in self._base.turnos_vigentes:  # la base dice qué hacer con el evento
                 return "vigente"
             return "borrar" if args[1] in self._base.turnos_cancelados else "anonimizar"
         if "record_calendar_scrub_result" in sql:
-            tenant, evento, resuelta, motivo = args
+            tenant, evento, resuelta, motivo, conexion = args
+            self._base.conexiones_registradas.append((evento, conexion))
             if evento in self._base.registro_falla:
                 raise self._base.registro_falla[evento]
             self._base.registros.append((tenant, evento, resuelta, motivo))
@@ -76,6 +78,8 @@ class Base:
         self.falla_regla = None
         self.consultas_con_negocio = []
         self.consultas_de_regla = []
+        self.conexiones_de_la_regla = []
+        self.conexiones_registradas = []
         self.tomadas = 0
 
     @asynccontextmanager
@@ -164,6 +168,17 @@ async def test_limpia_y_registra_resuelta_por_cada_pendiente():
     assert [(x[1], x[2], x[3]) for x in base.registros] == [("e1", True, None), ("e2", True, None)]
     assert [e for _, e in llamadas] == ["e1", "e2"]
     assert rep.mensajes == [] and rep.excepciones == []
+
+
+async def test_la_regla_y_el_resultado_van_con_la_conexion_de_cada_pendiente():
+    filas = [_fila("e1"), {**_fila("e1"), "integration_id": uuid.uuid4()}]  # el mismo id en dos calendarios
+    base, fabrica, _, rep = _armar(filas)
+
+    await _correr(base, fabrica, rep)
+
+    conexiones = [f["integration_id"] for f in filas]
+    assert base.conexiones_de_la_regla == conexiones
+    assert base.conexiones_registradas == [("e1", c) for c in conexiones]
 
 
 async def test_sin_pendientes_no_llama_a_google_ni_registra():

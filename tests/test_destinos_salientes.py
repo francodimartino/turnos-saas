@@ -38,6 +38,8 @@ ENLACES_PARA_PERSONAS = {
     ("apps/dashboard-backend/dashboard_backend/textos_mensajes.py", "wa.me"),
     # origen de la web pública (configurable con WEB_ORIGIN) para los enlaces que van dentro del mensaje
     ("apps/dashboard-backend/dashboard_backend/config.py", "agendemos.ar"),
+    # la misma, para el enlace del aviso de cambio de persona que manda el enviador
+    ("apps/enviador/enviador_app/config.py", "agendemos.ar"),
 }
 
 
