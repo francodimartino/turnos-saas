@@ -611,6 +611,9 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000000941
 -- descarta, aunque el turno guarde el id y el profesional tenga otra cuenta conectada.
 grant platform_admin to current_user with inherit false, set true;
 insert into public.tenants (id, name, slug) values ('00000000-0000-0000-0000-000000009414', 'D', 'fuerza-d');
+-- El disparador diferido del retiro corre al insertarlo, como al confirmar su transacción: antes de que exista la
+-- limpieza pendiente, y sin dejar eventos en cola que impidan devolver la propiedad de las tablas.
+set constraints public.calendar_retiros_toma_limpiezas immediate;
 do $$ begin
   perform set_config('app.current_tenant_id', '00000000-0000-0000-0000-000000009414', true);
   insert into public.professionals (id, tenant_id, name)
