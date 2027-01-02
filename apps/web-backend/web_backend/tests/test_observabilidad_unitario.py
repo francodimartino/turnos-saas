@@ -14,6 +14,7 @@ import sentry_sdk
 from sentry_sdk.transport import Transport
 from turnos_observabilidad import configurar_logging
 from turnos_observabilidad.logs import CAMPOS_EXTRA_PERMITIDOS
+from turnos_observabilidad.testing import apariciones
 
 from web_backend import app as modulo_app
 from web_backend.tests.soporte import (
@@ -30,7 +31,8 @@ PAQUETE = Path(modulo_app.__file__).resolve().parent
 
 # Lo que una persona manda a la web o recibe de ella: ninguno de estos valores puede salir por logs ni por Sentry.
 EMAIL = "ana.perez@ejemplo.test"
-CODIGO = "493817"
+# Con letras fuera del hexadecimal: solo con dígitos puede aparecer por azar en un UUID, un id de Sentry o una hora.
+CODIGO = "ZQ493817"
 TOKEN = "sesion-" + secrets.token_hex(6)  # distinto en cada corrida: no es una credencial real
 IP = "203.0.113.77"
 NOMBRE = "Ana Perez Gomez"
@@ -104,8 +106,17 @@ def _sin_secretos(texto: str) -> None:
 _PEDAZOS_DEL_TELEFONO = re.compile(r"5555[\s.-]?0123|11[\s.-]?5555")
 
 
+# Lo que se genera al azar en un log o en un evento de Sentry y puede traer esos dígitos: UUID, ids hexadecimales
+# largos (con alguna letra: una racha de solo dígitos se sigue mirando) y horas.
+_AL_AZAR = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    r"|\b(?=\d*[a-f])[0-9a-f]{16,}\b"
+    r"|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?"
+)
+
+
 def _sin_telefono(texto: str) -> None:
-    hallado = _PEDAZOS_DEL_TELEFONO.search(texto)
+    hallado = _PEDAZOS_DEL_TELEFONO.search(_AL_AZAR.sub(" ", texto))
     assert hallado is None, f"salió parte del teléfono: {hallado.group(0)!r}"
 
 
@@ -436,8 +447,11 @@ async def test_el_flujo_de_acceso_no_deja_email_codigo_token_ip_ni_captcha_en_lo
     salida = logs.getvalue()
     assert '"message": "peticion"' in salida
     _sin_secretos(salida)
-    for valor in (*secretos.values(), IP, IP_CORTA, EMAIL.upper(), "ana.perez", "Perez"):
+    for valor in (secretos["token"], IP, IP_CORTA, EMAIL.upper(), "ana.perez", "Perez"):
         assert valor not in salida, valor
+    # los códigos son de seis dígitos: se buscan sin mirar horas ni identificadores, que pueden traerlos por azar
+    for codigo in (secretos["codigo"], secretos["equivocado"]):
+        assert apariciones(codigo, *salida.splitlines()) == []
     peticiones = [x for x in _lineas(logs) if x["message"] == "peticion"]
     assert {x["ruta"] for x in peticiones} >= {
         "/negocios/sol/codigos",

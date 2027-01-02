@@ -9,6 +9,7 @@ import pytest
 from turnos_observabilidad import PII_CAMPOS, configurar_logging, sentry_before_send
 from turnos_observabilidad.logs import CAMPOS_EXTRA_PERMITIDOS
 from turnos_observabilidad.pii import limpiar_texto
+from turnos_observabilidad.testing import apariciones
 
 CAMPOS_WEB = ("email", "codigo", "token", "ip")
 
@@ -41,8 +42,11 @@ def test_los_logs_no_emiten_los_campos_de_la_web_ni_con_extra():
         "evento", extra={"email": "ana@ejemplo.test", "codigo": "123456", "token": "abc", "ip": "203.0.113.9"}
     )
     salida = buf.getvalue()
-    for secreto in ("ana@ejemplo.test", "123456", "abc", "203.0.113.9"):
+    for secreto in ("ana@ejemplo.test", "203.0.113.9"):
         assert secreto not in salida
+    # cortos: se buscan sin mirar la hora ni los identificadores, que pueden traerlos por azar
+    for secreto in ("123456", "abc"):
+        assert apariciones(secreto, salida) == []
 
 
 @pytest.mark.parametrize(

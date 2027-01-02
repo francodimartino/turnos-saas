@@ -507,7 +507,8 @@ async def test_un_codigo_incorrecto_deja_el_evento_y_la_auditoria_como_en_el_ing
     (fallo,) = eventos.de("mfa_fallido")
     assert (fallo["motivo"], fallo.get("tenant_id")) == ("codigo_mfa_invalido", None)
     assert fallo["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, e.user_id))
-    sin_datos_personales(fallo, EMAIL, FUERTE, "987654", FACTOR)
+    sin_datos_personales(fallo, EMAIL, FUERTE, FACTOR)
+    assert apariciones("987654", fallo) == []
     (fila,) = e.pool.conn.auditoria
     assert "auth_mfa_failed" in fila and "codigo_mfa_invalido" in str(fila)
     assert str(e.tenant_id) in str(fila) or str(e.user_id) in str(fila)
