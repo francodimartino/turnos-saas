@@ -57,9 +57,9 @@ select is_empty(  -- 6
 select is_empty(  -- 7
   $$select r from unnest(array['dashboard_service', 'platform_admin_readonly', 'bot_service', 'purge_job',
                                'scheduler_job', 'anon', 'authenticated', 'service_role']) r
-     where has_column_privilege(r, 'public.tenant_users', 'pending_invite_email', 'INSERT')
+     where (r <> 'dashboard_service' and has_column_privilege(r, 'public.tenant_users', 'pending_invite_email', 'INSERT'))
         or has_column_privilege(r, 'public.tenant_users', 'pending_invite_email', 'UPDATE')$$,
-  'ningún otro rol puede escribir la columna');
+  'ningún otro rol puede escribir la columna; dashboard_service solo la inserta (invitación sin cuenta, §2.9)');
 
 -- lo que el dashboard y el readonly ya leían sigue disponible (columna a columna)
 select is_empty(  -- 8

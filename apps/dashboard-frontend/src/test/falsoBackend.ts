@@ -32,6 +32,8 @@ function porOmision(clave: string): RespuestaFalsa[] | undefined {
   // Desactivar una cuenta mira si alguien atiende con ella.
   if (clave === "GET /profesionales") return [{ cuerpo: [] }];
   if (clave === "GET /agenda") return [{ cuerpo: { profesionales: [] } }];
+  // Lo piden las pantallas sin negocio y Mi cuenta: sin invitaciones pendientes, salvo que el test diga otra cosa.
+  if (clave === "GET /auth/invitaciones") return [{ cuerpo: { invitaciones: [] } }];
   if (/^GET \/turnos\/[^/]+$/.test(clave)) return [{ cuerpo: { notas: null } }];
   return undefined;
 }

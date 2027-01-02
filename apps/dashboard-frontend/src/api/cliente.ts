@@ -71,7 +71,7 @@ async function errorDeRespuesta(r: Response): Promise<ErrorApi> {
 }
 
 /** Rutas de `/auth/` que sí renuevan ante un 401: el resto (login, MFA, invitación, logout, refrescar) no. */
-const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/cuenta", "/auth/negocios"]);
+const RUTAS_AUTH_CON_REFRESH = new Set(["/auth/sesion", "/auth/cuenta", "/auth/negocios", "/auth/invitaciones"]);
 const PREFIJOS_AUTH_CON_REFRESH = ["/auth/negocios/", "/auth/invitaciones/"];
 
 function dispararRefresh(ruta: string): boolean {
