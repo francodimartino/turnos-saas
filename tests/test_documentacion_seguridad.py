@@ -1162,11 +1162,13 @@ def _riesgos(titulo: str) -> str:
     return _leer("modelo-amenazas.md").split(f"### {titulo}")[1].split("\n### ")[0]
 
 
-def test_las_decisiones_del_dueno_llevan_fecha_y_lo_no_confirmado_queda_aparte():
-    aceptados = _riesgos("Aceptados por el dueño del producto el 1/1/2027")
-    for pendiente in ("teléfono sin permiso", "Pedidos de código"):
-        assert pendiente not in aceptados, pendiente
-        assert pendiente in _riesgos("A confirmar por el dueño del producto"), pendiente
+def test_las_decisiones_del_dueno_llevan_su_fecha_y_lo_no_ratificado_queda_aparte():
+    aceptados = _riesgos("Aceptados por el dueño del producto")
+    filas = [x for x in aceptados.splitlines() if x.startswith("| ") and not x.startswith("| Riesgo |")]
+    assert filas and all(re.search(r"\| [12]/1/2027 \|", x) for x in filas)
+    codigos = next(x for x in filas if x.startswith("| Pedidos de código"))
+    assert "sin un máximo" in codigos and "| 2/1/2027 | Cada 90 días |" in codigos
+    assert "A confirmar por el dueño" not in _leer("modelo-amenazas.md")
     limites = _riesgos("Límites conocidos que señala la revisión de seguridad, sin ratificar por el dueño")
     assert "1/1/2027" in limites and "todavía no los ratificó" in limites
 

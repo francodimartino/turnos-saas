@@ -187,27 +187,18 @@ Se protege: los teléfonos y nombres de los clientes, sus turnos, los horarios q
 - **Las casillas `seguridad@` y `hola@` dependen de un proveedor todavía sin definir** (ver [`inventario-activos.md`](inventario-activos.md)): hasta entonces es un riesgo abierto, a completar.
 - **Un backup restaurado trae de vuelta lo borrado** (cuando existan backups). Se mitiga con el procedimiento de reaplicación.
 
-### Aceptados por el dueño del producto el 1/1/2027
+### Aceptados por el dueño del producto
 
-| Riesgo | Consecuencia | Qué lo acota | Revisión |
-|---|---|---|---|
-| Al conectar Google Calendar por primera vez, o al reconectar la misma cuenta de Google, no se cargan los turnos ya agendados | El calendario arranca incompleto. No es un riesgo de seguridad | El panel sigue siendo la fuente de verdad; al cambiar de cuenta, en cambio, los turnos futuros confirmados pasan al calendario nuevo | Sin plazo fijo |
-| La invitación enviada a un email anterior queda pendiente | Quien tenga ese email confirmado puede aceptarla, con los permisos de esa invitación, mientras no se retire | Se ve en Equipo y el owner la retira si no corresponde (sección 4) | Sin plazo fijo |
-| Quien ya pasó sus turnos a otra persona solo se desactiva, no se elimina | Su nombre se conserva en el historial | La baja le quita el acceso | Sin plazo fijo |
-| A quien fue dado de baja se lo reactiva, no se lo vuelve a invitar con el mismo email | Ese email sigue ocupado en ese negocio | Reactivar deja la pertenencia pendiente de que la persona vuelva a aceptar | Sin plazo fijo |
-| Las claves de servicio se cambian cada 90 días | Una clave de servicio filtrada sin que nadie lo note sirve, como mucho, hasta el cambio siguiente | Ante una sospecha se rota enseguida. Las que quedan fuera del plazo dicen por qué ([`claves.md`](claves.md)) | Cada 90 días |
-| El captcha de Cloudflare se carga sin verificación de integridad (SRI) | Si el script que publica Cloudflare fuera alterado, el navegador lo ejecutaría igual. No se puede fijar una versión: Cloudflare lo actualiza sin avisar y fijarlo cortaría el ingreso y el pedido del código | La CSP solo admite scripts propios y de `challenges.cloudflare.com` ([`docs/deploy.md`](../deploy.md), "Captcha: excepción de SRI") | Cada 90 días |
-| La búsqueda de clientes viaja en la dirección del pedido | El nombre, teléfono o email buscado puede quedar en los registros de un intermediario que guarde direcciones completas | Va cifrada en el camino y nuestros registros no la guardan. Qué guardan los proveedores se comprueba en el deploy | Cada 90 días |
-
-### A confirmar por el dueño del producto
-
-El 1/1/2027 se le presentaron con una descripción que no era exacta. Hasta que confirme con esta, no cuentan como
-aceptados.
-
-| Riesgo | Consecuencia | Qué lo acota | Revisión propuesta |
-|---|---|---|---|
-| Se puede dar por comprobado un teléfono sin permiso de ver turnos | Quien edita clientes puede comprobar, dentro de su negocio, si un número que adivina es el de una ficha | Exige `manage_customers` y la respuesta no entrega los datos de la ficha a quien no tiene `view_bookings`. Solo queda auditado el cambio de la marca: los intentos fallidos y los aciertos sobre un número ya comprobado no quedan en la auditoría | Sin plazo fijo |
-| Pedidos de código con el email de otra persona la dejan sin códigos nuevos | Con 10 pedidos con un mismo email (5 en un mismo negocio) dentro de 15 minutos, esa persona no recibe códigos. Los 15 minutos son la ventana del tope, no un máximo del bloqueo: mientras sigan los pedidos se puede renovar | El tope evita que le llenen la casilla. Lo frenan el captcha en cada pedido y el tope por IP | Cada 90 días |
+| Riesgo | Consecuencia | Qué lo acota | Aceptado | Revisión |
+|---|---|---|---|---|
+| Al conectar Google Calendar por primera vez, o al reconectar la misma cuenta de Google, no se cargan los turnos ya agendados | El calendario arranca incompleto. No es un riesgo de seguridad | El panel sigue siendo la fuente de verdad; al cambiar de cuenta, en cambio, los turnos futuros confirmados pasan al calendario nuevo | 1/1/2027 | Sin plazo fijo |
+| La invitación enviada a un email anterior queda pendiente | Quien tenga ese email confirmado puede aceptarla, con los permisos de esa invitación, mientras no se retire | Se ve en Equipo y el owner la retira si no corresponde (sección 4) | 1/1/2027 | Sin plazo fijo |
+| Quien ya pasó sus turnos a otra persona solo se desactiva, no se elimina | Su nombre se conserva en el historial | La baja le quita el acceso | 1/1/2027 | Sin plazo fijo |
+| A quien fue dado de baja se lo reactiva, no se lo vuelve a invitar con el mismo email | Ese email sigue ocupado en ese negocio | Reactivar deja la pertenencia pendiente de que la persona vuelva a aceptar | 1/1/2027 | Sin plazo fijo |
+| Las claves de servicio se cambian cada 90 días | Una clave de servicio filtrada sin que nadie lo note sirve, como mucho, hasta el cambio siguiente | Ante una sospecha se rota enseguida. Las que quedan fuera del plazo dicen por qué ([`claves.md`](claves.md)) | 1/1/2027 | Cada 90 días |
+| El captcha de Cloudflare se carga sin verificación de integridad (SRI) | Si el script que publica Cloudflare fuera alterado, el navegador lo ejecutaría igual. No se puede fijar una versión: Cloudflare lo actualiza sin avisar y fijarlo cortaría el ingreso y el pedido del código | La CSP solo admite scripts propios y de `challenges.cloudflare.com` ([`docs/deploy.md`](../deploy.md), "Captcha: excepción de SRI") | 1/1/2027 | Cada 90 días |
+| La búsqueda de clientes viaja en la dirección del pedido | El nombre, teléfono o email buscado puede quedar en los registros de un intermediario que guarde direcciones completas | Va cifrada en el camino y nuestros registros no la guardan. Qué guardan los proveedores se comprueba en el deploy | 1/1/2027 | Cada 90 días |
+| Pedidos de código con el email de otra persona la dejan sin códigos nuevos | Con 10 pedidos con un mismo email (5 en un mismo negocio) dentro de 15 minutos, esa persona no recibe códigos. Los 15 minutos son la ventana del tope, no un máximo del bloqueo: mientras sigan los pedidos se renueva, sin un máximo. No se filtra ningún dato | El tope evita que le llenen la casilla. Lo frenan el captcha en cada pedido y el tope por IP | 2/1/2027 | Cada 90 días |
 
 ### Límites conocidos que señala la revisión de seguridad, sin ratificar por el dueño
 
