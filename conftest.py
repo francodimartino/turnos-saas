@@ -14,6 +14,7 @@ import faulthandler
 import os
 import secrets
 import sys
+import zlib
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -94,6 +95,35 @@ async def _conectar_con_topes(dsn: str):
 _STDERR_REAL = None
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--parte",
+        metavar="I/N",
+        help="corre solo la parte I de N, repartida por archivo (la usa .github/scripts/pytest_en_partes.py)",
+    )
+
+
+def parte_del_archivo(ruta: str, partes: int) -> int:
+    """De 1 a `partes`. Depende solo de la ruta: cada archivo cae en una y solo una, aunque los ids de sus tests cambien
+    de una corrida a otra."""
+    return zlib.crc32(ruta.encode()) % partes + 1
+
+
+def _dejar_solo_la_parte(config, items) -> None:
+    pedida = config.getoption("--parte")
+    if not pedida:
+        return
+    parte, partes = (int(x) for x in pedida.split("/"))
+    if not 1 <= parte <= partes:
+        raise pytest.UsageError(f"--parte {pedida}: tiene que ser I/N con I entre 1 y N")
+    propios: list = []
+    ajenos: list = []
+    for item in items:
+        (propios if parte_del_archivo(item.nodeid.split("::")[0], partes) == parte else ajenos).append(item)
+    config.hook.pytest_deselected(items=ajenos)
+    items[:] = propios
+
+
 def pytest_configure(config):
     """Guarda una copia del stderr real: la captura de pytest se lo tragaría y la traza del watchdog se perdería."""
     global _STDERR_REAL  # noqa: PLW0603
@@ -134,6 +164,7 @@ def _tope_por_test_integracion(request):
 
 
 def pytest_collection_modifyitems(config, items):
+    _dejar_solo_la_parte(config, items)
     if os.environ.get("DATABASE_URL"):
         return
     saltar = pytest.mark.skip(reason="DATABASE_URL no definida: tests de integración omitidos")
