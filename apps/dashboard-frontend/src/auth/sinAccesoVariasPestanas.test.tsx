@@ -1,6 +1,7 @@
 /**
- * Con la pantalla «Sin acceso» a la vista, otra pestaña ingresa o sale: se vuelve a leer la sesión y su «Cerrar
- * sesión» no puede cerrar la de otra persona.
+ * Otra pestaña ingresa o sale con la pantalla «Sin acceso» a la vista, o mientras se carga la sesión (una o varias
+ * veces): se vuelve a leer, lo decidido para una cuenta no se le aplica a otra y «Cerrar sesión» no puede cerrar la de
+ * otra persona.
  */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -256,5 +257,55 @@ describe.each(EN_EL_AIRE)("mientras la carga espera %s", (_nombre, retenidaClave
     await act(async () => {});
 
     expect(api.cuantas("GET /auth/sesion")).toBe(1);
+  });
+});
+
+describe.each(AVISOS)("varios avisos por %s durante la carga", (_via, avisar) => {
+  /** Por encima de esto las lecturas no se contestan: si no se cortaran, la prueba falla en vez de quedarse girando. */
+  const TECHO = 10;
+
+  it("se relee solo por los avisos nuevos, queda la última persona y la invitación se conserva", async () => {
+    const ID = "11111111-2222-3333-4444-555555555555";
+    const inicial = retenida();
+    const relectura = retenida();
+    const deBerta = { cuerpo: { user_id: "berta", tenant_id: "", is_owner: false, aal: "aal1", permisos: [] } };
+    let sesiones = 0;
+    let cuentas = 0;
+    const api = servidor({ bajaDeNegocio: true, cuentaFalla: false }, false, {
+      "GET /auth/sesion": () => {
+        sesiones += 1;
+        if (sesiones === 2) return relectura.manejador();
+        if (sesiones > TECHO) return new Promise<RespuestaFalsa>(() => {});
+        return quien === "ana" ? BAJA : deBerta;
+      },
+      // No se llega a saber qué cuenta es: la relectura queda en el aire sin persona con qué comparar.
+      "GET /auth/cuenta": () => (++cuentas === 1 ? inicial.manejador() : FALLA),
+    });
+    montarPanel();
+    await waitFor(() => expect(cuentas).toBe(1));
+    recordarInvitacion(ID);
+    const otra = await otraPestana();
+
+    await otra.ingresa();
+    await avisar();
+    await inicial.responder({ cuerpo: { user_id: "ana" } });
+    await waitFor(() => expect(sesiones).toBe(2));
+
+    await otra.sale();
+    await avisar();
+    await otra.ingresa();
+    await avisar();
+    await relectura.responder(deBerta);
+
+    expect(await screen.findByRole("button", { name: /Estética/ })).toBeInTheDocument();
+    await act(async () => new Promise((listo) => setTimeout(listo, 50)));
+    // La inicial, la relectura, su repetición por los avisos que llegaron en el medio y la pasada que ya no tuvo ninguno.
+    expect(api.cuantas("GET /auth/sesion")).toBe(4);
+    expect(api.cuantas("GET /auth/cuenta")).toBe(2);
+    expect(screen.queryByRole("heading", { name: "Sin acceso" })).not.toBeInTheDocument();
+    // La única salida es la que hizo la otra pestaña, y la sesión de la última persona sigue abierta.
+    expect(api.cuantas("POST /auth/logout")).toBe(1);
+    expect(quien).toBe("berta");
+    expect(invitacionPendiente()).toBe(ID);
   });
 });
