@@ -16,6 +16,7 @@ import asyncpg
 import pytest
 import sentry_sdk
 from turnos_observabilidad import configurar_logging
+from turnos_observabilidad.testing import apariciones
 
 from web_backend import acceso, consultas_datos
 from web_backend import app as modulo_app
@@ -38,7 +39,8 @@ RUTA = "/negocios/sol/mis-datos"
 REAUTENTICAR = "/negocios/sol/sesion/reautenticar"
 NOMBRE = "Ana Perez Gomez"
 TELEFONO = "+54 9 11 5555-0123"
-CODIGO_DE_PRUEBA = "493817"
+# Con letras fuera del hexadecimal: solo con dígitos puede aparecer por azar en un UUID, un id de Sentry o una hora.
+CODIGO_DE_PRUEBA = "ZQ493817"
 
 
 def _con_origen(token: str, **otros) -> dict:
@@ -738,8 +740,10 @@ async def test_ver_reautenticar_y_borrar_no_dejan_datos_de_la_persona_en_los_log
     await cliente.delete(RUTA, headers=_con_origen(token))
     salida = logs.getvalue()
     assert '"ruta": "/negocios/sol/mis-datos"' in salida and '"estado": 204' in salida
-    for dato in (EMAIL_NORMALIZADO, "ana.perez", NOMBRE, "Perez", TELEFONO, "5555-0123", codigo, token, str(ficha)):
+    for dato in (EMAIL_NORMALIZADO, "ana.perez", NOMBRE, "Perez", TELEFONO, "5555-0123", token, str(ficha)):
         assert dato not in salida, dato
+    # el código es de seis dígitos: se busca sin mirar horas ni identificadores, que pueden traerlos por azar
+    assert apariciones(codigo, *salida.splitlines()) == []
 
 
 async def test_un_error_al_borrar_no_deja_email_codigo_token_ni_datos_en_sentry_ni_en_los_logs(eventos_de_sentry, logs):

@@ -5,6 +5,7 @@ cambiar el email, los grants, la RLS, las carreras) está en `test_integracion_e
 """
 
 import pytest
+from turnos_observabilidad.testing import apariciones
 
 from web_backend.tests.soporte import ORIGEN, TENANT_A, TENANT_B, app_de_prueba, http
 from web_backend.tests.test_acceso_unitario import (
@@ -62,7 +63,8 @@ async def test_cambia_nombre_y_telefono_normalizado_de_la_propia_ficha_y_audita_
     fila = pool.conn.acceso.auditoria[-1]
     assert fila["accion"] == "web_datos_editados" and fila["metadata"] == {"campos": ["name", "phone"]}
     assert fila["entidad_id"] == _ficha(pool) and fila["actor"] == str(_ficha(pool))
-    assert "Ana" not in repr(fila) and "5555" not in repr(fila)
+    assert "Ana" not in repr(fila)
+    assert apariciones("5555", fila) == []  # sin mirar los uuid de la fila, que pueden traer esos dígitos por azar
 
 
 async def test_solo_cambia_lo_enviado_y_sin_diferencias_no_audita():

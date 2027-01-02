@@ -8,7 +8,7 @@ import httpx
 import pytest
 from turnos_email import ErrorEmail
 from turnos_observabilidad.eventos_seguridad import ActorEvento, TipoIdentidad, actor_id_de
-from turnos_observabilidad.testing import capturar_eventos, sin_datos_personales
+from turnos_observabilidad.testing import apariciones, capturar_eventos, sin_datos_personales
 from turnos_proteccion_login import VerificadorTurnstile
 from turnos_supabase_proxy.cliente import para_gotrue
 
@@ -507,11 +507,13 @@ async def test_un_codigo_incorrecto_deja_el_evento_y_la_auditoria_como_en_el_ing
     (fallo,) = eventos.de("mfa_fallido")
     assert (fallo["motivo"], fallo.get("tenant_id")) == ("codigo_mfa_invalido", None)
     assert fallo["actor_id"] == actor_id_de(ActorEvento(TipoIdentidad.USUARIO_AUTH, e.user_id))
-    sin_datos_personales(fallo, EMAIL, FUERTE, "987654", FACTOR)
+    sin_datos_personales(fallo, EMAIL, FUERTE, FACTOR)
+    assert apariciones("987654", fallo) == []
     (fila,) = e.pool.conn.auditoria
     assert "auth_mfa_failed" in fila and "codigo_mfa_invalido" in str(fila)
     assert str(e.tenant_id) in str(fila) or str(e.user_id) in str(fila)
-    assert "987654" not in str(fila) and FACTOR not in str(fila) and EMAIL not in str(fila)
+    assert apariciones("987654", fila) == []
+    assert FACTOR not in str(fila) and EMAIL not in str(fila)
 
 
 async def test_al_agotar_el_tope_cierra_la_sesion_canjeada_borra_la_cookie_y_dice_que_cuenta_es():

@@ -17,6 +17,7 @@ import asyncpg
 import httpx
 import pytest
 from turnos_email import ClienteEmail, ErrorEmail
+from turnos_observabilidad.testing import apariciones
 from turnos_proteccion_login import ConfigIp, TurnstileNoDisponible, VerificadorTurnstile
 
 from web_backend import acceso, consultas_acceso, cookie_sesion, externos
@@ -102,7 +103,8 @@ async def test_pedir_un_codigo_envia_seis_digitos_y_guarda_solo_sus_hashes():
     assert fila["ip_hash"] == acceso.hash_ip(CLAVE_HMAC, TENANT_A, IP)
     # Ni el código, ni el email, ni la IP quedan en claro en lo que se guarda.
     guardado = repr(fila)
-    assert codigo not in guardado and EMAIL_NORMALIZADO not in guardado and IP not in guardado
+    assert EMAIL_NORMALIZADO not in guardado and IP not in guardado
+    assert apariciones(codigo, fila) == []  # sin mirar hashes, ids ni fechas, que pueden traer sus dígitos por azar
     assert (fila["intentos"], fila["usado"], fila["vencido"]) == (0, False, False)
 
 
