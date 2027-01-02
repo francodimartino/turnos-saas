@@ -380,7 +380,9 @@ describe("Invitación: cargando y error", () => {
     await screen.findByRole("button", { name: "No soy yo" });
     await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
 
-    expect(screen.getByRole("button", { name: "Aceptando…" })).toBeDisabled();
+    // `aria-disabled` y no `disabled`: conserva el foco mientras espera.
+    expect(screen.getByRole("button", { name: "Aceptando…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Aceptando…" })).toHaveFocus();
     expect(screen.getByRole("button", { name: "No soy yo" })).toBeDisabled();
   });
 
@@ -393,6 +395,7 @@ describe("Invitación: cargando y error", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Autenticación no disponible");
     expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Aceptar invitación" })).toHaveAttribute("aria-disabled", "false");
   });
 
   it("sin cuenta: mientras crea, el botón lo dice", async () => {

@@ -168,10 +168,9 @@ jobs:
       - name: Tipos (mypy)
         run: mypy
       - name: Correr pytest
-        run: |
-          # Código 5 = todavía no hay tests; no es un fallo.
-          # Los tests `integracion` se saltan solos sin DATABASE_URL.
-          pytest || [ $? -eq 5 ]
+        # Toda la suite, en un proceso por cada núcleo del runner: en uno solo no entraba en el tope del job.
+        # Los tests `integracion` se saltan solos sin DATABASE_URL.
+        run: bash .github/scripts/pytest-en-partes.sh 4
       - name: Contratos al día (OpenAPI y permisos)
         run: |
           python scripts/contrato_openapi.py --verificar || {
