@@ -466,3 +466,39 @@ def test_un_fallo_al_preparar_los_datos_no_muestra_el_detalle(tmp_path, monkeypa
 def test_sin_env_local_pide_levantar_el_entorno(tmp_path):
     with pytest.raises(carga.datos.ErrorCarga, match="local.py up"):
         carga.datos.leer_entorno(tmp_path / ".env.local")
+
+
+# --- código de salida y camino completo ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("dobles", "codigo", "veredicto"), [(0, 0, "CUMPLE todos"), (1, 1, "NO CUMPLE")])
+def test_el_codigo_de_salida_dice_si_cumple(dobles, codigo, veredicto, monkeypatch, capsys):
+    async def ejecutar(_plan):
+        return _informe_bueno(dobles=dobles)
+
+    monkeypatch.setattr(carga, "ejecutar", ejecutar)
+    assert carga.main([]) == codigo
+    assert veredicto in capsys.readouterr().out
+
+
+def test_una_superposicion_que_solo_ve_la_base_hace_fallar_la_corrida(monkeypatch):
+    sembrados = _negocios()
+    consultados = []
+
+    async def sembrar(*_args):
+        return sembrados
+
+    async def contar_superpuestos(_archivo, negocios):
+        consultados.extend(negocios)
+        return 1
+
+    monkeypatch.setattr(carga.datos, "sembrar", sembrar)
+    monkeypatch.setattr(carga.datos, "contar_superpuestos", contar_superpuestos)
+    plan = carga.Plan(
+        web_url=WEB, panel_url=PANEL, negocios=2, duracion=0.3, contiendas=2, transporte=httpx.MockTransport(Falso())
+    )
+    resultado = asyncio.run(carga.ejecutar(plan))
+    assert consultados == sembrados
+    assert all(c.ganadores == 1 for c in resultado.contiendas)  # las respuestas no mostraron ninguna doble
+    assert resultado.dobles == 1
+    assert "dobles reservas" in " ".join(carga.incumplimientos(resultado))

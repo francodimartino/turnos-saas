@@ -138,7 +138,8 @@ Recorre el sistema con varios negocios a la vez y comprueba que, con varios pedi
 nunca haya dos turnos en él. Con el entorno levantado (`up`), desde la carpeta del proyecto:
 
 ```
-python -m pip install httpx asyncpg      # la primera vez: la prueba corre en tu máquina, no en Docker
+pip install -r requirements-dev.lock      # la primera vez, con Python 3.12: la prueba corre en tu máquina
+pip install --no-deps -e .
 python scripts/prueba_carga.py
 ```
 
