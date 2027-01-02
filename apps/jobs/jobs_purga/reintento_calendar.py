@@ -13,7 +13,9 @@ paso del job de purga vuelve a intentarlo cada día con las funciones de base `l
 Antes de tocar un evento, la base vuelve a evaluar la regla de privacidad sobre el turno que guardó el registro
 (`calendar_scrub_debe_limpiarse`) y dice qué hacer con él:
 
-- `borrar`: el turno está cancelado. El evento se borra del calendario del profesional para liberar su horario;
+- `borrar`: el turno no está confirmado ni atendido, o el evento ya no es el suyo de hoy (otro id que el que guarda o
+  con el que se crearía, o en el calendario de otra persona; `calendar_ids_vigentes`). No importa el motivo ni el orden
+  de lo anotado. El evento se borra del calendario donde está, para liberar ese horario;
 - `anonimizar`: el turno sigue en pie (confirmado o terminado) pero su ficha está anonimizada, o el turno ya no existe.
   Al evento se le quita el nombre y se deja ocupando el horario;
 - `vigente`: el turno y su ficha siguen vigentes. El evento no se toca y la limpieza se da por resuelta: un evento de
@@ -79,8 +81,8 @@ TIMEOUT_EVENTO_SEG = 30.0
 PLAZO_TOTAL_SEG = 600.0  # menor que el max_runtime del monitor de cron (30 min), con margen para la purga
 
 _SQL_LISTAR = "select * from public.list_calendar_scrubs_pending($1)"
-_SQL_ACCION = "select public.calendar_scrub_debe_limpiarse($1, $2)"
-_SQL_REGISTRAR = "select public.record_calendar_scrub_result($1, $2, $3, $4)"
+_SQL_ACCION = "select public.calendar_scrub_debe_limpiarse($1, $2, $3)"
+_SQL_REGISTRAR = "select public.record_calendar_scrub_result($1, $2, $3, $4, $5)"
 _SQLSTATE_NO_DATA_FOUND = "P0002"
 
 
@@ -182,7 +184,7 @@ async def _accion(pool: Any, fila: Any) -> str:
     `anonimizar` (ficha anonimizada, o el turno ya no existe) o `vigente` (un turno que nadie pidió borrar: no se toca).
     Una respuesta que no es ninguna de las tres no se interpreta: falla y el evento no se toca."""
     async with pool.acquire() as conn:
-        accion = await conn.fetchval(_SQL_ACCION, fila["tenant_id"], fila["event_id"])
+        accion = await conn.fetchval(_SQL_ACCION, fila["tenant_id"], fila["event_id"], fila["integration_id"])
     if accion not in (ACCION_BORRAR, ACCION_ANONIMIZAR, ACCION_VIGENTE):
         raise ValueError("acción de limpieza desconocida")
     return str(accion)
@@ -192,7 +194,9 @@ async def _registrar(pool: Any, fila: Any, resuelta: bool, motivo: str | None) -
     """Registra el resultado. False si la función de base dijo que ya no estaba pendiente (otro job la resolvió)."""
     try:
         async with pool.acquire() as conn:
-            await conn.fetchval(_SQL_REGISTRAR, fila["tenant_id"], fila["event_id"], resuelta, motivo)
+            await conn.fetchval(
+                _SQL_REGISTRAR, fila["tenant_id"], fila["event_id"], resuelta, motivo, fila["integration_id"]
+            )
     except Exception as error:  # noqa: BLE001
         if getattr(error, "sqlstate", None) == _SQLSTATE_NO_DATA_FOUND:
             return False

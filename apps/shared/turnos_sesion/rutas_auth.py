@@ -135,8 +135,9 @@ class ServiciosAuth:
     ante un login rechazado por Supabase (`error`) o por una cuenta sin acceso (`error=None`).
 
     `acceso_por_invitacion(identidad, tenant_user_id)` es opcional: deja entrar a una cuenta que todavía no tiene
-    acceso pero sí una invitación sin aceptar. `quien_audita(request, identidad)`, también opcional, completa con datos
-    del pedido la identidad que recibe `auditar` en el login, el refresco y el logout.
+    acceso pero sí una invitación sin aceptar (`tenant_user_id` es el que trajo el login, o `None`).
+    `quien_audita(request, identidad)`, también opcional, completa con datos del pedido la identidad que recibe
+    `auditar` en el login, el refresco y el logout.
     """
 
     cliente: ClienteSupabaseAuth
@@ -155,7 +156,7 @@ class ServiciosAuth:
     auditar: Callable[[str, Any, dict[str, Any] | None], Awaitable[None]]
     cuerpo_sesion: Callable[[Request], Awaitable[dict[str, Any]]]
     login_fallido: Callable[[str, ErrorSupabaseAuth | None], Awaitable[None]] | None = None
-    acceso_por_invitacion: Callable[[IdentidadJWT, uuid.UUID], Awaitable[bool]] | None = None
+    acceso_por_invitacion: Callable[[IdentidadJWT, uuid.UUID | None], Awaitable[bool]] | None = None
     quien_audita: Callable[[Request, IdentidadJWT], Any] | None = None
     # Topes por cuenta. `por_email` bloquea una clave (email, IP agrupada): quien falla desde otra IP no deja afuera al
     # dueño. Contra la fuerza bruta repartida en muchas IPs: `por_email_distribuido` cuenta los fallos del email desde
@@ -326,9 +327,9 @@ def evento_de_ingreso(request: Request, tokens: TokensSesion, recurso: str, moti
         eventos.login_ok(identidad, _ip_del_evento(request), recurso=recurso, motivo=motivo)
 
 
-async def _tiene_invitacion(s: ServiciosAuth, tokens: TokensSesion, tenant_user_id: uuid.UUID | None) -> bool:
-    """Solo se consulta por una cuenta sin acceso que dice traer una invitación."""
-    if tenant_user_id is None or s.acceso_por_invitacion is None:
+async def tiene_invitacion(s: ServiciosAuth, tokens: TokensSesion, tenant_user_id: uuid.UUID | None) -> bool:
+    """Solo se consulta por una cuenta sin acceso: ¿tiene una invitación que aceptar?"""
+    if s.acceso_por_invitacion is None:
         return False
     identidad = _identidad_de(s, tokens)
     return not s.tiene_acceso(identidad) and await s.acceso_por_invitacion(identidad, tenant_user_id)
@@ -441,7 +442,7 @@ async def login(datos: LoginIn, request: Request, respuesta: Response) -> Any:
                 s.por_email_distribuido.liberar(datos.email)
     s.claves_conocidas.agregar(clave, huella)  # contraseña verificada: esta IP queda en el carril del dueño
     try:
-        invitada = await _tiene_invitacion(s, tokens, datos.tenant_user_id)
+        invitada = await tiene_invitacion(s, tokens, datos.tenant_user_id)
         paso = siguiente_paso(request, tokens, invitada=invitada)
     except HTTPException:
         request.scope[eventos.CLAVE_SIN_EVENTO_DE_DENEGACION] = True  # ya es un `login_fallido`

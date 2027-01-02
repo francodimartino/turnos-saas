@@ -29,17 +29,22 @@ Si el cambio dejaría al local sin destinatario de avisos por email, la base lo 
 
 Identidad: nombre y email se ven siempre (decisión de producto). La respuesta nunca trae el `auth_user_id`.
 
-Invitaciones: quien pide tiene que ser owner vivo (403 `no_es_owner`, que no gasta cupo) y recién después se cuenta el
-pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día (`staff`);
-agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Toda persona invitada
-queda como invitación pendiente, tenga o no cuenta el email, y nada de lo que ve quien invita distingue los dos casos:
-un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Supabase y queda aceptado al confirmar;
-uno con cuenta confirmada recibe, después de la respuesta, un email con el nombre de este negocio y el enlace para
+Invitaciones: quien pide tiene que ser owner vivo (403 `no_es_owner`, que no gasta cupo) y recién después se cuenta
+el pedido contra tres topes en memoria: 10 por persona y hora, 20 por negocio y hora y 100 por negocio y día
+(`staff`); agotado alguno, 429 `demasiadas_invitaciones` con `Retry-After`, sin llamar a la Auth Admin API. Toda
+persona invitada queda como invitación pendiente, tenga o no cuenta el email, y nada de lo que ve quien invita
+distingue los dos casos: un email sin cuenta (o con una que nunca confirmó) recibe la invitación de Supabase, y al
+confirmar queda aceptado solo si es lo único que tiene la cuenta (si no, la acepta con su sesión); uno
+con cuenta confirmada recibe, después de la respuesta, un email con el nombre de este negocio y el enlace para
 aceptar. La respuesta es la misma en los dos casos (201 `creado: true`) y tarda al menos
-`staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros negocios. Reinvitar a quien está pendiente es 200
-`creado: false`, y también a quien aceptó sin haber confirmado su cuenta. Desactivado, o aceptado con la cuenta
-confirmada, es 409 `staff_ya_en_este_negocio`. Un rechazo
-definitivo de la API es 502 `invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
+`staff.DURACION_MINIMA_INVITACION_SEG`; nada de ella habla de otros negocios. Reinvitar a quien está pendiente es
+200 `creado: false`, y también a quien aceptó sin haber confirmado su cuenta. Un email que el equipo muestra en una
+fila desactivada, o de quien aceptó con la cuenta confirmada, es 409 `staff_ya_en_este_negocio`. Un email que el
+negocio no conoce, de alguien que ya tiene una fila con otro, crea una invitación sin cuenta: responde y se lista
+igual, y la acepta la cuenta de ese email (la anterior queda como invitación al email que ya se veía), salvo que tenga
+en el negocio una fila de owner: vuelve por esa. Un rechazo
+definitivo de la API es 502
+`invitacion_rechazada`; una falla transitoria, 503 `invitacion_no_enviada`.
 
 Este módulo solo traduce HTTP: las reglas (incluidos el chequeo de owner y los topes de la
 invitación), el SQL y la auditoría están en `staff`, que no conoce FastAPI. Cada
@@ -72,6 +77,7 @@ from platform_tenancy import tenant_tx
 from turnos_http import error_http, http_desde_error_auth, no_encontrado
 
 from dashboard_backend import eventos, idempotencia, staff
+from dashboard_backend.baja_de_atencion import dejar_de_atender
 from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
@@ -81,7 +87,8 @@ from dashboard_backend.dependencias import (
     transaccion_con_permiso,
     transaccion_solo_owner,
 )
-from dashboard_backend.esquemas_staff import Invitacion, OwnerCuerpo, PermisosCuerpo
+from dashboard_backend.errores_db import traducir_errores_db
+from dashboard_backend.esquemas_staff import BajaStaff, Invitacion, OwnerCuerpo, PermisosCuerpo
 from dashboard_backend.idempotencia_http import ClaveIdempotencia, respuesta_repetida
 from dashboard_backend.reautenticacion import exigir_totp_de_la_identidad, requiere_totp, totp_reciente
 from dashboard_backend.respuestas_staff import (
@@ -325,8 +332,14 @@ async def _cambiar_activo(
 
 
 @router.post("/staff/{staff_id}/desactivar", response_model=EstadoStaffOut)
-async def desactivar(staff_id: uuid.UUID, request: Request, tx: GestionaPersonal) -> Any:
-    return await _cambiar_activo(request, tx, staff_id, False)
+async def desactivar(
+    staff_id: uuid.UUID, request: Request, tx: GestionaPersonal, datos: BajaStaff | None = None
+) -> Any:
+    with traducir_errores_db():
+        estado = await _cambiar_activo(request, tx, staff_id, False)
+        if datos is not None and datos.deja_de_atender:  # misma transacción que la baja
+            await dejar_de_atender(tx.conn, tx.sesion.tenant_id, staff_id)
+    return estado
 
 
 @router.post("/staff/{staff_id}/reactivar", response_model=EstadoStaffOut)

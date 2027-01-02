@@ -206,7 +206,7 @@ def test_las_rutas_de_auth_se_atribuyen_al_router_que_las_define():
     compartido = "apps/shared/turnos_sesion/rutas_auth.py"
     propio = "apps/dashboard-backend/dashboard_backend/rutas_auth.py"
     parrafo = _parrafo("**Login, MFA, invitaciones")
-    assert (len(_rutas_auth(compartido)), len(_rutas_auth(propio))) == (6, 5), _rutas_auth(propio)
+    assert (len(_rutas_auth(compartido)), len(_rutas_auth(propio))) == (6, 6), _rutas_auth(propio)
     compartidas, propias = parrafo.split(f"(`{compartido}`)")[0], parrafo.split(f"(`{propio}`)")
     assert len(propias) > 1, propio
     for ruta in _rutas_auth(compartido):

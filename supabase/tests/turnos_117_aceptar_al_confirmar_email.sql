@@ -1,5 +1,5 @@
--- Al confirmar su email, una cuenta nueva acepta sus invitaciones pendientes (§2.9). Una cuenta ya confirmada no: esa
--- las acepta ella misma.
+-- Al confirmar su email, una cuenta nueva con una sola pertenencia vigente la acepta (§2.9); con más no acepta ninguna.
+-- Una cuenta ya confirmada tampoco: las acepta ella misma.
 begin;
 select plan(8);
 
@@ -29,8 +29,8 @@ select set_config('app.current_tenant_id', '00000000-0000-0000-0000-0000000117a3
 update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000117c1';
 select is(current_setting('app.current_tenant_id'), '00000000-0000-0000-0000-0000000117a3',
   'el contexto de negocio de la transacción queda como estaba');  -- 2
-select is(pg_temp.aceptada('b1'), true, 'confirmar el email acepta la invitación pendiente');  -- 3
-select is(pg_temp.aceptada('b2'), true, 'también la de otro negocio, aunque esté desactivada (sigue sin acceso)');  -- 4
+select is(pg_temp.aceptada('b1'), false, 'con pertenencias en varios negocios, confirmar no acepta ninguna');  -- 3
+select is(pg_temp.aceptada('b2'), false, 'tampoco la desactivada de otro negocio');  -- 4
 select is(
   (select aceptada_at from public.tenant_users where id = '00000000-0000-0000-0000-0000000117b3'),
   '2026-01-02+00'::timestamptz, 'una pertenencia ya aceptada no cambia');  -- 5

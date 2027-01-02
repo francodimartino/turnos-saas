@@ -352,7 +352,7 @@ insert into casos (descr, esperado, real) values
   ('funciones cruza_negocios ejecutables por dashboard_service',
    'aceptar\_pertenencia,buscar\_cuenta\_por\_email,calendar\_scrub\_targets,consume\_oauth\_state\_nonce,'
      || 'cuenta\_tiene\_calendar\_conectado,'
-     || 'descartar\_solicitudes\_cambio\_email,listar\_negocios\_de\_cuenta',
+     || 'descartar\_solicitudes\_cambio\_email,listar\_invitaciones\_de\_cuenta,listar\_negocios\_de\_cuenta',
    (select string_agg(distinct p.proname::text, ',' order by p.proname::text)
       from pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.prosecdef
@@ -360,6 +360,10 @@ insert into casos (descr, esperado, real) values
        and has_function_privilege('dashboard_service', p.oid, 'EXECUTE'))),
   ('listar_negocios_de_cuenta devuelve solo los negocios de la cuenta del actor', 'Negocio A,Negocio B',
     pg_temp.valor('A', $q$select string_agg(nombre, ',' order by nombre) from public.listar_negocios_de_cuenta()$q$)),
+  ('listar_invitaciones_de_cuenta no recibe ningún parámetro: la cuenta sale solo de la sesión', '0',
+    (select pronargs::text from pg_proc where oid = 'public.listar_invitaciones_de_cuenta()'::regprocedure)),
+  ('listar_invitaciones_de_cuenta no muestra la invitación pendiente de otra cuenta, ni bajo ese negocio', '',
+    pg_temp.valor('C', $q$select string_agg(nombre, ',') from public.listar_invitaciones_de_cuenta()$q$)),
   ('aceptar_pertenencia no devuelve la invitación pendiente de otra cuenta', '0',
     pg_temp.valor('C', $q$select count(*)::text
       from public.aceptar_pertenencia('00000000-0000-0000-0000-0000000080b6')$q$)),
@@ -367,6 +371,22 @@ insert into casos (descr, esperado, real) values
     pg_temp.valor('A', $q$select public.buscar_cuenta_por_email('otra@ejemplo.invalid')::text$q$)),
   ('cuenta_tiene_calendar_conectado solo responde sí o no', 'false',
     pg_temp.valor('A', $q$select public.cuenta_tiene_calendar_conectado()::text$q$));
+
+-- La otra cuenta sí ve la suya (`valor` siempre fija la cuenta compartida: acá se fija la otra)
+do $$
+declare
+  v text;
+  v_sql text := 'select string_agg(nombre, '','') from public.listar_invitaciones_de_cuenta()';
+begin
+  perform set_config('app.current_tenant_id', '', true);
+  perform set_config('app.current_actor_id', pg_temp.sustituir('{OTRA}'), true);
+  set role dashboard_service;
+  execute v_sql into v;
+  reset role;
+  insert into casos (descr, esperado, real)
+  values ('listar_invitaciones_de_cuenta devuelve las de la cuenta de la sesión', 'Negocio C', coalesce(v, ''));
+end
+$$;
 
 -- descartar_solicitudes_cambio_email no devuelve nada y solo borra las de la cuenta del actor, en todos sus negocios
 do $$

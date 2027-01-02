@@ -8,6 +8,7 @@ se suman estos endpoints:
   POST /auth/negocios/{tenant_id}/entrar
                                   valida en vivo la pertenencia y la regla de MFA, deja `auth_negocio_seleccionado`
                                   en el audit de ESE negocio y devuelve su contexto.
+  GET  /auth/invitaciones         las invitaciones que la cuenta de la sesión (con o sin negocios) puede aceptar.
   POST /auth/invitaciones/{tenant_user_id}/aceptar
                                   la cuenta de la sesión (con o sin negocios) acepta su invitación pendiente; deja
                                   `staff_invitation_accepted` en ese negocio y devuelve su `tenant_id`. Si ya la
@@ -27,7 +28,7 @@ se suman estos endpoints:
 
 Lo propio del dashboard dentro de las rutas compartidas (`servicios_auth`):
   - Solo entra quien tiene un negocio (claim `tiene_negocio`): sin él, 403 `sin_acceso_dashboard` y sin cookies,
-    salvo que el login traiga el `tenant_user_id` de una invitación propia sin aceptar.
+    salvo que tenga invitaciones propias sin aceptar.
   - Exige MFA el owner y el admin de plataforma; el resto sigue con `siguiente_paso: listo` si no tiene factor.
   - La auditoría escribe en el negocio elegido, con el usuario como actor: el de la sesión y, en el login, el refresco y
     el logout, el de `X-Negocio-Id` si la cuenta pertenece a él, o su único negocio. Sin negocio elegido queda solo
@@ -54,7 +55,7 @@ from platform_auth import (
     NegocioNoElegido,
     VerificadorJWT,
     extraer_bearer,
-    invitacion_pendiente,
+    listar_invitaciones,
     listar_negocios,
 )
 from pydantic import BaseModel, ConfigDict, Field
@@ -74,6 +75,7 @@ from turnos_sesion.rutas_auth import (
     limitar_ip,
     servicios_de,
     siguiente_paso,
+    tiene_invitacion,
 )
 from turnos_supabase_proxy import (
     AuthNoDisponible,
@@ -99,7 +101,13 @@ from dashboard_backend.negocios_cuenta import (
     aceptar_invitacion as aceptar_pertenencia_propia,
 )
 from dashboard_backend.negocios_cuenta import contexto_del_negocio, pedir_negocio, registrar_entrada
-from dashboard_backend.respuestas_negocios import ContextoNegocioOut, CuentaOut, InvitacionAceptadaOut, NegociosOut
+from dashboard_backend.respuestas_negocios import (
+    ContextoNegocioOut,
+    CuentaOut,
+    InvitacionAceptadaOut,
+    InvitacionesOut,
+    NegociosOut,
+)
 from dashboard_backend.sesion_cuenta import cuenta_con_negocio_declarado
 
 _log = logging.getLogger("dashboard_backend.auth")
@@ -159,7 +167,14 @@ async def aceptar_invitacion(datos: AceptarInvitacionIn, request: Request, respu
         s.cookies.borrar_invitacion_pendiente(error)
         return error
     s.cookies.borrar_invitacion_pendiente(respuesta)
-    cuerpo = {**siguiente_paso(request, tokens), "expira_en": tokens.expires_in}
+    # Con invitaciones de varios negocios, confirmar la cuenta no acepta ninguna: entra para aceptar cada una.
+    try:
+        invitada = await tiene_invitacion(s, tokens, None)
+    except Exception as e:
+        # El enlace ya se gastó y la contraseña quedó puesta: entra igual y la lista de invitaciones se vuelve a pedir.
+        _log.error("invitaciones_no_consultadas", extra={"codigo_error": type(e).__name__})
+        invitada = True
+    cuerpo = {**siguiente_paso(request, tokens, invitada=invitada), "expira_en": tokens.expires_in}
     s.cookies.poner(respuesta, tokens)
     await auditar_con_tokens(request, "auth_invitation_accepted", tokens)
     evento_de_ingreso(request, tokens, RECURSO_INVITACION, cuerpo["siguiente_paso"])
@@ -232,6 +247,15 @@ async def entrar_al_negocio(
         return await _contexto_de(tx)
 
 
+@router.get("/invitaciones", response_model=InvitacionesOut, dependencies=[Depends(_contar_pedido_de_cuenta)])
+async def invitaciones_de_la_cuenta(
+    identidad: Annotated[IdentidadDashboard, Depends(cuenta_actual)],
+    pool: Annotated[Any, Depends(pool_actual)],
+) -> Any:
+    invitaciones = await listar_invitaciones(pool, identidad.user_id)
+    return {"invitaciones": [{"id": str(i.id), "nombre": i.nombre} for i in invitaciones]}
+
+
 @router.post(
     "/invitaciones/{tenant_user_id}/aceptar",
     response_model=InvitacionAceptadaOut,
@@ -268,8 +292,9 @@ def servicios_auth(
         if isinstance(error, CredencialesInvalidas):
             _log.warning("auth_login_failed", extra={"motivo": "credenciales_invalidas"})
 
-    async def acceso_por_invitacion(identidad: IdentidadJWT, tenant_user_id: uuid.UUID) -> bool:
-        return await invitacion_pendiente(deps.obtener_pool(), identidad.user_id, tenant_user_id)
+    async def acceso_por_invitacion(identidad: IdentidadJWT, _tenant_user_id: uuid.UUID | None) -> bool:
+        # Cualquier invitación propia alcanza, aunque se haya perdido el enlace del email: desde ahí las ve y acepta.
+        return bool(await listar_invitaciones(deps.obtener_pool(), identidad.user_id))
 
     return ServiciosAuth(
         cliente=cliente,

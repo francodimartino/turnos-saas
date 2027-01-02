@@ -101,6 +101,18 @@ describe("sesión vencida: limpia lo mismo que Salir", () => {
     expect(invitacionPendiente()).toBeNull();
   });
 
+  it("la cuenta sin negocio y con invitaciones pendientes también es una sesión abierta: al vencer se olvida", async () => {
+    recordarInvitacion(ID);
+    instalarBackend({
+      ...BASE,
+      "GET /auth/sesion": [{ status: 403, cuerpo: { detail: { codigo: "sin_acceso" } } }],
+      "GET /auth/invitaciones": [{ cuerpo: { invitaciones: [{ id: ID, nombre: "Peluquería" }] } }],
+    });
+    await montar("sin_acceso");
+    await vencer();
+    expect(invitacionPendiente()).toBeNull();
+  });
+
   it("tampoco si venció con la página cerrada y se vuelve a cargar", async () => {
     recordarInvitacion(ID);
     instalarBackend({ ...BASE, "GET /auth/sesion": [sesionDe({ is_owner: false, aal: "aal1" }), SIN_SESION] });

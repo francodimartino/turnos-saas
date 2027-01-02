@@ -30,6 +30,8 @@ export interface Llamada {
  */
 function porOmision(clave: string): RespuestaFalsa[] | undefined {
   if (clave === "GET /agenda") return [{ cuerpo: { profesionales: [] } }];
+  // Lo piden las pantallas sin negocio y Mi cuenta: sin invitaciones pendientes, salvo que el test diga otra cosa.
+  if (clave === "GET /auth/invitaciones") return [{ cuerpo: { invitaciones: [] } }];
   if (/^GET \/turnos\/[^/]+$/.test(clave)) return [{ cuerpo: { notas: null } }];
   return undefined;
 }
