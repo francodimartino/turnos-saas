@@ -1,15 +1,16 @@
-"""La pantalla Hoy del panel (ARCHITECTURE.md §7.1): titular, onda, hueco y hasta tres tareas. Sin FastAPI.
+"""La pantalla Hoy del panel (ARCHITECTURE.md §7.1): titular, onda, hueco y tareas. Sin FastAPI.
 
 El día es el de hoy en la zona del negocio. El hueco y su regla son los de la agenda (`agenda`); el titular y la onda,
 los de `hoy_reglas`; a quién recuperar, el de `turnos_dominio.visitas`. Las tareas salen en este orden, sin las vacías
-y como mucho `MAXIMO_TAREAS`:
+y como mucho `MAXIMO_TAREAS`, más `sin_atencion`, que va primera y no cuenta para ese máximo:
 
+- **sin_atencion:** turnos futuros de quien ya no atiende, solo para quien puede ver y gestionar turnos.
 - **aprobar:** turnos nuevos y cambios de horario que esperan la respuesta del negocio y no vencieron, de cualquier día.
 - **hueco:** las personas en lista de espera a las que les sirve el hueco destacado; `enviado` si ya se les avisó de
   un hueco de ese profesional que se pisa con él.
 - **confirmar:** turnos de hoy que todavía no empezaron, no cancelados ni por aprobar, con recordatorio enviado y sin
-  respuesta del cliente ni un pedido de cambio sin resolver; `enviado` si ya se le volvió a recordar (dos o más
-  envíos).
+  respuesta del cliente; sin los de quien ya no atiende ni los que tienen un pedido de cambio sin resolver; `enviado`
+  si ya se le volvió a recordar (dos o más envíos).
 - **recuperar:** un solo cliente. Si hoy ya se le escribió a uno para recuperarlo, ese (`enviado`); si no, el más
   atrasado respecto de su intervalo, sin los que ya recibieron el mensaje desde su última visita.
 
@@ -27,7 +28,7 @@ from turnos_dominio.limites import ANTICIPACION_MINIMA_MINUTOS, interpretar
 from turnos_dominio.visitas import MIN_VISITAS_INTERVALO, resumir_visitas, turnos_por_cliente
 from turnos_negocio import ZONA_HORARIA
 
-from dashboard_backend import agenda, hoy_reglas
+from dashboard_backend import agenda, hoy_reglas, turnos_sin_resolver
 
 MAXIMO_TAREAS = 3
 
@@ -38,6 +39,7 @@ select b.id, b.end_customer_id, b.professional_id, b.status,
        case when b.cambio_pendiente_expira_at > $4 then b.starts_at_propuesto end as propuesto_inicio,
        case when b.cambio_pendiente_expira_at > $4 then b.ends_at_propuesto end as propuesto_fin,
        ec.name as customer_name, s.name as service_name, p.name as professional_name,
+       p.is_active as profesional_atiende,
        env.recordatorios, env.ultimo_recordatorio_at,
        exists (select 1 from public.confirmaciones_turno c
                where c.tenant_id = $1 and c.booking_id = b.id) as cliente_confirmo
@@ -229,12 +231,25 @@ def _sin_confirmar(filas: list[Any], ahora: datetime) -> dict[str, Any] | None:
         and f["status"] != "pending"
         and f["recordatorios"]
         and not f["cliente_confirmo"]
+        and f["profesional_atiende"]
         # Con un pedido de cambio sin resolver no: le pediría confirmar un horario que quiere cambiar.
         and f["propuesto_inicio"] is None
     ]
     if not destinatarios:
         return None
     return {"tipo": "confirmar", "cantidad": len(destinatarios), "destinatarios": destinatarios}
+
+
+async def _sin_atencion(conn: Any, tenant_id: uuid.UUID) -> dict[str, Any] | None:
+    filas = await turnos_sin_resolver.sin_resolver(conn, tenant_id)
+    if not filas:
+        return None
+    return {
+        "tipo": "sin_atencion",
+        "cantidad": sum(f["cantidad"] for f in filas),
+        "profesionales": [{"id": f["id"], "name": f["name"]} for f in filas],
+        "primero_at": _local(filas[0]["primero_at"]),
+    }
 
 
 async def _recuperar(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[str, Any] | None:
@@ -270,8 +285,10 @@ async def _recuperar(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[s
     return {"tipo": "recuperar", "cantidad": 1, "destinatarios": [elegido]}
 
 
-async def ver_hoy(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[str, Any]:
-    """El resumen de hoy: `ahora` en cualquier zona; el día y las horas salen en la del negocio."""
+async def ver_hoy(conn: Any, tenant_id: uuid.UUID, ahora: datetime, *, resuelve_turnos: bool = False) -> dict[str, Any]:
+    """El resumen de hoy: `ahora` en cualquier zona; el día y las horas salen en la del negocio.
+
+    `resuelve_turnos`: quien pide puede ver y gestionar turnos (lo verifica quien llama)."""
     ahora = ahora.astimezone(ZONA_HORARIA)
     dia = ahora.date()
     inicio_dia = datetime.combine(dia, time(0), tzinfo=ZONA_HORARIA)
@@ -301,6 +318,8 @@ async def ver_hoy(conn: Any, tenant_id: uuid.UUID, ahora: datetime) -> dict[str,
     ]
     if len(tareas) < MAXIMO_TAREAS and (recuperar := await _recuperar(conn, tenant_id, ahora)) is not None:
         tareas.append(recuperar)
+    if resuelve_turnos and (sin_atencion := await _sin_atencion(conn, tenant_id)) is not None:
+        tareas.insert(0, sin_atencion)
 
     return {
         "dia": dia,

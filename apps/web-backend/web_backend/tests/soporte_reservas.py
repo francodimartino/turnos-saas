@@ -794,6 +794,8 @@ class EstadoReservas(EnlaceEnMemoria, EsperaEnMemoria):
                     "codigo": b["codigo"],
                     "servicio": pareja["servicio"],
                     "profesional": pareja["profesional"],
+                    "profesional_atiende": True,  # quién atendía antes se prueba contra Postgres
+                    "atendia_antes": None,
                     "inicio": b["inicio"],
                     "fin": b["fin"],
                     "estado": b["status"],

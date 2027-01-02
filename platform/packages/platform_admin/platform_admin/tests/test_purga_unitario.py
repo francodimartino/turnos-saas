@@ -49,6 +49,7 @@ class BaseSimulada(TransaccionPorExecute):
         self.inyectar: dict[str, list[BaseException]] = {}
         self.llamadas: list[str] = []
         self.auditorias: list[tuple] = []
+        self.cierres: list[tuple] = []
         self.contextos: list[tuple] = []
         self.podados = 7
         self.mark_no_avanza = False
@@ -75,6 +76,8 @@ class BaseSimulada(TransaccionPorExecute):
     async def execute(self, sql, *args):
         if "set_config" in sql:
             self.contextos.append(args)
+        if "calendar_cerrar_limpiados" in sql:
+            self.cierres.append(args)
         return "OK"
 
     async def fetch(self, sql, *args):
@@ -342,6 +345,13 @@ async def test_paso_0_corre_con_el_contexto_del_tenant_que_se_purga(e):
 async def test_los_eventos_se_limpian_con_el_texto_neutro_que_decide_la_app(e):
     await e.correr()
     assert e.calendario.textos and all(t == TEXTO_NEUTRO for t in e.calendario.textos)
+
+
+async def test_la_purga_cierra_la_limpieza_pendiente_de_lo_que_limpio_y_solo_de_eso(e):
+    e.base.eventos[T1] = [(INT, "ev-1"), (INT, "ev-3"), (None, "ev-2")]
+    e.calendario.fallidos = [EventoNoLimpiado(INT, "ev-3", "token_vencido")]
+    await e.correr()
+    assert e.base.cierres == [(T1, [INT], ["ev-1"])]
 
 
 async def test_eventos_no_limpiados_van_a_audit_como_calendar_scrub_failed_sin_pii(e):

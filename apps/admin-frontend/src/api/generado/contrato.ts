@@ -794,6 +794,8 @@ export interface components {
         DescarteLimpiezaIn: {
             /** Event Id */
             event_id?: unknown;
+            /** Integration Id */
+            integration_id?: unknown;
             /** Motivo */
             motivo?: unknown;
         };

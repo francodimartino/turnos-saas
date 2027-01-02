@@ -1,0 +1,15 @@
+/* La franja de "Cambió quién te atiende", en Mis turnos y en el enlace del turno. */
+
+.cambio-de-quien-atiende {
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--lila);
+  color: var(--tinta);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.cambio-de-quien-atiende p,
+.pagina-enlace .cambio-de-quien-atiende p {
+  margin: 0;
+}

@@ -91,9 +91,10 @@ select is((select count(*) from public.tenant_integrations where professional_id
   'las conexiones de otros perfiles y de otro negocio siguen');
 select ok((select proximo_intento_at > now() + interval '1 minute' from public.calendar_retiros),
   'el retiro espera a las escrituras en vuelo');
-select results_eq($$select event_id from public.calendar_retiro_eventos order by 1$$,
-  array[replace('00000000-0000-0000-0000-0000012500f2', '-', ''), 'evento-futuro'],
-  'entran los eventos futuros del perfil (sin id, el determinístico); ni los pasados ni los de otros');
+select set_eq($$select event_id from public.calendar_retiro_eventos$$,
+  array[replace('00000000-0000-0000-0000-0000012500f2', '-', ''), 'evento-futuro',
+        substr(encode(sha256(convert_to(replace('00000000-0000-0000-0000-0000012500f1', '-', '') || ':evento-futuro', 'UTF8')), 'hex'), 1, 32)],
+  'entran los eventos futuros del perfil (sin id, el determinístico; con id, también el derivado); ni pasados ni ajenos');
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000012500f1'), null,
   'el turno futuro queda sin id de evento');
 select is((select google_calendar_event_id from public.bookings where id = '00000000-0000-0000-0000-0000012500f3'), 'evento-pasado',
@@ -132,7 +133,7 @@ select is(pg_temp.como('enviador', '', 'select count(*) from public.reclamar_ret
   'con el arriendo vigente nadie más lo toma');
 create temp table r as select id from public.calendar_retiros;
 grant select on r to enviador;
-select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select count(*) from public.eventos_retiro_calendar((select id from r), 1)'), '3',
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select count(*) from public.eventos_retiro_calendar((select id from r), 1)'), '4',
   'quien tiene el reclamo lee los eventos');
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a2', 'select count(*) from public.eventos_retiro_calendar((select id from r), 1)'), '0',
   'con el contexto de otro negocio no se leen');
@@ -174,10 +175,10 @@ select ok(not exists (select 1 from public.calendar_retiro_eventos where event_i
 -- Cierre
 select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a2', 'select public.cerrar_retiro_calendar((select id from r), 1)'), '<null>',
   'otro negocio no cierra');
-select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select public.cerrar_retiro_calendar((select id from r), 1)'), '1',
-  'al cerrar devuelve cuántos eventos pudieron quedar');
+select is(pg_temp.como('enviador', '00000000-0000-0000-0000-0000012500a1', 'select public.cerrar_retiro_calendar((select id from r), 1)'), '2',
+  'al cerrar devuelve de cuántos turnos pudo quedar un evento');
 select results_eq($$select estado, eventos_sin_borrar from public.calendar_retiros$$,
-  $$values ('vencido', 1)$$, 'queda registrado');
+  $$values ('vencido', 2)$$, 'queda registrado');
 select is((select count(*) from vault.secrets where name = 'retiro-125-b1'), 0::bigint, 'el secret se borra al cerrar');
 select is((select count(*) from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000012500b1'), 1::bigint,
   'la conexión nueva no se toca');

@@ -25,6 +25,7 @@ from git_aislado import run_git
 RAIZ = Path(__file__).resolve().parents[1]
 MIGRACIONES = RAIZ / "supabase" / "migrations"
 MIGRACION_QUE_BORRA = "20260103004600_borrar_canal_viejo_de_end_customers.sql"
+MIGRACION_QUE_ANOTA_CALENDAR = "20260103005840_calendar_id_nuevo_al_retirar.sql"
 
 COLUMNAS = r"(?:channel_user_id|channel)"
 
@@ -331,7 +332,11 @@ def test_las_funciones_que_recreaba_la_migracion_estan_en_su_ultima_version():
         "public.find_dormant_end_customer",
         "public.reactivate_end_customer",
     )
-    assert {n: vigentes[n][0] for n in recreadas} == {n: MIGRACION_QUE_BORRA for n in recreadas}
+    esperadas = {n: MIGRACION_QUE_BORRA for n in recreadas}
+    # La anonimización se volvió a definir después, a partir de esa versión: tiene que seguir sin las columnas viejas.
+    esperadas["public.anonymize_end_customer_core"] = MIGRACION_QUE_ANOTA_CALENDAR
+    assert {n: vigentes[n][0] for n in recreadas} == esperadas
+    assert usos_en_sql(vigentes["public.anonymize_end_customer_core"][1]) == []
     assert "public.reflejar_canal_en_end_customer" not in vigentes
 
 

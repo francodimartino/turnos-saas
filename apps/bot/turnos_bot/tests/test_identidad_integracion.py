@@ -465,7 +465,9 @@ async def test_borrar_mis_datos_confirma_anonimiza_y_limpia_calendar_despues_del
     auditoria = await db_superuser.fetch(
         "select metadata from public.audit_log where tenant_id = $1 and action = 'calendar_scrub_failed'", a.tenant_id
     )
-    assert [json.loads(f["metadata"]) for f in auditoria] == [{"event_id": datos["evento"], "motivo": "token_vencido"}]
+    assert [json.loads(f["metadata"]) for f in auditoria] == [
+        {"event_id": datos["evento"], "motivo": "token_vencido", "integration_id": str(datos["integracion"])}
+    ]
     # el cliente del otro tenant (mismo usuario de canal) no se tocó
     assert (await _fila(db_superuser, b.tenant_id, "1007"))["phone"] == TEL_B
     # "mis datos" ya no encuentra nada del cliente borrado

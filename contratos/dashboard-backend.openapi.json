@@ -2219,11 +2219,15 @@
                   "aprobar": "#/components/schemas/TareaAprobarOut",
                   "confirmar": "#/components/schemas/TareaConfirmarOut",
                   "hueco": "#/components/schemas/TareaHuecoOut",
-                  "recuperar": "#/components/schemas/TareaRecuperarOut"
+                  "recuperar": "#/components/schemas/TareaRecuperarOut",
+                  "sin_atencion": "#/components/schemas/TareaSinAtencionOut"
                 },
                 "propertyName": "tipo"
               },
               "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TareaSinAtencionOut"
+                },
                 {
                   "$ref": "#/components/schemas/TareaAprobarOut"
                 },
@@ -3164,6 +3168,67 @@
         "title": "ProfesionalIn",
         "type": "object"
       },
+      "ProfesionalListadoOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "tenant_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant User Id"
+          },
+          "turnos_sin_resolver": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnos Sin Resolver"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "name",
+          "is_active",
+          "tenant_user_id",
+          "created_at",
+          "turnos_sin_resolver"
+        ],
+        "title": "ProfesionalListadoOut",
+        "type": "object"
+      },
       "ProfesionalOut": {
         "properties": {
           "created_at": {
@@ -3253,6 +3318,25 @@
           }
         },
         "title": "ProfesionalParche",
+        "type": "object"
+      },
+      "ProfesionalSinAtencionOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ProfesionalSinAtencionOut",
         "type": "object"
       },
       "RechazoTurno": {
@@ -4280,6 +4364,39 @@
           "destinatarios"
         ],
         "title": "TareaRecuperarOut",
+        "type": "object"
+      },
+      "TareaSinAtencionOut": {
+        "properties": {
+          "cantidad": {
+            "title": "Cantidad",
+            "type": "integer"
+          },
+          "primero_at": {
+            "format": "date-time",
+            "title": "Primero At",
+            "type": "string"
+          },
+          "profesionales": {
+            "items": {
+              "$ref": "#/components/schemas/ProfesionalSinAtencionOut"
+            },
+            "title": "Profesionales",
+            "type": "array"
+          },
+          "tipo": {
+            "const": "sin_atencion",
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tipo",
+          "cantidad",
+          "profesionales",
+          "primero_at"
+        ],
+        "title": "TareaSinAtencionOut",
         "type": "object"
       },
       "TitularOut": {
@@ -7362,7 +7479,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProfesionalOut"
+                    "$ref": "#/components/schemas/ProfesionalListadoOut"
                   },
                   "title": "Response Listar Los Profesionales Profesionales Get",
                   "type": "array"

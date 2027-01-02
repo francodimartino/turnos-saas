@@ -211,8 +211,11 @@ async def _auditoria(db, datos):
 
 
 async def _avisos(db, datos):
+    """Los avisos; los repasos de Calendar que deja una cancelación sin evento guardado no son avisos."""
     return await db.fetch(
-        "select template, status from public.notification_outbox where tenant_id = $1", datos["tenant"]
+        "select template, status from public.notification_outbox "
+        "where tenant_id = $1 and template <> 'sincronizacion_calendar'",
+        datos["tenant"],
     )
 
 
@@ -262,6 +265,13 @@ async def test_confirmar_cancela_los_futuros_audita_con_el_actor_y_encola_los_av
     avisos = await _avisos(db_superuser, a)
     assert [(f["template"], f["status"]) for f in avisos] == [("turno_cancelado", "sent")]  # uno solo, agrupado
     assert len(bot.mensajes) == 1 and "2 turnos" in bot.mensajes[0]["text"]
+    # El confirmado no guardaba id de evento: queda el repaso de Calendar, para más tarde.
+    repasos = await db_superuser.fetch(
+        "select status, next_attempt_at > now() as despues from public.notification_outbox "
+        "where tenant_id = $1 and template = 'sincronizacion_calendar'",
+        a["tenant"],
+    )
+    assert [(f["status"], f["despues"]) for f in repasos] == [("pending", True)]
 
 
 async def test_la_fila_agrupada_del_outbox_lleva_los_turnos_cancelados_y_no_datos_del_cliente(
@@ -276,7 +286,8 @@ async def test_la_fila_agrupada_del_outbox_lleva_los_turnos_cancelados_y_no_dato
     assert r.status_code == 200, r.text
     assert r.json()["canceladas"] == 3 and len(r.json()["turnos"]) == 3
     filas = await db_superuser.fetch(
-        "select template, status, channel, params::text as params from public.notification_outbox where tenant_id = $1",
+        "select template, status, channel, params::text as params from public.notification_outbox "
+        "where tenant_id = $1 and template <> 'sincronizacion_calendar'",
         a["tenant"],
     )
     assert [(f["template"], f["status"]) for f in filas] == [("turno_cancelado", "sent")]

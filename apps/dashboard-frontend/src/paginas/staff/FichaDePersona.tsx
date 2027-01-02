@@ -6,10 +6,10 @@ import { AvisoDeCambios } from "../../compartido/AvisoDeCambios";
 import { erroresDeApi } from "../../compartido/errores";
 import { formatearFechaHora } from "../../compartido/formato";
 import { FormularioDeSeccion } from "../../compartido/FormularioDeSeccion";
-import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { useSinSaber } from "../../compartido/useSinSaber";
 import { esPermisoConocido, etiquetaDePermiso } from "./catalogoPermisos";
+import { HojaDesactivar } from "./HojaDesactivar";
 import { SelectorPermisos } from "./SelectorPermisos";
 
 const clavesDe = (m: MiembroStaff) => m.permission_keys.filter(esPermisoConocido).sort();
@@ -99,21 +99,24 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
     if (await ejecutar(() => cambiarPermisos(miembro.id, enviados), "Guardado", "[data-permisos]", cambio)) setBase(enviados);
   }
 
-  async function desactivar() {
+  async function desactivar(dejaDeAtender: boolean) {
     try {
-      await reautenticar(() => desactivarStaff(miembro.id));
+      await reautenticar(() => desactivarStaff(miembro.id, dejaDeAtender));
     } catch (e) {
       const cancelada = esAccionCancelada(e);
-      if (!cancelada && !duda.preguntar(e, releer, verComoQuedo)) return erroresDeApi(e).general;
+      if (!cancelada && !duda.preguntar(e, releer, verComoQuedo)) return { error: erroresDeApi(e).general ?? "No se pudo completar la operación" };
       setDesactivando(false);
       if (cancelada) enfocar("[data-desactivar]");
-      return null;
+      return { hecho: false };
     }
-    setDesactivando(false);
     setResultado({ esError: false, texto: `${nombre} fue desactivada.` });
-    enfocar("[data-resultado]");
+    // Al dar de baja, la hoja sigue abierta con lo que queda por hacer.
+    if (!dejaDeAtender) {
+      setDesactivando(false);
+      enfocar("[data-resultado]");
+    }
     alCambiar({ is_active: false });
-    return null;
+    return { hecho: true };
   }
 
   return (
@@ -233,12 +236,15 @@ export function FichaDePersona({ miembro, nombre, soyOwner, alCambiar, alVolver 
       </div>
       {duda.hoja}
       {desactivando && (
-        <HojaDeConfirmacion
-          titulo={`¿Desactivar a ${nombre}?`}
-          texto="No va a poder entrar al panel. Lo que hizo queda guardado."
-          confirmar="Sí, desactivar"
-          alConfirmar={desactivar}
+        <HojaDesactivar
+          staffId={miembro.id}
+          nombre={nombre}
+          desactivar={desactivar}
           alCerrar={() => setDesactivando(false)}
+          alTerminar={() => {
+            setDesactivando(false);
+            alVolver();
+          }}
         />
       )}
     </FormularioDeSeccion>

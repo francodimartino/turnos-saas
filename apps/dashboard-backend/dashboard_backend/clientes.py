@@ -143,6 +143,7 @@ UNION_CANAL_EN_CONFLICTO = "UF003"
 UNION_MISMA_FICHA = "UF004"
 
 SQL_TARGETS = "select integration_id, google_calendar_event_id from public.calendar_scrub_targets($1, $2)"
+SQL_CERRAR_LIMPIADOS = "select public.calendar_cerrar_limpiados($1, $2, $3)"
 
 
 class ErrorEmailInvalido(ValueError):

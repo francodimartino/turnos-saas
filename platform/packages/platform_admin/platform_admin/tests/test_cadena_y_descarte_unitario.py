@@ -61,8 +61,31 @@ async def test_descarte_llama_a_la_funcion_con_tenant_evento_y_motivo():
     conn = ConexionFalsa()
     await descartar_limpieza_calendar(PoolFalso(conn), TENANT, "evt-1", "  evento borrado a mano  ", actor_id=ACTOR)
     sql, args = conn.con("discard_calendar_scrub")[0]
-    assert "$1" in sql and "$2" in sql and "$3" in sql
-    assert args == (TENANT, "evt-1", "evento borrado a mano")
+    assert all(f"${n}" in sql for n in range(1, 6))
+    # sin indicar la conexión se descartan todas las del evento
+    assert args == (TENANT, "evt-1", "evento borrado a mano", None, False)
+
+
+@pytest.mark.parametrize(
+    ("conexion", "esperada"),
+    [("44444444-4444-4444-4444-444444444444", uuid.UUID("44444444-4444-4444-4444-444444444444")), (None, None)],
+)
+async def test_descarte_por_conexion_pasa_la_conexion_incluida_la_limpieza_que_no_la_tiene(conexion, esperada):
+    conn = ConexionFalsa()
+    await descartar_limpieza_calendar(
+        PoolFalso(conn), TENANT, "evt-1", "m", actor_id=ACTOR, integration_id=conexion, por_conexion=True
+    )
+    assert conn.con("discard_calendar_scrub")[0][1] == (TENANT, "evt-1", "m", esperada, True)
+
+
+@pytest.mark.parametrize("conexion", ["", "no-es-uuid", 5, ["x"]])
+async def test_descarte_con_conexion_invalida_no_toca_la_base(conexion):
+    pool = PoolFalso()
+    with pytest.raises(DatosInvalidos):
+        await descartar_limpieza_calendar(
+            pool, TENANT, "evt-1", "m", actor_id=ACTOR, integration_id=conexion, por_conexion=True
+        )
+    assert pool.usadas == []
 
 
 async def test_descarte_de_evento_no_pendiente_levanta_limpieza_no_pendiente():

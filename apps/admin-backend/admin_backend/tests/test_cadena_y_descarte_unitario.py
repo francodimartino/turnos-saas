@@ -109,6 +109,25 @@ async def test_descartar_limpieza_ok_pasa_datos_y_actor_verificado_y_loguea_al_a
     assert "el evento ya no existe" not in str(registro.__dict__)
 
 
+@pytest.mark.parametrize("conexion", ["44444444-4444-4444-4444-444444444444", None])
+async def test_descartar_limpieza_de_una_conexion_la_pasa_al_dominio(monkeypatch, conexion):
+    visto = {}
+
+    async def descartar(pool, tenant_id, event_id, motivo, *, actor_id=None, **conexion_pedida):
+        visto.update(conexion_pedida)
+
+    monkeypatch.setattr(pa, "descartar_limpieza_calendar", descartar)
+    app, _, _ = app_de_prueba()
+    async with http(app) as c:
+        r = await c.post(
+            f"/tenants/{TENANT}/limpiezas-calendar/descartar",
+            json={"event_id": "evt-1", "motivo": "m", "integration_id": conexion},
+            headers=bearer(),
+        )
+    assert r.status_code == 200
+    assert visto == {"integration_id": conexion, "por_conexion": True}
+
+
 async def test_descartar_limpieza_no_pendiente_404(monkeypatch):
     async def descartar(pool, tenant_id, event_id, motivo, *, actor_id=None):
         raise pa.LimpiezaNoPendiente("no")

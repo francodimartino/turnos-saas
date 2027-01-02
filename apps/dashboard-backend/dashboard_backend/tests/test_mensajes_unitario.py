@@ -659,3 +659,37 @@ def test_solo_la_confirmacion_inserta_envios():
         p.name for p in raiz.glob("*.py") if "insert into public.envios_manuales" in p.read_text(encoding="utf-8")
     )
     assert con_insert == ["mensajes.py"]
+
+
+@pytest.mark.parametrize(
+    "cambios, codigo",
+    [
+        ({"profesional_atiende": False}, "turno_sin_quien_lo_atienda"),
+        ({"cambio_pendiente_expira_at": hora(9, dia=DIA + timedelta(days=30))}, "turno_con_cambio_pendiente"),
+    ],
+    ids=["ya_no_atiende", "pidio_otro_horario"],
+)
+async def test_no_se_recuerda_un_turno_que_no_se_va_a_dar_asi(cambios, codigo):
+    conn = ConnMensajes()
+    turno = conn.turno_de(conn.ficha())
+    conn.turnos_por_id[turno].update(cambios)
+    app, headers = armar(conn)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/recordatorio", {"booking_id": str(turno)})
+
+    assert (r.status_code, r.json()["detail"]["codigo"]) == (409, codigo), r.text
+    assert conn.enlaces == [] and conn.auditoria == []
+    # el aviso de cómo quedó el turno sí se puede mandar
+    r = await _pedir(app, headers, "/mensajes/borradores/cambio", {"booking_id": str(turno)})
+    assert r.status_code == 200, r.text
+
+
+async def test_un_pedido_de_cambio_vencido_no_impide_recordar():
+    conn = ConnMensajes()
+    turno = conn.turno_de(conn.ficha())
+    conn.turnos_por_id[turno]["cambio_pendiente_expira_at"] = hora(9, dia=DIA - timedelta(days=30))
+    app, headers = armar(conn)
+
+    r = await _pedir(app, headers, "/mensajes/borradores/recordatorio", {"booking_id": str(turno)})
+
+    assert r.status_code == 200, r.text

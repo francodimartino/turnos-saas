@@ -66,6 +66,11 @@ interface FiltroDeAvisos {
   alDescartar: (id: string) => void;
 }
 
+/** La conexión que trae la limpieza: su id, `null` si no se conoce, o nada si la fila no la informa. */
+function conexionDe(valor: unknown): string | null | undefined {
+  return typeof valor === "string" || valor === null ? valor : undefined;
+}
+
 function AvisosDelCanal({ canal, descartadas, alDescartar }: FiltroDeAvisos) {
   const cargar = useCallback(() => problemasNotificaciones(canal === "" ? undefined : canal), [canal]);
   const { carga, recargar } = useCarga(cargar);
@@ -125,7 +130,12 @@ function Avisos({
                 <span className="fila-detalle">{l.metadata ? textoDetalle(l.metadata) : "Sin detalle"}</span>
                 <span className="fila-detalle">{fechaHora(l.created_at)}</span>
                 {esPendiente(l.action) && l.tenant_id && typeof l.metadata?.event_id === "string" && (
-                  <DescartarLimpieza tenantId={l.tenant_id} eventId={l.metadata.event_id} alDescartar={() => alDescartar(l.id)} />
+                  <DescartarLimpieza
+                    tenantId={l.tenant_id}
+                    eventId={l.metadata.event_id}
+                    conexion={conexionDe(l.metadata.integration_id)}
+                    alDescartar={() => alDescartar(l.id)}
+                  />
                 )}
               </div>
               {l.tenant_id && (

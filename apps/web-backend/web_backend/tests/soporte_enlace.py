@@ -86,6 +86,8 @@ class EnlaceEnMemoria:
             "fin": b["fin"],
             "servicio": pareja["servicio"],
             "profesional": pareja["profesional"],
+            "profesional_atiende": True,  # quién atendía antes se prueba contra Postgres
+            "atendia_antes": None,
             "confirmado": booking_id in self.confirmaciones,
             "inicio_propuesto": b["starts_at_propuesto"] if propuesta else None,
             "fin_propuesto": b["ends_at_propuesto"] if propuesta else None,

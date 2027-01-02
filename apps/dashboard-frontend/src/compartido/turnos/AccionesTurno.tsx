@@ -24,7 +24,7 @@ import { nombreDePila, pedidoVencido, pideCambio } from "./personas";
 import "./turnos.css";
 
 /** Conflictos tras los cuales la pantalla ya no refleja la realidad: se vuelve a pedir y el mensaje queda arriba. */
-const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido"];
+const CODIGOS_DESACTUALIZADO = ["cambio_no_pendiente", "cambio_vencido", "turno_vencido", "estado_invalido", "turno_sin_quien_lo_atienda"];
 
 export type Accion = "aprobar" | "rechazar" | "completar" | "mover" | "cancelar" | "aprobar_cambio" | "rechazar_cambio";
 
@@ -40,6 +40,8 @@ interface Props {
   alActuar?: () => void;
   /** Se llama cuando una acción salió bien. */
   alHacer?: (accion: Accion) => void;
+  /** Quien lo atendía ya no atiende: no se aprueba ni se mueve; se pasa (afuera) o se cancela. */
+  sinAtencion?: boolean;
 }
 
 type Modo = "mover" | "cancelar" | "rechazar" | "completar" | "rechazar_cambio" | null;
@@ -98,7 +100,7 @@ function Confirmacion({ pregunta, detalle, si, trabajando, alConfirmar, volver, 
 }
 
 /** Acciones sobre un turno según su estado. Mover, cancelar, rechazar y completar se confirman antes. */
-export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alActuar, alHacer }: Props) {
+export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, alActuar, alHacer, sinAtencion = false }: Props) {
   const [modoElegido, setModo] = useState<Modo>(null);
   const [dia, setDia] = useState(() => diaDe(turno.start_at));
   const [hora, setHora] = useState(() => horaDe(turno.start_at));
@@ -129,7 +131,8 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
     perdioAprobar.current = false;
   }, [pedidoSinLugar]);
 
-  const modo = modoVigente(modoElegido, turno, ahora);
+  const vigente = modoVigente(modoElegido, turno, ahora);
+  const modo = sinAtencion && vigente === "mover" ? null : vigente;
   // Si el turno cambió por una recarga, se descarta el modo que quedó abierto.
   if (modo !== modoElegido) setModo(modo);
 
@@ -218,7 +221,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
     <div ref={caja} className={enTalon ? "turno-acciones" : "turno-acciones turno-acciones-fila"}>
       {modo === null && cambio && (
         <>
-          {!cambioVencido(turno, ahora) && !pedidoSinLugar && (
+          {!sinAtencion && !cambioVencido(turno, ahora) && !pedidoSinLugar && (
             <Boton
               variante={principal}
               disabled={trabajando}
@@ -235,7 +238,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
       )}
       {modo === null && turno.status === "pending" && (
         <>
-          {!pedidoVencido(turno, ahora) && (
+          {!sinAtencion && !pedidoVencido(turno, ahora) && (
             <Boton
               variante={principal}
               disabled={trabajando}
@@ -258,7 +261,7 @@ export function AccionesTurno({ turno, ahora, alCambiar, variante, descritoPor, 
             </Boton>
           )}
           {/* Con un cambio pedido, primero se responde el pedido y después se mueve. */}
-          {!cambio && (
+          {!cambio && !sinAtencion && (
             <Boton
               variante="contorno"
               disabled={trabajando}

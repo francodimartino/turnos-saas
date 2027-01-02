@@ -12,8 +12,10 @@ Todo exige un platform admin con `aal2` (`deps.sesion`) y corre con el rol Postg
   GET /tenants/{id}/audit-log/verificar-cadena        verifica la cadena de hashes del audit_log del tenant
   GET /plataforma/audit-log/verificar-cadena          ídem para la cadena de plataforma (tenant_id null)
   POST /tenants/{id}/limpiezas-calendar/descartar     descarta una limpieza de Calendar pendiente; body
-                                                      `{event_id, motivo}`; 404 si no está pendiente, 422 si falta
-                                                      el motivo; exige un TOTP reciente (403
+                                                      `{event_id, motivo, integration_id?}`: con `integration_id`
+                                                      (nulo = la que no tiene conexión conocida) descarta solo la de
+                                                      esa conexión, sin él todas las del evento; 404 si no está
+                                                      pendiente, 422 si falta el motivo; exige un TOTP reciente (403
                                                       `reautenticacion_requerida`, ver `turnos_sesion`)
   GET /integraciones/calendar-sin-uso?dias=&limit=    integraciones de Google Calendar sin uso hace más de `dias`
                                                       días (90 por defecto; 1 a 3650), de todos los negocios, las
@@ -61,6 +63,8 @@ class DescarteLimpiezaIn(BaseModel):
 
     event_id: Any = None
     motivo: Any = None
+    # Ausente descarta todas las del evento; presente (aun nulo), solo la de esa conexión.
+    integration_id: Any = None
 
 
 def _respuesta_cadena(res: pa.ResultadoCadena) -> CadenaAuditOut:
@@ -129,8 +133,13 @@ async def verificar_cadena_plataforma(admin: Admin, obtener_pool: Pool) -> Caden
 async def descartar_limpieza(
     tenant_id: uuid.UUID, datos: DescarteLimpiezaIn, admin: Admin, obtener_pool: Pool
 ) -> DescarteLimpiezaOut:
+    conexion = (
+        {"integration_id": datos.integration_id, "por_conexion": True}
+        if "integration_id" in datos.model_fields_set
+        else {}
+    )
     await pa.descartar_limpieza_calendar(
-        obtener_pool(), tenant_id, datos.event_id, datos.motivo, actor_id=admin.user_id
+        obtener_pool(), tenant_id, datos.event_id, datos.motivo, actor_id=admin.user_id, **conexion
     )
     # La base registra el descarte con actor_type platform_admin y actor_id null; el admin concreto queda acá.
     _log.info(

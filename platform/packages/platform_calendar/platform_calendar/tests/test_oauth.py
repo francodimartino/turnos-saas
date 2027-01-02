@@ -50,7 +50,7 @@ def test_url_de_autorizacion_trae_state_verificable(config, almacen, google):
     assert urlsplit(url).netloc == "accounts.google.com"
     assert q["client_id"] == [config.client_id]
     assert q["redirect_uri"] == [config.redirect_uri]
-    assert q["access_type"] == ["offline"] and q["prompt"] == ["consent"]
+    assert q["access_type"] == ["offline"] and q["prompt"] == ["select_account consent"]
     assert q["response_type"] == ["code"]
     assert "calendar.events" in q["scope"][0]
     assert config.client_secret not in url
@@ -95,6 +95,32 @@ async def test_completar_autorizacion_guarda_credenciales_por_profesional(config
     assert google.refresh_emitido not in repr(cfg) and google.access_emitido not in repr(cfg)
     metodo, _, _, cuerpo = google.pedidos[0]
     assert metodo == "POST" and "grant_type=authorization_code" in cuerpo and "code=codigo-ok" in cuerpo
+
+
+@pytest.mark.parametrize(
+    "concedido",
+    ["openid", "", "openid https://www.googleapis.com/auth/calendar.events.readonly"],
+)
+async def test_sin_el_permiso_de_eventos_no_se_guarda_ni_se_reemplaza_la_conexion(config, almacen, google, concedido):
+    s = _servicio(config, almacen, google)
+    integ = await s.completar_autorizacion(
+        "codigo-ok", _state(s.url_autorizacion(TENANT, PROF, USUARIO)), TENANT, USUARIO
+    )
+    antes = almacen.integraciones[integ]
+    google.scope, google.refresh_emitido = concedido, "rt-parcial"
+    with pytest.raises(ErrorOAuth):
+        await s.completar_autorizacion("codigo-ok", _state(s.url_autorizacion(TENANT, PROF, USUARIO)), TENANT, USUARIO)
+    assert almacen.integraciones == {integ: antes}
+    assert all("revoke" not in str(url) for _, url, *_ in google.pedidos)
+
+
+async def test_con_el_permiso_de_eventos_entre_los_concedidos_se_guarda(config, almacen, google):
+    google.scope = "https://www.googleapis.com/auth/calendar.events openid"
+    s = _servicio(config, almacen, google)
+    integ = await s.completar_autorizacion(
+        "codigo-ok", _state(s.url_autorizacion(TENANT, PROF, USUARIO)), TENANT, USUARIO
+    )
+    assert almacen.por_profesional[PROF] == integ
 
 
 async def test_completar_autorizacion_rechaza_tenant_distinto(config, almacen, google):

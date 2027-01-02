@@ -56,7 +56,7 @@ SQL_NEGOCIO = "select name, slug from public.tenants where id = $1"
 
 SQL_TURNO = """
 select b.end_customer_id, b.status, lower(b.time_range) as inicio, s.name as service_name,
-       p.name as professional_name
+       p.name as professional_name, p.is_active as profesional_atiende, b.cambio_pendiente_expira_at
 from public.bookings b
 join public.services s on s.id = b.service_id and s.tenant_id = $1
 join public.professionals p on p.id = b.professional_id and p.tenant_id = $1
@@ -131,6 +131,14 @@ class ProfesionalInexistente(ErrorMensaje):
 
 class TurnoNoVigente(ErrorMensaje):
     codigo, texto = "turno_no_vigente", "Ese turno no admite este mensaje"
+
+
+class TurnoSinQuienLoAtienda(ErrorMensaje):
+    codigo, texto = "turno_sin_quien_lo_atienda", "Quien atendía este turno ya no atiende: pasalo a otra persona."
+
+
+class TurnoConCambioPendiente(ErrorMensaje):
+    codigo, texto = "turno_con_cambio_pendiente", "Este turno tiene un pedido de cambio sin resolver."
 
 
 class FichaAnonimizada(ErrorMensaje):
@@ -287,6 +295,12 @@ async def borrador_de_turno(c: Contexto, tipo: str, turno_id: uuid.UUID) -> dict
         or turno["inicio"] <= c.ahora
     ):
         raise TurnoNoVigente
+    if tipo == TIPO_RECORDATORIO:  # no se pide confirmar un turno que no se va a dar así
+        if not turno["profesional_atiende"]:
+            raise TurnoSinQuienLoAtienda
+        vence = turno["cambio_pendiente_expira_at"]
+        if vence is not None and vence > c.ahora:
+            raise TurnoConCambioPendiente
     c.tope.borrador(c.tenant_id)
     token = await emitir_enlace(c.conn, tenant_id=c.tenant_id, booking_id=turno_id)
     enlace = f"{pagina}/turno#{token}"

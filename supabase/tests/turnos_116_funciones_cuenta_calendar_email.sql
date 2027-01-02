@@ -64,6 +64,9 @@ alter table public.tenant_integrations enable trigger tenant_integrations_exige_
 select is(pg_temp.como('00000000-0000-0000-0000-0000000115c1', '', (select calendar from consultas)), 'true',
   'cuenta el de un negocio donde la persona está desactivada');  -- 2
 delete from public.tenant_integrations where professional_id = '00000000-0000-0000-0000-0000000115d2';
+-- La cuenta sigue siendo la del actor: sin ser owner, conectar pide ver turnos.
+insert into public.tenant_user_permissions (tenant_user_id, permission_key)
+values ('00000000-0000-0000-0000-0000000115b4', 'view_bookings');
 insert into public.tenant_integrations (tenant_id, integration_type, professional_id) values
   ('00000000-0000-0000-0000-0000000115a4', 'google_calendar', '00000000-0000-0000-0000-0000000115d4');
 select is(pg_temp.como('00000000-0000-0000-0000-0000000115c1', '', (select calendar from consultas)), 'true',

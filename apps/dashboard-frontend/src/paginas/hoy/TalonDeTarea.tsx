@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import type { TareaDeHoy } from "../../api/tiposDeHoy";
+import type { SinAtencion, TareaDeHoy } from "../../api/tiposDeHoy";
 import { Boton } from "../../compartido/ui/Boton";
 import { Sello } from "../../compartido/ui/Sello";
 import { Talon } from "../../compartido/ui/Talon";
@@ -7,7 +7,7 @@ import { useTituloAjustado } from "../../compartido/ui/useTituloAjustado";
 import type { TextosDeTarea } from "./textos";
 
 interface Props {
-  tarea: TareaDeHoy;
+  tarea: Exclude<TareaDeHoy, SinAtencion>;
   textos: TextosDeTarea;
   /** Aprobar y enviar piden `approve_bookings`: sin él el talón solo informa. */
   puedeActuar: boolean;

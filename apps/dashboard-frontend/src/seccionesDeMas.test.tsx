@@ -56,6 +56,7 @@ async function montar(caso: Caso, respuestas: RespuestaFalsa[]) {
     "GET /servicios": [{ cuerpo: [CORTE] }],
     "GET /profesionales": [{ cuerpo: [ANA] }],
     "GET /profesionales/p-1/servicios": [{ cuerpo: [] }],
+    "GET /profesionales/p-1/turnos-futuros": [{ cuerpo: { total: 0, tope: 20, turnos: [] } }],
     "GET /profesionales/p-1/calendar": [calendario(caso.conectado ?? false), calendario(false)],
     "GET /staff": [{ cuerpo: { staff: [BETO] } }],
     [caso.pedido]: respuestas,
@@ -65,6 +66,8 @@ async function montar(caso: Caso, respuestas: RespuestaFalsa[]) {
   await u.click(await screen.findByRole("button", { name: caso.fila }));
   const abre = await screen.findByRole("button", { name: caso.abre });
   await u.click(abre);
+  // Algunas hojas buscan datos antes de ofrecer la acción.
+  await screen.findByRole("button", { name: caso.confirma });
   return { u, abre, backend };
 }
 

@@ -98,9 +98,10 @@ select is(  -- 7
   (select string_agg(r.rol, ',' order by r.rol)
      from unnest(array['bot_service', 'dashboard_service', 'scheduler_job', 'platform_admin',
                        'platform_admin_readonly', 'anon', 'authenticated', 'service_role']) r(rol)
-    where has_function_privilege(r.rol, 'public.list_calendar_scrubs_pending(integer)', 'execute')
+    where (r.rol <> 'platform_admin'  -- la administración lista, no registra resultados
+           and has_function_privilege(r.rol, 'public.list_calendar_scrubs_pending(integer)', 'execute'))
        or has_function_privilege(r.rol, 'public.record_calendar_scrub_result(uuid, text, boolean, text, uuid)', 'execute')),
-  null, 'ningun otro rol (ni dashboard/bot/platform_admin) puede ejecutarlas');
+  null, 'ningun otro rol (ni dashboard/bot) puede ejecutarlas, y platform_admin solo lista');
 select ok(has_function_privilege('purge_job', 'public.list_calendar_scrubs_pending(integer)', 'execute')  -- 8
           and has_function_privilege('purge_job', 'public.record_calendar_scrub_result(uuid, text, boolean, text, uuid)',
                                      'execute'), 'purge_job puede ejecutar ambas');

@@ -345,3 +345,85 @@ describe("Google Calendar de un profesional", () => {
     expect(await screen.findByText("Conectado.")).toBeInTheDocument();
   });
 });
+
+describe("cambiar la cuenta de Google de un profesional conectado", () => {
+  const CONEXION = "POST /profesionales/p-1/calendar/conexion";
+  const DESCONECTAR = "DELETE /profesionales/p-1/calendar";
+
+  async function abrir(
+    estado = ESTADO(true),
+    ruta?: string,
+    conexion: () => Promise<{ cuerpo: unknown }> = async () => ({ cuerpo: { url: URL_GOOGLE } }),
+  ) {
+    const backend = instalarBackend({
+      "GET /auth/sesion": [OWNER],
+      "GET /profesionales": [{ cuerpo: [ANA] }],
+      ...SERVICIOS,
+      "GET /profesionales/p-1/calendar": [estado],
+      [CONEXION]: conexion,
+    });
+    const u = userEvent.setup();
+    montarPantalla(<PaginaProfesionales />, ruta);
+    if (!ruta) await u.click(await screen.findByRole("button", { name: /^Ana/ }));
+    const panel = await screen.findByRole("region", { name: "Google Calendar de Ana" });
+    await within(panel).findByText("Conectado desde el 1 de marzo.");
+    return { u, backend, panel };
+  }
+
+  it("lleva a Google sin desconectar antes", async () => {
+    const { u, backend } = await abrir();
+    await u.click(screen.getByRole("button", { name: "Cambiar de cuenta" }));
+    expect(screen.getByRole("dialog", { name: "Vas a ir a Google para dar el permiso." })).toBeInTheDocument();
+    expect(backend.cuantas(CONEXION)).toBe(0);
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    await waitFor(() => expect(irAUrlExterna).toHaveBeenCalledWith(URL_GOOGLE));
+    expect(backend.cuantas(DESCONECTAR)).toBe(0);
+  });
+
+  it("mientras pide la dirección de Google no deja desconectar", async () => {
+    const { u, panel } = await abrir(ESTADO(true), undefined, () => new Promise<never>(() => {}));
+    await u.click(screen.getByRole("button", { name: "Cambiar de cuenta" }));
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    expect(within(panel).getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Desconectar" })).toBeDisabled();
+  });
+
+  it("'Volver' no pide nada y la conexión sigue", async () => {
+    const { u, backend, panel } = await abrir();
+    await u.click(screen.getByRole("button", { name: "Cambiar de cuenta" }));
+    await u.click(screen.getByRole("button", { name: "Volver" }));
+    expect(backend.cuantas(CONEXION)).toBe(0);
+    expect(panel).toHaveTextContent("Conectado desde el 1 de marzo.");
+  });
+
+  it("si no se puede pedir la dirección lo dice y la conexión sigue", async () => {
+    const { u, backend, panel } = await abrir();
+    instalarBackend({ "GET /auth/sesion": [OWNER], [CONEXION]: () => ({ status: 500 }) });
+    await u.click(screen.getByRole("button", { name: "Cambiar de cuenta" }));
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("No se conectó. Probá de nuevo.");
+    expect(panel).toHaveTextContent("Conectado desde el 1 de marzo.");
+    expect(within(panel).getByRole("button", { name: "Cambiar de cuenta" })).toBeEnabled();
+    expect(backend.cuantas(DESCONECTAR)).toBe(0);
+  });
+
+  it("al volver de Google confirma la conexión sin decir que cambió la cuenta, y se puede cambiar otra vez", async () => {
+    const { panel } = await abrir(ESTADO(true), "/profesionales?google_calendar=ok&profesional=p-1");
+    expect(within(panel).getByRole("status")).toHaveTextContent("Listo, quedó conectado.");
+    expect(panel).not.toHaveTextContent(/cambi(ó|aste|ada)/i);
+    expect(within(panel).getByRole("button", { name: "Cambiar de cuenta" })).toBeEnabled();
+  });
+
+  it("quien no puede conectar ese perfil no lo ve y conserva 'Desconectar'", async () => {
+    const { panel } = await abrir(ESTADO(true, true, false));
+    expect(within(panel).queryByRole("button", { name: "Cambiar de cuenta" })).not.toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Desconectar" })).toBeEnabled();
+  });
+
+  it("si Google no está configurado, avisa y no deja cambiar", async () => {
+    const { panel } = await abrir(ESTADO(true, false));
+    expect(panel).toHaveTextContent("todavía no está disponible para este local");
+    expect(within(panel).getByRole("button", { name: "Cambiar de cuenta" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Desconectar" })).toBeEnabled();
+  });
+});

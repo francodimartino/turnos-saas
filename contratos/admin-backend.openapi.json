@@ -503,6 +503,9 @@
           "event_id": {
             "title": "Event Id"
           },
+          "integration_id": {
+            "title": "Integration Id"
+          },
           "motivo": {
             "title": "Motivo"
           }

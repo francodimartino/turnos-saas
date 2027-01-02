@@ -8,11 +8,13 @@ import { mensajeDeError } from "../compartido/useCarga";
 interface Props {
   tenantId: string;
   eventId: string;
+  /** Calendario de la limpieza (nulo: sin conexión conocida). Sin indicarlo se descartan todas las del evento. */
+  conexion?: string | null;
   alDescartar: () => void;
 }
 
 /** Descartar una limpieza de Calendar pendiente: motivo obligatorio y confirmación explícita antes de enviar. */
-export function DescartarLimpieza({ tenantId, eventId, alDescartar }: Props) {
+export function DescartarLimpieza({ tenantId, eventId, conexion, alDescartar }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export function DescartarLimpieza({ tenantId, eventId, alDescartar }: Props) {
     setTrabajando(true);
     setError(null);
     try {
-      await reautenticar(() => descartarLimpiezaCalendar(tenantId, eventId, limpio));
+      await reautenticar(() => descartarLimpiezaCalendar(tenantId, eventId, limpio, conexion));
       alDescartar();
     } catch (err) {
       setError(esAccionCancelada(err) ? "Cancelaste la verificación: la limpieza no se descartó." : mensajeDeError(err));
