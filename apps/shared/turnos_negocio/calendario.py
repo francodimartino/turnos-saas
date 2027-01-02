@@ -36,9 +36,10 @@ def id_evento_de_turno(turno_id: uuid.UUID, evento_anterior: str | None = None) 
 
 
 def id_para_crear(turno_id: uuid.UUID, id_de_traspaso: str | None = None) -> str:
-    """El id con el que se crea el evento de un turno: el que guardó en `calendar_id_traspaso` su último traspaso o
-    cambio de cuenta de Google o, si no tuvo ninguno, el del turno. Lo usan todos los que crean, así nadie puede dejar
-    un evento con otro id."""
+    """El id con el que se crea el evento de un turno: el que quedó en su `calendar_id_traspaso` o, si no tiene, el del
+    turno. Lo pone la base en un traspaso y en cualquier retiro de la conexión que saca sus eventos (baja, pérdida del
+    permiso, cambio de la cuenta del perfil o de la cuenta de Google). Lo usan todos los que crean, así nadie puede
+    dejar un evento con otro id."""
     return id_de_traspaso or id_evento_de_turno(turno_id)
 
 
