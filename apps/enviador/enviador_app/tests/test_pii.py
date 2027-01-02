@@ -3,9 +3,13 @@
 import asyncio
 import io
 import json
+import logging
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import patch
 
+import pytest
 import sentry_sdk
 from platform_notifications import BACKOFF_POR_DEFECTO
 from sentry_sdk.transport import Transport
@@ -28,7 +32,9 @@ from enviador_app.tests.soporte import (
     telegram,
 )
 
-CODIGO = "482913"
+# Con letras fuera del hexadecimal: un código de solo dígitos puede aparecer por azar dentro de un UUID, de un id de
+# Sentry o de los microsegundos de una hora.
+CODIGO = "ZQ482913"
 NOMBRE = "Ana Perez Gonzalez"
 TELEFONO = "+5491155550123"
 TENANT = uuid.uuid4()
@@ -57,7 +63,10 @@ def _telegram_que_repite_los_datos():
     return TelegramHostil()
 
 
-async def test_ni_los_logs_ni_sentry_reciben_datos_personales_ni_credenciales():
+@contextmanager
+def _captura() -> Iterator[tuple[list[dict], io.StringIO]]:
+    """Los eventos de Sentry y los logs que se producen dentro del bloque, y nada más: Sentry arrastra en el ámbito los
+    registros (breadcrumbs) de lo que corrió antes, y `configurar_logging` deja puesto su handler."""
     eventos: list[dict] = []
 
     class Captura(Transport):
@@ -66,12 +75,53 @@ async def test_ni_los_logs_ni_sentry_reciben_datos_personales_ni_credenciales():
                 eventos.append(envelope.get_event())
 
     buffer = io.StringIO()
-    configurar_logging(stream=buffer)
-    with patch("turnos_observabilidad.sentry.sentry_sdk.init", wraps=sentry_sdk.init) as init:
-        iniciar_sentry("https://" + "0123456789abcdef" * 2 + "@o1.ingest.sentry.io/1", "turnos-enviador")
-    kwargs = {**init.call_args.kwargs, "transport": Captura()}
-    sentry_sdk.init(**kwargs)
-    try:
+    raiz = logging.getLogger()
+    handlers, nivel = raiz.handlers[:], raiz.level
+    with sentry_sdk.isolation_scope() as de_aislamiento, sentry_sdk.new_scope() as actual:
+        de_aislamiento.clear()
+        actual.clear()
+        try:
+            configurar_logging(stream=buffer)
+            with patch("turnos_observabilidad.sentry.sentry_sdk.init", wraps=sentry_sdk.init) as init:
+                iniciar_sentry("https://" + "0123456789abcdef" * 2 + "@o1.ingest.sentry.io/1", "turnos-enviador")
+            sentry_sdk.init(**{**init.call_args.kwargs, "transport": Captura()})
+            yield eventos, buffer
+            sentry_sdk.flush()
+        finally:
+            sentry_sdk.get_client().close()
+            sentry_sdk.init()  # deja el SDK desactivado
+            raiz.handlers[:] = handlers
+            raiz.setLevel(nivel)
+
+
+def _textos(dato, ruta: str) -> Iterator[tuple[str, str]]:
+    """Cada clave y cada valor de `dato`, con el lugar donde está."""
+    if isinstance(dato, dict):
+        for clave, valor in dato.items():
+            yield f"{ruta} (clave)", str(clave)
+            yield from _textos(valor, f"{ruta}.{clave}")
+    elif isinstance(dato, list | tuple):
+        for i, valor in enumerate(dato):
+            yield from _textos(valor, f"{ruta}[{i}]")
+    else:
+        yield ruta, str(dato)
+
+
+def _apariciones_de_secretos(eventos: list[dict], log: str) -> list[str]:
+    """Qué dato sensible apareció y dónde, con el texto que lo rodea (sin volcar toda la salida)."""
+    lugares = [par for i, evento in enumerate(eventos) for par in _textos(evento, f"sentry[{i}]")]
+    lugares += [(f"log, línea {i}", linea) for i, linea in enumerate(log.splitlines(), 1)]
+    encontrados = []
+    for lugar, texto in lugares:
+        for secreto in SECRETOS:
+            if (en := texto.find(secreto)) >= 0:
+                alrededor = texto[max(0, en - 40) : en + len(secreto) + 40]
+                encontrados.append(f"{secreto!r} en {lugar}: {alrededor!r}")
+    return encontrados
+
+
+async def test_ni_los_logs_ni_sentry_reciben_datos_personales_ni_credenciales():
+    with _captura() as (eventos, buffer):
         mundo = Mundo()
         # 1) cliente con Telegram (el bot responde con un error que repite los datos) y email roto
         # 2) cliente solo con email y un 422
@@ -117,16 +167,32 @@ async def test_ni_los_logs_ni_sentry_reciben_datos_personales_ni_credenciales():
             await env.ciclo(asyncio.Event())
         except RuntimeError as error:
             env._fallo_del_ciclo(error)
-        sentry_sdk.flush()
-    finally:
-        sentry_sdk.get_client().close()
-        sentry_sdk.init()  # deja el SDK desactivado
     assert env.contadores.fallos == 3
     assert eventos, "el servicio tiene que haber reportado los fallos"
-    salida = buffer.getvalue() + json.dumps(eventos, default=str)
-    for secreto in SECRETOS:
-        assert secreto not in salida, secreto
+    assert "entrega_canal" in buffer.getvalue(), "los logs del servicio tienen que haberse capturado"
+    encontrados = _apariciones_de_secretos(eventos, buffer.getvalue())
+    assert not encontrados, "\n".join(encontrados)
     # lo que sí se reporta: el tenant y un motivo corto
     etiquetas = [e["tags"] for e in eventos if e.get("tags")]
     assert {"motivo": "telegram:http_400, email:interno", "tenant_id": str(TENANT)} in etiquetas
     assert any(t.get("motivo") == "RuntimeError" for t in etiquetas)
+
+
+async def test_los_registros_de_lo_que_corrio_antes_no_entran_en_la_captura():
+    with sentry_sdk.isolation_scope():
+        sentry_sdk.init()
+        sentry_sdk.add_breadcrumb(message=f"de otra prueba: {CODIGO} {NOMBRE} Corte de pelo")
+        await test_ni_los_logs_ni_sentry_reciben_datos_personales_ni_credenciales()
+
+
+@pytest.mark.parametrize("secreto", SECRETOS)
+def test_cada_dato_sensible_se_detecta_en_sentry_y_en_los_logs(secreto):
+    """Cada dato se agrega a lo ya capturado, sin pasar por ningún filtro, para probar que la búsqueda lo ve."""
+    with _captura() as (eventos, buffer):
+        sentry_sdk.capture_message("fallo")
+        logging.getLogger("enviador_app").warning("fallo")
+    evento = {**eventos[0], "breadcrumbs": {"values": [{"data": {"url": f"https://x.test/{secreto}/y"}}]}}
+    en_sentry = _apariciones_de_secretos([evento], "")
+    en_los_logs = _apariciones_de_secretos([], buffer.getvalue() + f'{{"message": "dato {secreto}"}}\n')
+    assert any(repr(secreto) in a and "sentry[0].breadcrumbs.values[0].data.url" in a for a in en_sentry), en_sentry
+    assert any(repr(secreto) in a and "log, línea 2" in a for a in en_los_logs), en_los_logs

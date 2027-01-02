@@ -8,6 +8,8 @@ pytestmark = pytest.mark.integracion
 
 pytest.importorskip("asyncpg")
 
+from turnos_observabilidad.testing import apariciones  # noqa: E402
+
 from dashboard_backend.tests.soporte import ORIGEN, app_de_prueba, http, sesion_json, token  # noqa: E402
 from dashboard_backend.tests.test_integracion import _PoolDeUnaConexion, escenario  # noqa: E402, F401
 
@@ -75,7 +77,8 @@ async def test_el_flujo_completo_de_auth_queda_en_audit_log(conectar_como, escen
     ]
     assert all(f["actor_id"] == owner and f["actor_type"] == "staff" for f in filas)
     volcado = " ".join(f["metadata"] or "" for f in filas)
-    assert "ana@ejemplo.test" not in volcado and "123456" not in volcado
+    assert "ana@ejemplo.test" not in volcado
+    assert apariciones("123456", [f["metadata"] for f in filas]) == []
     # el fallido no dejó ninguna fila en ningún tenant (no hay local al que atribuirlo)
     assert await db_superuser.fetchval("select count(*) from public.audit_log where action = 'auth_login_failed'") == 0
 
@@ -124,4 +127,5 @@ async def test_totp_invalido_e_invitacion_aceptada_quedan_en_audit_log(conectar_
     assert [f["action"] for f in filas] == ["auth_mfa_failed", "auth_invitation_accepted"]
     assert all(f["actor_id"] == owner for f in filas)
     volcado = " ".join(f["metadata"] or "" for f in filas)
-    assert "654321" not in volcado and factor not in volcado and "hash-secreto" not in volcado
+    assert factor not in volcado and "hash-secreto" not in volcado
+    assert apariciones("654321", [f["metadata"] for f in filas]) == []

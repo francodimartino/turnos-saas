@@ -18,7 +18,8 @@ eventos_de_sentry = _observabilidad.eventos_de_sentry
 logs = _observabilidad.logs
 _iniciar_sentry = _observabilidad._iniciar_sentry
 
-CODIGO = "482913"
+# Con letras fuera del hexadecimal: solo con dígitos puede aparecer por azar en un UUID, un id de Sentry o una hora.
+CODIGO = "ZQ482913"
 NUEVO = "nueva.casilla@ejemplo.test"
 
 
@@ -30,19 +31,19 @@ async def _asunto(negocio: str, *, de_cambio: bool = False) -> str:
 
 @pytest.mark.parametrize("de_cambio", [False, True], ids=["ingreso", "cambio_de_email"])
 async def test_el_asunto_empieza_por_el_codigo_y_nombra_al_negocio(de_cambio):
-    assert await _asunto("Estética Sol", de_cambio=de_cambio) == "482913 es tu código · Estética Sol"
+    assert await _asunto("Estética Sol", de_cambio=de_cambio) == f"{CODIGO} es tu código · Estética Sol"
 
 
 @pytest.mark.parametrize("de_cambio", [False, True], ids=["ingreso", "cambio_de_email"])
 @pytest.mark.parametrize("separador", ["\r\n", "\n", "\r", " ", "\x0b", "\x00"])
 async def test_un_nombre_con_saltos_de_linea_no_inyecta_encabezados(separador, de_cambio):
     asunto = await _asunto(f"Sol{separador}Bcc: otro@x.test", de_cambio=de_cambio)
-    assert asunto == "482913 es tu código · Sol Bcc: otro@x.test"
+    assert asunto == f"{CODIGO} es tu código · Sol Bcc: otro@x.test"
 
 
 async def test_un_nombre_enorme_se_acorta_y_uno_vacio_deja_solo_el_codigo():
     assert len(await _asunto("N" * 500)) < 100
-    assert await _asunto("  ​ ") == "482913 es tu código"
+    assert await _asunto("  ​ ") == f"{CODIGO} es tu código"
 
 
 async def _pedir_de_ingreso(app):
@@ -88,5 +89,10 @@ async def test_ni_el_asunto_ni_el_codigo_quedan_en_logs_sentry_ni_audit_log(
     if fallo == "inesperado":
         assert eventos_de_sentry, "el fallo inesperado no llegó a Sentry"
     auditado = [(a["accion"], a["metadata"]) for a in pool.conn.acceso.auditoria]
-    for salida in (json.dumps(eventos_de_sentry, default=str), logs.getvalue(), json.dumps(auditado), r.text):
+    for salida in (
+        json.dumps(eventos_de_sentry, default=str, ensure_ascii=False),
+        logs.getvalue(),
+        str(auditado),
+        r.text,
+    ):
         assert CODIGO not in salida and "es tu código" not in salida
