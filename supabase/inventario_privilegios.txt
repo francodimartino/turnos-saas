@@ -9,6 +9,7 @@ bot_service | columnas | public.canales_cliente | UPDATE(verificado_at)
 bot_service | columnas | public.end_customers | INSERT(phone,tenant_id); SELECT(channel_user_hash,created_at,deleted_at,email,email_alias,extra_data,id,name,phone,politica_aceptada_at,politica_version,telefono_confiable,tenant_id); UPDATE(name,phone)
 bot_service | esquema | public | USAGE
 bot_service | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
+bot_service | funcion | public.calendar_cerrar_limpiados(p_tenant_id uuid, p_integration_ids uuid[], p_event_ids text[]) | EXECUTE
 bot_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 bot_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 bot_service | funcion | public.contar_reservas_de_fichas_borradas(p_channel text, p_channel_user_id text, p_ahora timestamp with time zone, p_desde timestamp with time zone) | EXECUTE
@@ -55,6 +56,7 @@ dashboard_service | esquema | public | USAGE
 dashboard_service | funcion | public.aceptar_pertenencia(p_tenant_user_id uuid) | EXECUTE
 dashboard_service | funcion | public.anonymize_end_customer(p_id uuid) | EXECUTE
 dashboard_service | funcion | public.buscar_cuenta_por_email(p_email text) | EXECUTE
+dashboard_service | funcion | public.calendar_cerrar_limpiados(p_tenant_id uuid, p_integration_ids uuid[], p_event_ids text[]) | EXECUTE
 dashboard_service | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 dashboard_service | funcion | public.complete_notification_outbox(p_id uuid, p_status text, p_last_error text, p_retry_in_seconds integer) | EXECUTE
 dashboard_service | funcion | public.confirmar_telefono_cliente(p_cliente uuid, p_telefono text) | EXECUTE
@@ -164,6 +166,7 @@ purge_job | atributos | - | LOGIN,NOSUPERUSER,NOBYPASSRLS,NOCREATEROLE,NOCREATED
 purge_job | esquema | public | USAGE
 purge_job | funcion | public.audit_chain_heads() | EXECUTE
 purge_job | funcion | public.begin_tenant_purge(p_tenant_id uuid) | EXECUTE
+purge_job | funcion | public.calendar_cerrar_limpiados(p_tenant_id uuid, p_integration_ids uuid[], p_event_ids text[]) | EXECUTE
 purge_job | funcion | public.calendar_scrub_debe_limpiarse(p_tenant_id uuid, p_event_id text, p_integration_id uuid) | EXECUTE
 purge_job | funcion | public.calendar_scrub_targets(p_tenant_id uuid, p_end_customer_id uuid) | EXECUTE
 purge_job | funcion | public.get_integration_secret(p_integration_id uuid) | EXECUTE

@@ -5,6 +5,7 @@ import logging
 import uuid
 
 import pytest
+from platform_calendar import EventoNoLimpiado
 
 from dashboard_backend.clientes import CAMPOS_EXTRA_SETTING, ErrorExtraData, validar_extra_data
 from dashboard_backend.tests.soporte import ORIGEN, http, token
@@ -271,9 +272,8 @@ async def test_anonimizar_hace_commit_y_recien_despues_limpia_el_calendario():
 
 
 async def test_los_eventos_no_limpiados_quedan_como_calendar_scrub_failed_sin_pii():
-    app, conn, _ = app_clientes(
-        servicio=lambda c: CalendarioSimulado(c, fallidos=[evento_no_limpiado("evt-1", "token_vencido")])
-    )
+    fallo = evento_no_limpiado("evt-1", "token_vencido")
+    app, conn, _ = app_clientes(servicio=lambda c: CalendarioSimulado(c, fallidos=[fallo]))
     cid = _cliente_con_eventos(conn)
     r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
     assert r.status_code == 200
@@ -283,7 +283,40 @@ async def test_los_eventos_no_limpiados_quedan_como_calendar_scrub_failed_sin_pi
     assert accion == "calendar_scrub_failed"
     assert entidad == "end_customers"
     assert entidad_id == cid
-    assert json.loads(metadata) == {"event_id": "evt-1", "motivo": "token_vencido"}
+    assert json.loads(metadata) == {
+        "event_id": "evt-1",
+        "motivo": "token_vencido",
+        "integration_id": str(fallo.integration_id),
+    }
+
+
+async def test_anonimizar_cierra_la_limpieza_pendiente_solo_de_lo_que_limpio():
+    app, conn, cal = app_clientes(servicio=CalendarioSimulado)
+    cid = _cliente_con_eventos(conn)
+    limpio, sin_limpiar = conn.targets
+    cal.fallidos = [EventoNoLimpiado(sin_limpiar["integration_id"], "evt-1", "token_vencido")]
+    cierres = []
+    ejecutar = conn.execute
+
+    async def execute(sql, *args):
+        if "calendar_cerrar_limpiados" in sql:
+            cierres.append(args)
+        return await ejecutar(sql, *args)
+
+    conn.execute = execute
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
+    assert r.status_code == 200
+    assert cierres == [(TENANT, [limpio["integration_id"]], ["evt-0"])]
+
+
+async def test_el_fallo_anota_la_conexion_en_la_que_se_probo():
+    app, conn, cal = app_clientes(servicio=CalendarioSimulado)
+    cid = _cliente_con_eventos(conn, n=1)
+    conexion = conn.targets[0]["integration_id"]
+    cal.fallidos = [EventoNoLimpiado(conexion, "evt-0", "error_red")]
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
+    assert r.status_code == 200
+    assert json.loads(conn.auditoria[0][3])["integration_id"] == str(conexion)
 
 
 async def test_un_evento_sin_integracion_tambien_se_registra_como_fallido():
@@ -305,8 +338,8 @@ async def test_sin_google_configurado_el_borrado_sigue_y_se_registra_el_motivo_d
     assert r.status_code == 200
     assert conn.clientes[cid]["deleted_at"] is not None
     assert [json.loads(a[3]) for a in conn.auditoria] == [
-        {"event_id": "evt-0", "motivo": "configuracion_calendar"},
-        {"event_id": "evt-1", "motivo": "configuracion_calendar"},
+        {"event_id": f"evt-{i}", "motivo": "configuracion_calendar", "integration_id": str(fila["integration_id"])}
+        for i, fila in enumerate(conn.targets)
     ]
     assert r.json()["calendario"] == {"estado": "ok", "eventos": 2, "no_limpiados": 2}
 

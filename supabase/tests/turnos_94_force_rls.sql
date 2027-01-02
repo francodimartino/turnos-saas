@@ -16,7 +16,7 @@
 --   4. los flujos reales de vencimiento, outbox, poda y resolución de slug siguen funcionando con ese dueño;
 --   5. aislamiento entre dos negocios con los roles reales de la app, con las tablas ya en manos de ese dueño.
 begin;
-select plan(71);
+select plan(73);
 
 select diag('dueño de las tablas: ' || r.rolname || ' (superuser=' || r.rolsuper || ', bypassrls=' || r.rolbypassrls || ')')
   from pg_roles r where r.oid = (select relowner from pg_class where oid = 'public.tenants'::regclass);
@@ -226,6 +226,7 @@ insert into definer_sin_cruce values
   ('desconectar_calendar_en_cola', 'Borra la conexión y anota su retiro en el negocio del contexto, que exige.'),
   ('calendar_registrar_fallo', 'La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto.'),
   ('calendar_turno_a_limpiar', 'Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista.'),
+  ('calendar_cerrar_limpiados', 'Cierra limpiezas de un negocio: el del contexto o, para la tarea de purga, uno que está por purgarse.'),
   ('cerrar_acceso_de_ficha_con_email_cambiado', 'Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio.'),
   ('outbox_destinatarios', 'La llaman funciones del outbox que exigen el contexto del negocio.'),
   ('podar_codigos_web_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
@@ -605,6 +606,43 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000000941
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000009411', '',
   $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009411'$$), 'ok 2',
   'dashboard_service: el negocio A sí ve sus fichas (control de los casos anteriores)');  -- 39
+
+-- El descarte de la plataforma lee los retiros: lo que quedó en una cuenta anterior figura sin conexión y así se
+-- descarta, aunque el turno guarde el id y el profesional tenga otra cuenta conectada.
+grant platform_admin to current_user with inherit false, set true;
+insert into public.tenants (id, name, slug) values ('00000000-0000-0000-0000-000000009414', 'D', 'fuerza-d');
+do $$ begin
+  perform set_config('app.current_tenant_id', '00000000-0000-0000-0000-000000009414', true);
+  insert into public.professionals (id, tenant_id, name)
+  values ('00000000-0000-0000-0000-000000009424', '00000000-0000-0000-0000-000000009414', 'PD');
+  insert into public.services (id, tenant_id, name, duration_minutes, price)
+  values ('00000000-0000-0000-0000-000000009434', '00000000-0000-0000-0000-000000009414', 'Corte', 30, 100);
+  insert into public.end_customers (id, tenant_id) values ('00000000-0000-0000-0000-000000009445', '00000000-0000-0000-0000-000000009414');
+  insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                               google_calendar_event_id)
+  values ('00000000-0000-0000-0000-000000009455', '00000000-0000-0000-0000-000000009414', '00000000-0000-0000-0000-000000009445',
+          '00000000-0000-0000-0000-000000009434', '00000000-0000-0000-0000-000000009424',
+          tstzrange(now() - interval '3 days', now() - interval '3 days' + interval '30 minutes'),
+          'completed', 'fuerza-pasado');
+  insert into public.calendar_retiros
+    (tenant_id, professional_id, cuenta_google, estado, proximo_intento_at, vence_at)
+  values ('00000000-0000-0000-0000-000000009414', '00000000-0000-0000-0000-000000009424', 'vieja', 'completo', now(), now());
+  perform vault.create_secret('{}', 'fuerza-descarte');
+  insert into public.tenant_integrations (tenant_id, integration_type, professional_id, secret_id, config)
+  select '00000000-0000-0000-0000-000000009414', 'google_calendar', '00000000-0000-0000-0000-000000009424', s.id, '{"cuenta_google": "nueva"}'
+    from vault.secrets s where s.name = 'fuerza-descarte';
+  perform public.audit_log_append('00000000-0000-0000-0000-000000009414', 'system', null, 'calendar_scrub_pending', 'bookings',
+    '00000000-0000-0000-0000-000000009455',
+    jsonb_build_object('event_id', 'fuerza-pasado', 'motivo', 'cuenta_anterior'));
+  perform set_config('app.current_tenant_id', '', true);
+end $$;
+select is(pg_temp.como('platform_admin', '', '',
+  $$select public.discard_calendar_scrub('00000000-0000-0000-0000-000000009414', 'fuerza-pasado', 'no se puede alcanzar', null, true)$$), 'ok 1',
+  'platform_admin descarta la limpieza de una cuenta anterior');  -- +22
+select is(
+  (select count(*)::int from public.audit_log
+    where tenant_id = '00000000-0000-0000-0000-000000009414' and action = 'calendar_scrub_discarded'), 1,
+  'y queda la constancia del descarte');  -- +23
 
 -- Se devuelve la propiedad al dueño real y se comprueba lo que dejaron los flujos
 select pg_temp.cambiar_dueno((select rol from dueno_original));

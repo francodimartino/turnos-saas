@@ -2,9 +2,11 @@
 --
 -- Qué prueba: la anonimización de la base (el paso común al panel, el bot, la web y la purga) deja anotada la limpieza
 -- de cada uno, con su turno; si el retiro todavía estaba pendiente, se anota al cerrarse; y con otra cuenta de Google
--- conectada queda sin conexión, a la vista, y un retiro posterior no la da por resuelta.
+-- conectada queda sin conexión, a la vista, y un retiro posterior no la da por resuelta. Lo mismo el evento de un turno
+-- que ya había pasado al cambiar de cuenta. Cerrar lo limpiado solo cierra la conexión dicha, y purgar el negocio no
+-- deja anotaciones nuevas.
 begin;
-select plan(9);
+select plan(19);
 
 insert into public.tenants (id, name, slug, status)
 values ('00000000-0000-0000-0000-0000014700a1', 'A', 'borrar-alcanza-a', 'active');
@@ -15,7 +17,7 @@ insert into public.services (id, tenant_id, name, duration_minutes, price)
 values ('00000000-0000-0000-0000-0000014700e1', '00000000-0000-0000-0000-0000014700a1', 'Corte', 30, 100);
 insert into public.end_customers (id, tenant_id)
 select ('00000000-0000-0000-0000-0000014700f' || n)::uuid, '00000000-0000-0000-0000-0000014700a1'
-  from generate_series(1, 3) n;
+  from generate_series(1, 4) n;
 -- Un turno confirmado y con evento por perfil, cada uno de un cliente.
 insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
                              google_calendar_event_id)
@@ -25,6 +27,20 @@ select ('00000000-0000-0000-0000-00000147005' || n)::uuid, '00000000-0000-0000-0
        tstzrange(now() + make_interval(days => n), now() + make_interval(days => n, mins => 30)),
        'confirmed', 'guardado147-' || n
   from generate_series(1, 3) n;
+-- Otro turno futuro del perfil 1, de un cliente que recién borra la purga.
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                             google_calendar_event_id)
+values ('00000000-0000-0000-0000-000001470055', '00000000-0000-0000-0000-0000014700a1',
+        '00000000-0000-0000-0000-0000014700f4', '00000000-0000-0000-0000-0000014700e1',
+        '00000000-0000-0000-0000-0000014700b1', tstzrange(now() + interval '9 days', now() + interval '9 days 30 minutes'),
+        'confirmed', 'guardado147-5');
+-- Un turno ya atendido del perfil 2, cuyo cliente es el mismo del futuro.
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                             google_calendar_event_id)
+values ('00000000-0000-0000-0000-000001470054', '00000000-0000-0000-0000-0000014700a1',
+        '00000000-0000-0000-0000-0000014700f2', '00000000-0000-0000-0000-0000014700e1',
+        '00000000-0000-0000-0000-0000014700b2', tstzrange(now() - interval '3 days', now() - interval '3 days' + interval '30 minutes'),
+        'completed', 'pasado147');
 
 create function pg_temp.conectar(p_perfil int, p_cuenta text) returns void language plpgsql as $$
 begin
@@ -110,6 +126,28 @@ select is(
              where e.booking_id = '00000000-0000-0000-0000-000001470052')),
   0::bigint, 'y no se buscan en la cuenta nueva');
 
+-- El turno pasado quedó en la cuenta anterior: no se busca en la nueva ni se da por limpio.
+select is(
+  (select t.integration_id from public.calendar_scrub_targets_core(
+            '00000000-0000-0000-0000-0000014700a1', '00000000-0000-0000-0000-0000014700f2', 'staff') t
+    where t.google_calendar_event_id = 'pasado147'),
+  null::uuid, 'el evento de un turno pasado no se busca en la cuenta nueva');
+select is(
+  (select count(*) from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-0000014700a1') c
+    where c.event_id = 'pasado147' and c.integration_id is null),
+  1::bigint, 'queda pendiente, sin conexion y a la vista');
+
+-- Un envío que se agota anota el mismo evento con la cuenta nueva, y ahí Google contesta que no existe.
+do $$ begin
+  perform public.audit_log_append('00000000-0000-0000-0000-0000014700a1', 'system', null, 'calendar_scrub_failed', 'tenants', '00000000-0000-0000-0000-0000014700a1',
+    jsonb_build_object('event_id', 'pasado147', 'integration_id', pg_temp.conexion(2), 'motivo', 'error_red'));
+  perform public.record_calendar_scrub_result('00000000-0000-0000-0000-0000014700a1', 'pasado147', true, null, pg_temp.conexion(2));
+end $$;
+select is(
+  (select string_agg(coalesce(c.integration_id::text, 'sin conexion'), ',')
+     from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-0000014700a1') c where c.event_id = 'pasado147'),
+  'sin conexion', 'lo hecho en la cuenta nueva no cierra lo de la cuenta anterior');
+
 -- Otro retiro del mismo perfil no da por resuelto lo de la cuenta anterior.
 update public.professionals set is_active = false where id = '00000000-0000-0000-0000-0000014700b2';
 select is((select count(*) from pg_temp.pendientes(2) where conexion is null), 2::bigint,
@@ -118,5 +156,57 @@ do $$ begin perform pg_temp.cerrar_retiros(); end $$;
 -- Ese retiro tampoco borra: suma el id que el turno tenía en la cuenta nueva, que ya no está conectada.
 select is((select count(*) from pg_temp.pendientes(2) where conexion is null), 3::bigint,
   'ni al cerrarse ese retiro, que anota el suyo');
+-- Cerrar lo limpiado: solo la conexión dicha.
+-- Un fallo del panel se anota con la conexión en la que probó: reescribirlo después lo cierra aunque el turno ya no
+-- guarde ese id.
+do $$ begin
+  perform public.audit_log_append('00000000-0000-0000-0000-0000014700a1', 'staff', null, 'calendar_scrub_failed', 'tenants', '00000000-0000-0000-0000-0000014700a1',
+    jsonb_build_object('event_id', 'guardado147-1', 'integration_id', pg_temp.conexion(1), 'motivo', 'token_vencido'));
+end $$;
+select throws_ok(
+  $$select public.calendar_cerrar_limpiados_core(null, '{}', '{}', 'staff')$$,
+  '22023', null, 'sin negocio no se cierra nada');
+select lives_ok(
+  $$select public.calendar_cerrar_limpiados_core('00000000-0000-0000-0000-0000014700a1',
+      array[(select id from public.tenant_integrations
+              where professional_id = '00000000-0000-0000-0000-0000014700b1')],
+      array['guardado147-1'], 'staff')$$,
+  'el panel cierra lo que limpio');
+select throws_ok(
+  $$select public.calendar_cerrar_limpiados('00000000-0000-0000-0000-0000014700a1', '{}', '{}')$$,
+  '42501', null, 'un rol que no es de la aplicacion no cierra nada');
+select is((select count(*) from pg_temp.pendientes(1) where evento = 'guardado147-1'), 0::bigint,
+  'la limpieza hecha deja de estar pendiente');
+select is((select count(*) from pg_temp.pendientes(1)), 1::bigint, 'la que no se limpio sigue');
+
+-- Purgar el negocio no anota de nuevo lo de las fichas que borra.
+create temp table antes_de_purgar as select count(*) as n from public.audit_log
+ where tenant_id = '00000000-0000-0000-0000-0000014700a1' and action = 'calendar_scrub_pending';
+insert into public.platform_settings (key, value) values ('tenant_deletion_grace_period_days', '90')
+on conflict (key) do update set value = excluded.value;
+update public.tenants set status = 'inactive' where id = '00000000-0000-0000-0000-0000014700a1';
+update public.tenants set deactivated_at = now() - interval '400 days'
+ where id = '00000000-0000-0000-0000-0000014700a1';
+-- Un fallo anotado sin conexión de un turno que guarda su id: la purga, al reescribirlo, lo cierra.
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                             google_calendar_event_id)
+values ('00000000-0000-0000-0000-000001470056', '00000000-0000-0000-0000-0000014700a1',
+        '00000000-0000-0000-0000-0000014700f4', '00000000-0000-0000-0000-0000014700e1',
+        '00000000-0000-0000-0000-0000014700b1', tstzrange(now() + interval '20 days', now() + interval '20 days 30 minutes'),
+        'confirmed', 'guardado147-6');
+do $$ begin
+  perform public.audit_log_append('00000000-0000-0000-0000-0000014700a1', 'staff', null, 'calendar_scrub_failed', 'tenants', '00000000-0000-0000-0000-0000014700a1',
+    jsonb_build_object('event_id', 'guardado147-6', 'motivo', 'token_vencido'));
+  perform public.begin_tenant_purge('00000000-0000-0000-0000-0000014700a1');
+  perform public.calendar_cerrar_limpiados_core('00000000-0000-0000-0000-0000014700a1', array[pg_temp.conexion(1)], array['guardado147-6'], 'system');
+  perform public.purge_tenant_data('00000000-0000-0000-0000-0000014700a1');
+end $$;
+select is(
+  (select count(*) from public.audit_log
+    where tenant_id = '00000000-0000-0000-0000-0000014700a1' and action = 'calendar_scrub_pending'),
+  (select n from antes_de_purgar), 'la purga no deja anotaciones nuevas');
+select is(
+  (select count(*) from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-0000014700a1') c where c.event_id = 'guardado147-6'),
+  0::bigint, 'la purga cierra el fallo que el panel anoto sin conexion');
 select * from finish();
 rollback;

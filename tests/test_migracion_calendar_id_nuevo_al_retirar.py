@@ -56,3 +56,31 @@ def test_anonimizar_anota_lo_que_los_retiros_no_borraron():
     anotar = _vigente("calendar_anotar_sin_borrar")
     assert "'calendar_scrub_pending'" in anotar and "'booking_id', x.booking_id" in anotar
     assert "x.estado <> 'pendiente'" in anotar and "ec.deleted_at is not null" in anotar
+
+
+def test_el_evento_de_un_turno_pasado_no_se_busca_en_otra_cuenta():
+    assert "public.calendar_conexion_del_turno(" in _vigente("calendar_scrub_targets_core")
+    assert "public.calendar_conexion_del_evento(" in _vigente("calendar_scrubs_pending_core")
+    cuerpo = _vigente("calendar_conexion_del_turno")
+    assert "r.creado_at >= p_inicio" in cuerpo and "= r.cuenta_google" not in cuerpo
+
+
+def test_la_purga_no_deja_anotaciones():
+    assert "t.status in ('purging', 'purged')" in _vigente("calendar_anotar_sin_borrar")
+
+
+def test_lo_que_quedo_en_una_cuenta_anterior_no_lo_cierra_lo_hecho_en_la_actual():
+    cola = _vigente("calendar_scrubs_pending_core")
+    assert "when f.motivo = 'cuenta_anterior'" in cola
+    assert "ok.integration_id is null or ok.incluye_sin_conexion" in cola
+    for nombre in ("record_calendar_scrub_result", "discard_calendar_scrub", "calendar_cerrar_limpiados_core"):
+        assert "public.calendar_conexion_del_evento(" in _vigente(nombre), nombre
+
+
+def test_el_descarte_lee_los_retiros_del_negocio_pedido():
+    cuerpo = _vigente("discard_calendar_scrub")
+    assert cuerpo.index("set_config('app.current_tenant_id'") < cuerpo.index("calendar_scrubs_pending_core(")
+
+
+def test_cerrar_limpiezas_exige_el_negocio():
+    assert "if p_tenant_id is null" in _vigente("calendar_cerrar_limpiados_core")
