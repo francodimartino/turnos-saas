@@ -113,13 +113,19 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(() => registrarAlIngresarOtra(() => recordarFactorMfa(null)), []);
 
   useEffect(
-    // Con el segundo factor a medias no queda a la vista nada de una cuenta que quizá ya no es la de las cookies: se
-    // vuelve al ingreso (y con la pantalla se va la clave del alta).
+    // Llegó un aviso sin persona leída con qué comparar. Con el segundo factor a medias no queda a la vista nada de una
+    // cuenta que quizá ya no es la de las cookies: se vuelve al ingreso (y con la pantalla se va la clave del alta). Sin
+    // acceso, se vuelve a leer la sesión: su «Cerrar sesión» cerraría la de quien haya ingresado después.
     () =>
       registrarAlDudar(() => {
         if (mfaAMedias.current) limpiarSesion();
+        else if (estado.estado === "sin_acceso") {
+          limpiarSesion();
+          setEstado({ estado: "cargando" });
+          void recargar();
+        }
       }),
-    [limpiarSesion],
+    [estado.estado, limpiarSesion, recargar],
   );
 
   useEffect(() => escucharOtrasPestanas(), []);

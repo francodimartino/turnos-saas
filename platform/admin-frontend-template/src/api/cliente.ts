@@ -201,7 +201,8 @@ async function comprobarPersona(sesion: number, puedeRenovar = true): Promise<bo
   } else if (r.status !== 401 && r.status !== 403) throw await errorDeRespuesta(r);
   else if (porAviso && r.status === 403) {
     // En la otra pestaña falta el segundo factor y todavía no se sabe de quién es (puede ser la misma persona): no
-    // sale nada hasta que lo complete, que vuelve a avisar, o cancele.
+    // sale nada que use la sesión. Dejar allá esa pantalla sin completarlo no cierra la sesión ni avisa: sigue así
+    // hasta que alguien lo complete, ingrese o salga, la sesión venza o esta pestaña se recargue.
     const error = await errorDeRespuesta(r);
     if (sesion !== sesiones) return false;
     if (error.codigo === "mfa_requerida") throw error;
