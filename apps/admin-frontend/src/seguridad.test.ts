@@ -32,7 +32,9 @@ describe("restricciones de seguridad del frontend", () => {
 
   it("no usa localStorage ni sessionStorage para la sesión", () => {
     for (const f of fuentes) {
-      expect(readFileSync(f, "utf8"), f).not.toMatch(/localStorage|sessionStorage/);
+      // La única excepción es la marca al azar del aviso entre pestañas, que no es un dato de la sesión.
+      const prohibido = f.endsWith(join("src", "api", "avisoDeSesion.ts")) ? /sessionStorage/ : /localStorage|sessionStorage/;
+      expect(readFileSync(f, "utf8"), f).not.toMatch(prohibido);
     }
   });
 

@@ -151,6 +151,11 @@ export default tseslint.config(
     rules: { "no-restricted-properties": "off" },
   },
   {
+    // La marca al azar del aviso entre pestañas: no es un dato de la sesión ni de la cuenta.
+    files: ["src/api/avisoDeSesion.ts"],
+    rules: { "no-restricted-properties": "off" },
+  },
+  {
     files: ["**/*.test.{ts,tsx}", "vite.config.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {

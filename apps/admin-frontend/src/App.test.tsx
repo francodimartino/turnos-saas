@@ -70,7 +70,7 @@ describe("guardia de rutas", () => {
 });
 
 describe("login", () => {
-  it("login exitoso con MFA ya verificada entra al panel, sin guardar nada en localStorage", async () => {
+  it("login exitoso con MFA ya verificada entra al panel, sin guardar nada de la sesión en localStorage", async () => {
     const guardar = vi.spyOn(Storage.prototype, "setItem");
     const backend = instalarBackend({
       "GET /auth/sesion": [SIN_SESION, sesionDe({ aal: "aal2" })],
@@ -86,7 +86,8 @@ describe("login", () => {
       email: "admin@plataforma.com",
       password: "secreta123",
     });
-    expect(guardar).not.toHaveBeenCalled();
+    // Solo la marca al azar del aviso entre pestañas.
+    expect(guardar.mock.calls.map(([clave]) => clave)).toEqual(["marca-de-sesion"]);
   });
 
   it("muestra el error de credenciales y se queda en login", async () => {

@@ -1,4 +1,5 @@
-import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, avisandoAlResto, leyendoIdentidad, solicitar, solicitarSinContenido, renovandoEnComun } from "./cliente";
+import { avisarCambioDeSesion } from "./avisoDeSesion";
 import { olvidarNegocio } from "./negocioActivo";
 
 import type { Esquemas } from "./tipos";
@@ -25,7 +26,7 @@ export type Negocio = Esquemas["NegocioOut"];
 /** Un pedido que abre sesión: si sale bien, lo pedido antes es de otra. */
 function ingresar<T>(ruta: string, cuerpo: unknown): Promise<T> {
   return cambiandoDeSesion(async () => {
-    const respuesta = await solicitar<T>(ruta, { metodo: "POST", cuerpo });
+    const respuesta = await avisandoAlResto(() => solicitar<T>(ruta, { metodo: "POST", cuerpo }));
     cambiarDeSesion();
     return respuesta;
   });
@@ -53,7 +54,7 @@ export function login(
 
 /** De quién es la sesión cuando `/auth/sesion` la rechaza, como a una cuenta invitada que todavía no tiene negocio. */
 export async function identificarCuenta(): Promise<void> {
-  const cuenta = await solicitar<Esquemas["CuentaOut"]>("/auth/cuenta");
+  const cuenta = await leyendoIdentidad(() => solicitar<Esquemas["CuentaOut"]>("/auth/cuenta"));
   recordarPersona(cuenta.user_id, "/auth/cuenta");
 }
 
@@ -91,7 +92,7 @@ export function verificarMfa(
   factorId: string,
   codigo: string,
 ): Promise<Esquemas["MFAVerificadaOut"]> {
-  return solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } });
+  return avisandoAlResto(() => solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } }));
 }
 
 export function aceptarInvitacion(tokenHash: string, password: string, turnstileToken?: string): Promise<RespuestaLogin> {
@@ -118,15 +119,18 @@ export function fijarContrasena(
   codigo?: string,
   turnstileToken?: string,
 ): Promise<Esquemas["FijarContrasenaOut"]> {
-  return solicitar("/auth/recuperar/confirmar", {
-    metodo: "POST",
-    cuerpo: {
-      token_hash: tokenHash,
-      password,
-      ...(codigo ? { codigo } : {}),
-      ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-    },
-  });
+  // Cambiar la contraseña por el enlace cierra la sesión de este navegador.
+  return avisandoAlResto(() =>
+    solicitar("/auth/recuperar/confirmar", {
+      metodo: "POST",
+      cuerpo: {
+        token_hash: tokenHash,
+        password,
+        ...(codigo ? { codigo } : {}),
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+      },
+    }),
+  );
 }
 
 /** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
@@ -137,6 +141,7 @@ export function cerrarSesion(): Promise<void> {
       await solicitarSinContenido("/auth/logout", { metodo: "POST" });
     } finally {
       cambiarDeSesion();
+      avisarCambioDeSesion();
     }
   });
 }
@@ -154,7 +159,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
-  const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  const sesion = desdeRespuesta(await leyendoIdentidad(() => solicitar<Esquemas["SesionOut"]>("/auth/sesion")));
   recordarPersona(sesion.userId);
   return sesion;
 }
