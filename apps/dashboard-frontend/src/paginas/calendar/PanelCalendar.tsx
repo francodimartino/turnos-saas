@@ -143,7 +143,8 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
                   </Boton>
                 </>
               )}
-              <Boton variante="contorno" className="lista-boton-corto" onClick={() => abrir("desconectar")}>
+              {/* Mientras se pide la dirección no se desconecta: el navegador iría igual a Google. */}
+              <Boton variante="contorno" className="lista-boton-corto" disabled={conectando} onClick={() => abrir("desconectar")}>
                 Desconectar
               </Boton>
             </>

@@ -350,13 +350,17 @@ describe("cambiar la cuenta de Google de un profesional conectado", () => {
   const CONEXION = "POST /profesionales/p-1/calendar/conexion";
   const DESCONECTAR = "DELETE /profesionales/p-1/calendar";
 
-  async function abrir(estado = ESTADO(true), ruta?: string) {
+  async function abrir(
+    estado = ESTADO(true),
+    ruta?: string,
+    conexion: () => Promise<{ cuerpo: unknown }> = async () => ({ cuerpo: { url: URL_GOOGLE } }),
+  ) {
     const backend = instalarBackend({
       "GET /auth/sesion": [OWNER],
       "GET /profesionales": [{ cuerpo: [ANA] }],
       ...SERVICIOS,
       "GET /profesionales/p-1/calendar": [estado],
-      [CONEXION]: () => ({ cuerpo: { url: URL_GOOGLE } }),
+      [CONEXION]: conexion,
     });
     const u = userEvent.setup();
     montarPantalla(<PaginaProfesionales />, ruta);
@@ -374,6 +378,14 @@ describe("cambiar la cuenta de Google de un profesional conectado", () => {
     await u.click(screen.getByRole("button", { name: "Seguir" }));
     await waitFor(() => expect(irAUrlExterna).toHaveBeenCalledWith(URL_GOOGLE));
     expect(backend.cuantas(DESCONECTAR)).toBe(0);
+  });
+
+  it("mientras pide la dirección de Google no deja desconectar", async () => {
+    const { u, panel } = await abrir(ESTADO(true), undefined, () => new Promise<never>(() => {}));
+    await u.click(screen.getByRole("button", { name: "Cambiar de cuenta" }));
+    await u.click(screen.getByRole("button", { name: "Seguir" }));
+    expect(within(panel).getByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Desconectar" })).toBeDisabled();
   });
 
   it("'Volver' no pide nada y la conexión sigue", async () => {
