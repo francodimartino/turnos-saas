@@ -206,6 +206,7 @@ export const CLAVES: Nombres = {
   por_defecto: "configuración por defecto",
   precio: "precio",
   por_conexion: "solo esa conexión",
+  incluye_sin_conexion: "también las anotadas sin conexión",
   professional_id: "profesional",
   eventos_sin_borrar: "eventos de Calendar sin borrar",
   professionals_anonymized: "profesionales anonimizados",
