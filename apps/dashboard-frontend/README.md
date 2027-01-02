@@ -305,10 +305,11 @@ Las únicas variables de entorno son públicas (Vite las incrusta en el bundle; 
 `SameSite=Strict` (`__Host-dash_acceso` y `__Host-dash_refresco`) y nunca en el cuerpo de una respuesta. El frontend solo hace
 `fetch(..., { credentials: "include" })` (`src/api/cliente.ts`). Consecuencias:
 
-- No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token. Las tres
+- No se guarda nada de la sesión en `localStorage` ni en `sessionStorage`: un XSS no puede robar el token. Las cuatro
   únicas cosas que se guardan no son credenciales: el negocio de la pestaña (`sessionStorage`,
   `src/api/negocioActivo.ts`), la invitación que falta aceptar (`localStorage` con caducidad,
-  `src/auth/invitacionPendiente.ts`) y la vista de la agenda, Día o Semana (`localStorage`,
+  `src/auth/invitacionPendiente.ts`), la marca al azar del aviso entre pestañas (`localStorage`,
+  `src/api/avisoDeSesion.ts`; ARCHITECTURE.md, «Varias pestañas») y la vista de la agenda, Día o Semana (`localStorage`,
   `src/paginas/turnos/preferenciasLocales.ts`). Cerrar sesión borra las dos primeras; la vista es una preferencia del
   dispositivo, sin datos de la cuenta ni del negocio.
 - Que la sesión venza limpia lo mismo que cerrar sesión (negocio, claves de idempotencia, MFA e invitación). La

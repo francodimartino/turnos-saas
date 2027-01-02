@@ -57,6 +57,8 @@ renombrado en el contrato rompe `npm run typecheck`. Las respuestas sin cuerpo (
 Login, MFA y todos los datos van contra `admin-backend` (ARCHITECTURE.md §3.1.5), que hace de proxy de Supabase Auth.
 Acá no hay SDK ni claves de Supabase. Lo hacen cumplir una regla de ESLint (`no-restricted-imports` sobre
 `@supabase/*`) y `src/seguridad.test.ts` (dependencias, imports, `localStorage`/`sessionStorage` y variables `VITE_`).
+Lo único que se guarda en `localStorage` es la marca al azar del aviso entre pestañas (`src/api/avisoDeSesion.ts`):
+no dice quién ingresó ni salió (ARCHITECTURE.md, «Varias pestañas»).
 
 | Variable | Uso |
 |---|---|

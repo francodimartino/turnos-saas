@@ -1,5 +1,6 @@
 import { mensajeDeError } from "../compartido/mensajesDeError";
-import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
+import { recordarPersona, cambiandoDeSesion, cambiarDeSesion, avisandoAlResto, leyendoIdentidad, ErrorApi, solicitar, solicitarSinContenido } from "./cliente";
+import { avisarCambioDeSesion } from "./avisoDeSesion";
 import type { Esquemas } from "./tipos";
 
 export type RespuestaLogin = Esquemas["SiguientePasoOut"];
@@ -22,7 +23,7 @@ export async function login(email: string, password: string, turnstileToken?: st
   const cuerpo =
     turnstileToken === undefined ? { email, password } : { email, password, turnstile_token: turnstileToken };
   return cambiandoDeSesion(async () => {
-    const respuesta = await solicitar<RespuestaLogin>("/auth/login", { metodo: "POST", cuerpo });
+    const respuesta = await avisandoAlResto(() => solicitar<RespuestaLogin>("/auth/login", { metodo: "POST", cuerpo }));
     // Lo pedido antes de ingresar es de otra sesión.
     cambiarDeSesion();
     return respuesta;
@@ -60,7 +61,7 @@ export function verificarMfa(
   factorId: string,
   codigo: string,
 ): Promise<Esquemas["MFAVerificadaOut"]> {
-  return solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } });
+  return avisandoAlResto(() => solicitar("/auth/mfa/verificar", { metodo: "POST", cuerpo: { factor_id: factorId, codigo } }));
 }
 
 /** Lo pedido antes de salir o mientras se sale queda sin dueño: se cuenta el cambio antes y después. */
@@ -71,6 +72,7 @@ export function cerrarSesion(): Promise<void> {
       await solicitarSinContenido("/auth/logout", { metodo: "POST" });
     } finally {
       cambiarDeSesion();
+      avisarCambioDeSesion();
     }
   });
 }
@@ -90,7 +92,7 @@ function desdeRespuesta(r: Esquemas["SesionOut"]): Sesion {
 
 /** Quién soy. Si el access token venció, `solicitar` renueva con el refresh token (cookie) y reintenta una vez. */
 export async function obtenerSesion(): Promise<Sesion> {
-  const sesion = desdeRespuesta(await solicitar<Esquemas["SesionOut"]>("/auth/sesion"));
+  const sesion = desdeRespuesta(await leyendoIdentidad(() => solicitar<Esquemas["SesionOut"]>("/auth/sesion")));
   recordarPersona(sesion.userId);
   return sesion;
 }
