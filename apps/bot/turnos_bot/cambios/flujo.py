@@ -62,6 +62,7 @@ from turnos_dominio import (
     exigir_en_plazo,
     horarios_para_mover,
     mover_revalidando,
+    repasar_evento_sin_guardar,
 )
 from turnos_dominio import limites as lim
 from turnos_dominio.cambios import anticipacion_minima_minutos
@@ -75,7 +76,7 @@ from turnos_negocio import (
 from turnos_negocio.avisos import cuando_bot
 
 from turnos_bot.cambios import repositorio
-from turnos_bot.cambios.calendario import sincronizar_cambio
+from turnos_bot.cambios.calendario import SQL_EVENTO_GUARDADO, sincronizar_cambio
 from turnos_bot.compartido import (
     HORARIOS_POR_PAGINA,
     a_uuid,
@@ -258,6 +259,9 @@ async def _cancelar(ctx: ContextoMensaje, cliente: EndCustomer, valor: str) -> N
     await encolar_aviso_negocio(
         ctx.conn, plantilla=PLANTILLA_AVISO_NEGOCIO_CANCELACION, booking_id=turno.id, inicio=cancelado.inicio
     )
+    if cancelado.estado_previo == "confirmed":
+        evento = await ctx.conn.fetchval(SQL_EVENTO_GUARDADO, ctx.tenant_id, turno.id)
+        await repasar_evento_sin_guardar(ctx.conn, booking_id=turno.id, evento_id=evento)
     ctx.despues_del_commit(sincronizar_cambio(ctx.tenant_id, turno.id))
     _responder(
         ctx,

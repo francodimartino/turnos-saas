@@ -47,7 +47,7 @@ const turnoPropio: Esquemas["TurnoPropioOut"] = {
   estado: "confirmed",
   inicio_propuesto: null,
   fin_propuesto: null,
-  cambio_vence_en: null, resultado_cambio: null,
+  cambio_vence_en: null, atendia_antes: null, profesional_atiende: true, resultado_cambio: null,
 };
 const LISTA: RespuestaFalsa = { cuerpo: { turnos: [turnoPropio], cancelados: [] } };
 
@@ -62,7 +62,7 @@ const turnoDelEnlace: Esquemas["EnlaceTurnoOut"] = {
   confirmado: false,
   inicio_propuesto: null,
   fin_propuesto: null,
-  cambio_vence_en: null,
+  cambio_vence_en: null, atendia_antes: null, profesional_atiende: true,
   en_plazo: true,
   horas_plazo: 2,
   contacto: null,
@@ -322,7 +322,7 @@ describe("textos que solo se ven en situaciones puntuales", () => {
 
   it("un cambio de horario que queda esperando al negocio se cuenta en los dos caminos y en la tarjeta", async () => {
     const pendiente = { inicio_propuesto: NUEVO, fin_propuesto: "2026-12-18T10:30:00-03:00" };
-    const movido = { id: ID, codigo: "K7M4", resultado: "pendiente_de_aprobacion", inicio: turnoPropio.inicio, fin: turnoPropio.fin, cambio_vence_en: null, ...pendiente };
+    const movido = { id: ID, codigo: "K7M4", resultado: "pendiente_de_aprobacion", inicio: turnoPropio.inicio, fin: turnoPropio.fin, cambio_vence_en: null, atendia_antes: null, profesional_atiende: true, ...pendiente };
     abrir("mis-turnos", {
       [HUECOS]: [HORARIOS_LIBRES],
       [MOVER]: [{ cuerpo: movido }],
@@ -335,7 +335,7 @@ describe("textos que solo se ven en situaciones puntuales", () => {
 
   it("y en el enlace", async () => {
     const pendiente = { inicio_propuesto: NUEVO, fin_propuesto: "2026-12-18T10:30:00-03:00" };
-    const movido = { id: ID, codigo: "K7M4", resultado: "pendiente_de_aprobacion", inicio: turnoDelEnlace.inicio, fin: turnoDelEnlace.fin, cambio_vence_en: null, ...pendiente };
+    const movido = { id: ID, codigo: "K7M4", resultado: "pendiente_de_aprobacion", inicio: turnoDelEnlace.inicio, fin: turnoDelEnlace.fin, cambio_vence_en: null, atendia_antes: null, profesional_atiende: true, ...pendiente };
     abrir("turno#tok", {
       [ENLACE]: [{ cuerpo: turnoDelEnlace }, { cuerpo: { ...turnoDelEnlace, ...pendiente } }],
       [`${ENLACE}/horarios`]: [HORARIOS_LIBRES],

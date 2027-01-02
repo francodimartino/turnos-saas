@@ -77,7 +77,8 @@ returning id
 TOPE_MIS_TURNOS = 50
 DIAS_RESULTADO_VISIBLE = 7
 SQL_MIS_TURNOS = """
-select b.id, b.codigo, s.name as servicio, p.name as profesional,
+select b.id, b.codigo, s.name as servicio, p.name as profesional, p.is_active as profesional_atiende,
+       case when not ant.is_active and lower(b.time_range) > $4::timestamptz then ant.name end as atendia_antes,
        lower(b.time_range) as inicio, upper(b.time_range) as fin, b.status as estado,
        case when vigente.si then b.starts_at_propuesto end as inicio_propuesto,
        case when vigente.si then b.ends_at_propuesto end as fin_propuesto,
@@ -87,6 +88,8 @@ select b.id, b.codigo, s.name as servicio, p.name as profesional,
 from public.bookings b
 join public.services s on s.id = b.service_id
 join public.professionals p on p.id = b.professional_id
+left join public.professionals ant
+       on ant.tenant_id = $1 and ant.id = b.professional_anterior_id and ant.id <> b.professional_id
 cross join lateral (
     select b.starts_at_propuesto is not null and b.cambio_pendiente_expira_at > $4::timestamptz as si
 ) vigente

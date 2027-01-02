@@ -32,6 +32,11 @@ class ProfesionalOut(BaseModel):
     created_at: FechaHora
 
 
+class ProfesionalListadoOut(ProfesionalOut):
+    # Turnos futuros de quien ya no atiende. Null si atiende, o sin los permisos de ver y de gestionar turnos.
+    turnos_sin_resolver: int | None
+
+
 class AsignacionOut(BaseModel):
     """Un servicio que hace un profesional y cómo se confirman sus turnos."""
 

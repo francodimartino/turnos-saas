@@ -77,7 +77,7 @@ describe("PaginaStaff", () => {
     montarPantalla(<PaginaStaff />);
     await abrir(u, "Ana Pérez");
     await u.click(screen.getByRole("button", { name: "Desactivar a Ana Pérez" }));
-    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    await u.click(await screen.findByRole("button", { name: "Sí, desactivar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/último owner/);
     expect(backend.cuantas("POST /staff/u-1/desactivar")).toBe(1);
     expect(backend.cuantas("GET /staff")).toBe(1);
@@ -121,7 +121,7 @@ describe("PaginaStaff", () => {
       "No va a poder entrar al panel. Lo que hizo queda guardado.",
     );
     expect(backend.cuantas("POST /staff/u-2/desactivar")).toBe(0);
-    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    await u.click(await screen.findByRole("button", { name: "Sí, desactivar" }));
     expect(await screen.findByText("Beto Gómez fue desactivada.")).toHaveFocus();
     await volver(u);
     await abrir(u, "Carla Ruiz");
@@ -503,7 +503,7 @@ describe("PaginaStaff", () => {
     await u.click(screen.getByRole("button", { name: "Quitar owner a Beto Gómez" }));
     expect(await screen.findByText("Beto Gómez ya no es owner.")).toHaveFocus();
     await u.click(screen.getByRole("button", { name: "Desactivar a Beto Gómez" }));
-    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    await u.click(await screen.findByRole("button", { name: "Sí, desactivar" }));
     expect(await screen.findByText("Beto Gómez fue desactivada.")).toHaveFocus();
     await u.click(screen.getByRole("button", { name: "Reactivar a Beto Gómez" }));
     expect(await screen.findByText("Invitación enviada.")).toHaveFocus();

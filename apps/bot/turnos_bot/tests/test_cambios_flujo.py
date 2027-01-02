@@ -29,6 +29,7 @@ from turnos_dominio import (
     Ventana,
     limites,
 )
+from turnos_dominio import avisos as avisos_dominio
 from turnos_dominio import cambios as cambios_dominio
 from turnos_dominio import mover as mover_dominio
 from turnos_negocio import (
@@ -76,10 +77,15 @@ def hueco(horas: int, minutos: int = 30) -> Ventana:
 class ConnFalsa:
     def __init__(self) -> None:
         self.ejecutados: list[tuple] = []
+        self.evento_guardado: str | None = "evt-1"
 
     async def execute(self, sql, *args):
         self.ejecutados.append((sql, args))
         return "SELECT 1"
+
+    async def fetchval(self, sql, *args):
+        assert sql == flujo.SQL_EVENTO_GUARDADO
+        return self.evento_guardado
 
 
 SAVEPOINT = ("savepoint confirmar_mover", ())
@@ -105,6 +111,7 @@ class Escenario:
         self.cancelaciones: list[dict] = []
         self.movimientos: list[dict] = []
         self.avisos_negocio: list[dict] = []
+        self.repasos: list[dict] = []
         self.pedidos_huecos: list[tuple] = []
         self.error_cancelar: Exception | None = None
         self.error_mover: Exception | None = None
@@ -122,6 +129,7 @@ class Escenario:
         monkeypatch.setattr(mover_dominio, "exigir_tope_de_movimientos", self._tope)
         monkeypatch.setattr(mover_dominio, "_turno_para_mover", self._fila_para_mover)
         monkeypatch.setattr(flujo, "encolar_aviso_negocio", self._aviso_negocio)
+        monkeypatch.setattr(avisos_dominio, "encolar_sincronizacion_calendario", self._repaso)
         monkeypatch.setattr(flujo, "anticipacion_minima_minutos", self._anticipacion)
         monkeypatch.setattr(flujo.lim, "anticipacion_maxima_dias", self._maximo)
         monkeypatch.setattr(cambios_dominio, "plazo_cancelacion_horas", self._plazo)
@@ -178,6 +186,10 @@ class Escenario:
 
     async def _aviso_negocio(self, conn, **datos):
         self.avisos_negocio.append(datos)
+        return uuid.uuid4()
+
+    async def _repaso(self, conn, **datos):
+        self.repasos.append(datos)
         return uuid.uuid4()
 
     async def _plazo(self, conn, tenant_id):
@@ -299,6 +311,24 @@ async def test_cancelar_dentro_del_plazo_cancela_avisa_al_negocio_y_al_cliente_y
     assert respuesta.outbox_turno == TurnoDelAviso(TURNO.id, INICIO)
     assert len(ctx.posteriores) == 1  # Calendar, después del commit
     assert esc.sesion.cambio is None
+
+
+@pytest.mark.parametrize(
+    ("evento", "estado_previo", "se_repasa"),
+    [(None, "confirmed", True), ("evt-1", "confirmed", False), (None, "pending", False)],
+)
+async def test_cancelar_un_confirmado_sin_id_de_evento_repasa_el_calendario_despues(
+    esc, monkeypatch, evento, estado_previo, se_repasa
+):
+    """La creación del evento pudo seguir en camino: sin id no hay qué borrar en el momento."""
+
+    async def cancelar(conn, **datos):
+        return TurnoCancelado(datos["booking_id"], INICIO, FIN, estado_previo)
+
+    monkeypatch.setattr(flujo, "cancelar_turno_cliente", cancelar)
+    esc.conn.evento_guardado = evento
+    await esc.enviar(dato=f"cam:cc:{TURNO.id}")
+    assert esc.repasos == ([{"booking_id": TURNO.id, "primer_intento_en_segundos": 60}] if se_repasa else [])
 
 
 @pytest.mark.parametrize(

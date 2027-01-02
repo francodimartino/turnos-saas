@@ -12,6 +12,8 @@ import { nombreBreve, pideCambio } from "../../compartido/turnos/personas";
 export interface Columna {
   id: string;
   nombre: string;
+  /** Quien ya no atiende: su columna lo dice. */
+  noAtiende?: boolean;
   /** Color del profesional: 0 lila, 1 menta, 2 durazno. */
   color: number;
   bloques: Bloque[];
@@ -27,11 +29,14 @@ interface Props {
   elegido: string | null;
   alElegir: (turno: Turno) => void;
   alElegirHueco: (hueco: HuecoDeAgenda) => void;
+  /** Turnos de quien ya no atiende. */
+  sinAtencion?: (turno: Turno) => boolean;
 }
 
 /** Segunda línea del bloque: qué pasa con ese turno. */
-function detalle({ turno, tipo }: Bloque): string {
+function detalle({ turno, tipo }: Bloque, huerfano: boolean): string {
   if (tipo === "pedido") return "Pide pasar acá";
+  if (huerfano) return `Sin quién lo atienda · ${turno.service_name}`;
   if (turno.status === "pending") return `Por aprobar · ${turno.service_name}`;
   if (turno.status === "completed") return `Hecho · ${turno.service_name}`;
   if (turno.status === "cancelled") return `Cancelado · ${turno.service_name}`;
@@ -39,7 +44,7 @@ function detalle({ turno, tipo }: Bloque): string {
 }
 
 /** Grilla del día: una columna por profesional y las horas a la izquierda. */
-export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, ahora, elegido, alElegir, alElegirHueco }: Props) {
+export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, ahora, elegido, alElegir, alElegirHueco, sinAtencion = () => false }: Props) {
   const grilla = useRef<HTMLDivElement>(null);
   // Los nombres de las columnas son de cada negocio: uno que no entra se corta con guion.
   useTituloAjustado(grilla, ".grilla-columna h2");
@@ -60,7 +65,10 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
         </div>
         {columnas.map((c) => (
           <div key={c.id} role="group" aria-label={c.nombre} className="grilla-columna" data-color={c.color}>
-            <h2>{c.nombre}</h2>
+            <h2>
+              {c.nombre}
+              {c.noAtiende && " · ya no atiende"}
+            </h2>
             <div className="grilla-pista" style={{ height: px(cierre - apertura) }}>
               {horas.map((h) => (
                 <span key={h} className="grilla-linea" aria-hidden="true" style={{ top: px(h * 60 - apertura) }} />
@@ -105,6 +113,7 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
                         b.tipo === "turno" && `bloque-${b.turno.status}`,
                         b.tipo === "turno" && b.turno.status === "pending" && "rayado-por-aprobar",
                         b.tipo === "turno" && pideCambio(b.turno) && "bloque-cambio",
+                        b.tipo === "turno" && sinAtencion(b.turno) && "bloque-sin-atencion",
                       )}
                       aria-current={elegido === b.turno.id && b.tipo === "turno" ? "true" : undefined}
                       onClick={() => alElegir(b.turno)}
@@ -114,7 +123,7 @@ export function GrillaDia({ dia, columnas, limites: [apertura, cierre], pxHora, 
                         {b.tipo === "turno" && b.turno.status === "confirmed" && b.turno.cliente_confirmo && <MarcaViene />}
                         {nombreBreve(b.turno)}
                       </strong>
-                      <span>{detalle(b)}</span>
+                      <span>{detalle(b, sinAtencion(b.turno))}</span>
                       <span className="ui-solo-lectores">
                         {" "}
                         {horaDe(b.tipo === "pedido" ? (b.turno.starts_at_propuesto ?? "") : b.turno.start_at)}

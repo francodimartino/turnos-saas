@@ -18,6 +18,7 @@ si hubo motivo.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone  # noqa: UP017 (el entorno local puede ser 3.10)
 from typing import Any, ClassVar
@@ -37,6 +38,7 @@ from turnos_dominio import (
     liberar_vencidos_solapados,
     mover_turno,
     rechazar_cambio_horario,
+    repasar_evento_sin_guardar,
 )
 from turnos_dominio import HorarioOcupado as HorarioOcupadoDelDominio
 from turnos_dominio import TurnoNoEncontrado as TurnoNoEncontradoDelDominio
@@ -152,6 +154,11 @@ class ProfesionalNoOfreceServicio(ErrorTurno):
     estado, codigo, mensaje = 422, "profesional_no_ofrece_servicio", "Ese profesional no hace ese servicio."
 
 
+class TurnoSinQuienLoAtienda(ErrorTurno):
+    estado, codigo = 409, "turno_sin_quien_lo_atienda"
+    mensaje = "Quien atendía este turno ya no atiende: pasalo a otra persona."
+
+
 class FechaSinZona(ErrorTurno):
     estado, codigo, mensaje = 422, "fecha_sin_zona", "Las fechas deben incluir zona horaria."
 
@@ -203,11 +210,18 @@ async def _cargar(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> Any:
 
 
 async def autorizar_y_cargar(
-    conn: Any, sesion: SesionDashboard, turno_id: uuid.UUID, *, profesional_vinculado: bool
+    conn: Any,
+    sesion: SesionDashboard,
+    turno_id: uuid.UUID,
+    *,
+    profesional_vinculado: bool,
+    antes_de_bloquear: Callable[[], Awaitable[None]] | None = None,
 ) -> Any:
     """Exige `view_bookings` y además `approve_bookings` (o, si se permite, ser el profesional vinculado al turno), y
     bloquea el turno. Quien no puede leer los turnos no los cambia, sea o no su profesional: la respuesta trae los datos
     del cliente.
+
+    `antes_de_bloquear` corre con el permiso de ver ya comprobado y antes de tomar la fila del turno.
 
     Quien no tiene permiso recibe el mismo error si el turno no existe, es de otro tenant o es de otro profesional.
     Un `ErrorAuth` sube tal cual: el router lo traduce.
@@ -217,11 +231,29 @@ async def autorizar_y_cargar(
         await verificar_permiso(conn, sesion, PERMISO_GESTIONAR)
     except PermisoDenegado:
         if profesional_vinculado:
+            if antes_de_bloquear is not None:
+                await antes_de_bloquear()
             fila = await t.leer_bloqueado(conn, sesion.tenant_id, turno_id)
             if fila is not None and fila["professional_auth_user_id"] == sesion.user_id:
                 return fila
         raise
+    if antes_de_bloquear is not None:
+        await antes_de_bloquear()
     return await _cargar(conn, sesion.tenant_id, turno_id)
+
+
+async def _bloquear_quien_atiende(conn: Any, tenant_id: uuid.UUID, turno_id: uuid.UUID) -> Any:
+    return await conn.fetchrow(t.SQL_BLOQUEAR_QUIEN_ATIENDE, tenant_id, turno_id)
+
+
+async def _exigir_que_atienda(conn: Any, tenant_id: uuid.UUID, fila: Any, quien: Any) -> None:
+    """409 si quien atiende el turno ya no atiende: confirmarlo o moverlo le prometería al cliente algo que nadie va a
+    dar. `quien` es lo retenido antes de bloquear el turno; si el turno cambió de persona en el medio, se vuelve a
+    tomar."""
+    if quien is None or quien["id"] != fila["professional_id"]:
+        quien = await _bloquear_quien_atiende(conn, tenant_id, fila["id"])
+    if quien is not None and not quien["is_active"]:
+        raise TurnoSinQuienLoAtienda
 
 
 def _exigir_estado(fila: Any, validos: tuple[str, ...], accion: str) -> None:
@@ -386,10 +418,25 @@ async def cambiar_estado(
     Con `rechazo` el turno queda marcado como rechazado y, si hay `motivo`, se guarda en la misma transacción (salvo
     para una ficha anonimizada). El motivo no va al `audit_log` (solo que lo hubo) ni al outbox.
     """
-    fila = await autorizar_y_cargar(conn, sesion, turno_id, profesional_vinculado=profesional_vinculado)
+    confirma = nuevo == "confirmed"
+    quien = None
+
+    async def retener() -> None:
+        nonlocal quien
+        quien = await _bloquear_quien_atiende(conn, sesion.tenant_id, turno_id)
+
+    fila = await autorizar_y_cargar(
+        conn,
+        sesion,
+        turno_id,
+        profesional_vinculado=profesional_vinculado,
+        antes_de_bloquear=retener if confirma else None,
+    )
     _exigir_estado(fila, validos, verbo)
-    if nuevo == "confirmed" and fila["vencido"]:
-        raise TurnoVencido
+    if confirma:
+        await _exigir_que_atienda(conn, sesion.tenant_id, fila, quien)
+        if fila["vencido"]:
+            raise TurnoVencido
     motivo = _motivo_opcional(motivo) if rechazo and fila["customer_deleted_at"] is None else None
     detalle_audit: dict[str, Any] = {"de": fila["status"], "a": nuevo}
     await conn.execute(t.SQL_CAMBIAR_ESTADO, sesion.tenant_id, turno_id, nuevo)
@@ -400,6 +447,8 @@ async def cambiar_estado(
         detalle_audit["con_motivo"] = True
     await registrar(conn, accion_audit, "bookings", turno_id, detalle_audit)
     aviso = await encolar_aviso_del_turno(conn, fila, plantilla, fila["start_at"])  # misma transacción del cambio
+    if nuevo == "cancelled" and detalle_audit["de"] == "confirmed":
+        await repasar_evento_sin_guardar(conn, booking_id=turno_id, evento_id=fila["google_calendar_event_id"])
     return CambioConfirmado(
         fila,
         nuevo,
@@ -414,8 +463,15 @@ async def cambiar_estado(
 
 async def mover(conn: Any, sesion: SesionDashboard, turno_id: uuid.UUID, datos: MoverTurno) -> CambioConfirmado:
     """Mueve un turno `confirmed` conservando su duración, liberando los pendientes vencidos del horario nuevo."""
-    fila = await autorizar_y_cargar(conn, sesion, turno_id, profesional_vinculado=False)
+    quien = None
+
+    async def retener() -> None:
+        nonlocal quien
+        quien = await _bloquear_quien_atiende(conn, sesion.tenant_id, turno_id)
+
+    fila = await autorizar_y_cargar(conn, sesion, turno_id, profesional_vinculado=False, antes_de_bloquear=retener)
     _exigir_estado(fila, ("confirmed",), "mover")
+    await _exigir_que_atienda(conn, sesion.tenant_id, fila, quien)
     inicio = datos.start_at
     fin = inicio + (fila["end_at"] - fila["start_at"])  # misma duración que el turno original
     # Como el alta: libera los pendientes vencidos que ocupan el horario nuevo, bajo el lock del profesional
@@ -459,6 +515,11 @@ async def resolver_cambio(
     lee recién después. El aviso al cliente se encola en esta misma transacción, por todos sus canales.
     """
     resolver = aprobar_cambio_horario if aprobar else rechazar_cambio_horario
+    quien = None
+    if aprobar:
+        quien = await _bloquear_quien_atiende(conn, sesion.tenant_id, turno_id)
+        if quien is not None and not quien["is_active"]:
+            raise TurnoSinQuienLoAtienda
     try:
         resuelto: CambioResuelto = await resolver(conn, tenant_id=sesion.tenant_id, booking_id=turno_id, canal="staff")
     except TurnoNoEncontradoDelDominio:
@@ -472,6 +533,8 @@ async def resolver_cambio(
     except OperacionParaReintentar:
         raise OperacionConcurrente from None
     fila = await _cargar(conn, sesion.tenant_id, turno_id)
+    if aprobar:
+        await _exigir_que_atienda(conn, sesion.tenant_id, fila, quien)  # si falla, la transacción no guarda nada
     plantilla = PLANTILLA_CAMBIO_HORARIO_APROBADO if aprobar else PLANTILLA_CAMBIO_HORARIO_RECHAZADO
     aviso = await encolar_aviso_del_turno(conn, fila, plantilla, resuelto.inicio)  # misma transacción del cambio
     return CambioConfirmado(
@@ -575,6 +638,8 @@ async def cancelar_en_bloque(
             id_turno,
             {"de": estado_anterior, "a": "cancelled", "origen": "bloque"},
         )
+        if estado_anterior == "confirmed":
+            await repasar_evento_sin_guardar(conn, booking_id=id_turno, evento_id=fila["google_calendar_event_id"])
         confirmadas.append(fila)
     canceladas = await _avisar_cancelaciones(conn, confirmadas)
     if canceladas:  # si todo estaba ya cerrado por otra operación, este pedido no cambió nada

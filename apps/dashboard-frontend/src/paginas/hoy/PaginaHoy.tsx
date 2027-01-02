@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ErrorApi } from "../../api/cliente";
 import { useSesion } from "../../auth/SesionContext";
 import { tituloDia, horaDe } from "../../compartido/turnos/fechas";
+import { usePuedeResolver } from "../../compartido/bajas/usePuedeResolver";
 import { usePermiso } from "../../compartido/usePermiso";
 import { AlgoSeTrabo } from "../../compartido/ui/Estados";
 import { CargandoHoy, Reintentar } from "./EstadosDeHoy";
@@ -9,6 +10,7 @@ import { HojaDeMensajes, type TareaConMensajes } from "../../compartido/mensajes
 import { HojaRevisar } from "./HojaRevisar";
 import { Onda } from "./Onda";
 import { TalonDeTarea } from "./TalonDeTarea";
+import { TalonSinAtencion } from "./TalonSinAtencion";
 import { textosDeTarea } from "./textos";
 import { useResumen } from "./useResumen";
 import "./hoy.css";
@@ -27,6 +29,8 @@ export function PaginaHoy() {
 function Hoy() {
   const puedeVer = usePermiso("view_bookings");
   const puedeActuar = usePermiso("approve_bookings");
+  // Resolver turnos sin atención pide además poder moverlos.
+  const puedeResolver = usePuedeResolver();
   const [hoja, setHoja] = useState<"revisar" | TareaConMensajes | null>(null);
   const seccion = useRef<HTMLElement>(null);
   // Lo que tenía el foco adentro de la pantalla justo antes de que cambie lo que se ve.
@@ -65,6 +69,9 @@ function Hoy() {
 
   const prohibido = !puedeVer || (error instanceof ErrorApi && error.estado === 403);
   const sinConexion = error instanceof ErrorApi && error.codigo === "sin_conexion";
+  // El servidor manda la de turnos sin atención primera y aparte del máximo de tres.
+  const tareas = datos?.tareas.filter((t) => t.tipo !== "sin_atencion") ?? [];
+  const sinAtencion = (puedeResolver && datos?.tareas.find((t) => t.tipo === "sin_atencion")) || null;
 
   return (
     <section
@@ -109,11 +116,12 @@ function Hoy() {
             <span className="hoy-linea1">{datos.titular.linea1}</span> <span className="hoy-linea2">{datos.titular.linea2}</span>
           </h1>
           {datos.onda.length > 0 && <Onda onda={datos.onda} hueco={datos.hueco} />}
-          {datos.tareas.length === 0 ? (
+          {tareas.length === 0 && sinAtencion === null ? (
             <p className="hoy-al-dia">Todo al día.</p>
           ) : (
             <div className="hoy-tareas">
-              {datos.tareas.slice(0, 3).map((tarea) => {
+              {sinAtencion !== null && <TalonSinAtencion tarea={sinAtencion} />}
+              {tareas.slice(0, 3).map((tarea) => {
                 const textos = textosDeTarea(tarea, datos.hueco, datos.ahora);
                 return (
                   textos && (

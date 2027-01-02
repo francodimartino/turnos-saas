@@ -27,6 +27,7 @@ from dashboard_backend import (
 from dashboard_backend.tests.soporte import ORIGEN, ConnFalsa, PoolFalso, app_de_prueba, http, token
 from dashboard_backend.tests.soporte_calendar import app_calendar
 from dashboard_backend.tests.soporte_staff import app_staff
+from dashboard_backend.turnos_sin_resolver import SQL_SIN_RESOLVER
 
 TENANT = uuid.UUID("11111111-1111-4111-8111-111111111111")
 STAFF = uuid.UUID("22222222-2222-4222-8222-222222222222")
@@ -149,7 +150,7 @@ async def test_forma_de_profesionales(entorno):
     app, conn = entorno
     conn.filas = [PROFESIONAL_FILA]
     r = await http(app).get("/profesionales", headers=_h(False))
-    assert r.json() == json.loads("[" + PROFESIONAL_JSON + "]")
+    assert r.json() == [{**json.loads(PROFESIONAL_JSON), "turnos_sin_resolver": None}]
     conn.fila = PROFESIONAL_FILA
     for metodo, ruta, cuerpo, estado in [
         ("GET", f"/profesionales/{ID}", None, 200),
@@ -345,3 +346,29 @@ def test_todo_endpoint_de_auth_declara_su_modelo_de_respuesta():
         if ruta.status_code == 204:  # logout
             continue
         assert ruta.response_model is not None, (ruta.methods, ruta.path)
+
+
+@pytest.mark.parametrize(
+    "permisos, cantidad",
+    [(["view_bookings", "approve_bookings"], 3), (["view_bookings"], None), (["approve_bookings"], None)],
+    ids=["ve_y_gestiona", "solo_ve", "solo_gestiona"],
+)
+async def test_los_turnos_sin_resolver_son_solo_para_quien_ve_y_gestiona(entorno, permisos, cantidad):
+    app, conn = entorno
+    conn.estado_staff = {"is_owner": False, "is_active": True, "tiene": False}
+    conn.filas = [{**PROFESIONAL_FILA, "is_active": False}]
+    original = conn.fetch
+
+    async def fetch(sql, *args):
+        if sql == SQL_SIN_RESOLVER:
+            return [{"id": PROFESIONAL_FILA["id"], "name": "Ana", "cantidad": 3, "primero_at": None}]
+        if "tenant_user_permissions" in sql:
+            return [{"permission_key": p} for p in permisos]
+        return await original(sql, *args)
+
+    conn.fetch = fetch
+
+    r = await http(app).get("/profesionales?incluir_inactivos=true", headers=_h(False))
+
+    assert r.status_code == 200, r.text
+    assert [f["turnos_sin_resolver"] for f in r.json()] == [cantidad]

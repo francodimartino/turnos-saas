@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Borrador, ResumenDeHoy, TareaDeHoy } from "../../api/tiposDeHoy";
 import { instalarBackend, sesionDe, type ManejadorFalso, type RespuestaFalsa } from "../../test/falsoBackend";
@@ -676,3 +677,53 @@ describe("Revisar: la hoja 'Esperan tu OK'", () => {
     expect(await pantalla()).toHaveFocus();
   });
 });
+
+describe("turnos de quien ya no atiende", () => {
+  const JUANITA = { id: "p-9", name: "Juanita" };
+  const sinAtencion = (cantidad: number, ...profesionales: { id: string; name: string }[]): TareaDeHoy => ({ tipo: "sin_atencion", cantidad, profesionales, primero_at: "2030-03-05T13:00:00-03:00" });
+
+  async function ver(cambios: Parameters<typeof resumen>[0], sesion = OWNER) {
+    instalarBackend({ "GET /auth/sesion": [sesion], "GET /hoy": [{ cuerpo: resumen(cambios) }] });
+    const u = userEvent.setup();
+    montarConSesion(
+      <Routes>
+        <Route path="/" element={<PaginaHoy />} />
+        <Route path="*" element={<Destino />} />
+      </Routes>,
+    );
+    await screen.findByRole("heading", { level: 1 });
+    return u;
+  }
+
+  it("es la primera tarea, dice de quién y cuándo, y lleva a sus turnos", async () => {
+    const u = await ver({ tareas: [sinAtencion(9, JUANITA), APROBAR, HUECO, confirmar(false)] });
+    const talones = screen.getAllByRole("article");
+    expect(talones).toHaveLength(4);
+    expect(talones[0]).toHaveTextContent("9turnos sin quién los atiendaDe Juanita. El primero es el mar 5 a las 13:00.");
+    await u.click(within(talones[0]!).getByRole("button", { name: "Resolver" }));
+    expect(screen.getByTestId("destino")).toHaveTextContent("/profesionales/p-9/turnos");
+  });
+
+  it("con uno habla en singular y aparece aunque no haya otras tareas", async () => {
+    await ver({ tareas: [sinAtencion(1, JUANITA)] });
+    expect(screen.getByRole("article")).toHaveTextContent("turno sin quién lo atienda");
+    expect(screen.queryByText("Todo al día.")).toBeNull();
+  });
+
+  it("con dos personas nombra a las dos y lleva a Profesionales", async () => {
+    const u = await ver({ tareas: [sinAtencion(3, JUANITA, { id: "p-8", name: "Beto" })] });
+    expect(screen.getByRole("article")).toHaveTextContent("De Juanita y Beto.");
+    await u.click(screen.getByRole("button", { name: "Resolver" }));
+    expect(screen.getByTestId("destino")).toHaveTextContent(/^\/profesionales$/);
+  });
+
+  it("quien no puede mover turnos no la ve", async () => {
+    await ver({ tareas: [sinAtencion(9, JUANITA)] }, SOLO_VE);
+    expect(screen.queryByRole("button", { name: "Resolver" })).toBeNull();
+    expect(screen.getByText("Todo al día.")).toBeInTheDocument();
+  });
+});
+
+function Destino() {
+  return <p data-testid="destino">{useLocation().pathname}</p>;
+}

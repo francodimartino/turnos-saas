@@ -62,6 +62,9 @@ class TurnoDelEnlace:
     en_plazo: bool  # todavía se puede cancelar o cambiar de horario por acá
     horas_plazo: int
     contacto: str | None  # el del local, solo cuando ya no está en plazo
+    # quién lo atendía, solo si el turno se pasó, esa persona ya no atiende y el turno no empezó
+    atendia_antes: str | None
+    profesional_atiende: bool  # falso: quien figura en el turno ya no atiende
 
 
 async def abrir(
@@ -129,6 +132,8 @@ async def ver(conn: Any, *, tenant_id: uuid.UUID, enlace: EnlaceVigente, ahora: 
         en_plazo=en_plazo,
         horas_plazo=horas,
         contacto=None if en_plazo else await contacto_del_local(conn, tenant_id),
+        atendia_antes=fila["atendia_antes"],
+        profesional_atiende=fila["profesional_atiende"],
     )
 
 

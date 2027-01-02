@@ -132,6 +132,7 @@
   background: var(--amarillo);
 }
 
+.hoy .hoy-tarea-sin-atencion,
 .hoy .hoy-tarea-confirmar {
   background: var(--durazno);
 }

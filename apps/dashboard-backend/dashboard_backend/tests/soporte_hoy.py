@@ -6,6 +6,7 @@ from turnos_dominio.visitas import SQL_TURNOS_DE_CLIENTES
 
 from dashboard_backend import hoy as h
 from dashboard_backend.tests.soporte_agenda import ConnAgenda
+from dashboard_backend.turnos_sin_resolver import SQL_SIN_RESOLVER
 
 
 class ConnHoy(ConnAgenda):
@@ -18,6 +19,7 @@ class ConnHoy(ConnAgenda):
         self.nombres: dict[uuid.UUID, str] = {}
         self.clientes: list[dict] = []
         self.historial: list[dict] = []
+        self.sin_resolver: list[dict] = []  # turnos de quien ya no atiende, una fila por persona
 
     # --- armado de datos ----------------------------------------------------------------------------------------
 
@@ -32,6 +34,7 @@ class ConnHoy(ConnAgenda):
         recordatorios=0,
         ultimo_recordatorio=None,
         confirmo=False,
+        atiende=True,
     ):
         super().turno(profesional, inicio, fin)
         fila = {
@@ -46,6 +49,7 @@ class ConnHoy(ConnAgenda):
             "customer_name": nombre,
             "service_name": "Corte",
             "professional_name": "Profesional de prueba",
+            "profesional_atiende": atiende,
             "recordatorios": recordatorios,
             "ultimo_recordatorio_at": ultimo_recordatorio,
             "cliente_confirmo": confirmo,
@@ -78,6 +82,9 @@ class ConnHoy(ConnAgenda):
     # --- conexión ------------------------------------------------------------------------------------------------
 
     async def fetch(self, sql, *args):
+        if sql == SQL_SIN_RESOLVER:
+            self.ejecutado.append((sql, args))
+            return self.sin_resolver if args[0] == self.tenant else []
         if sql == h.SQL_TURNOS_DE_HOY:
             self.ejecutado.append((sql, args))
             return sorted(self.turnos_de_hoy, key=lambda f: f["inicio"]) if args[0] == self.tenant else []
