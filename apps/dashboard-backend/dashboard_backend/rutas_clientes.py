@@ -40,7 +40,7 @@ transacción por request". La fábrica de Calendar sale de `app.state.calendario
 
 import json
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -266,7 +266,7 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
 
 def _responder_sin_revertir(error: HTTPException) -> JSONResponse:
     """El mismo error, devuelto en vez de levantado: así la transacción se confirma y queda lo que se anotó."""
-    return respuesta_error(error.status_code, **error.detail)
+    return respuesta_error(error.status_code, **cast(dict[str, Any], error.detail))
 
 
 @router.post("/{cliente_id}/telefono/confirmar", response_model=ClienteOut)
