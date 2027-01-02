@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  cambiarDeSesion,
   contarSesiones,
   escucharOtrasPestanas,
   registrarAlDudar,
@@ -392,13 +393,22 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   useEffect(
     // Con el segundo factor a medias no queda a la vista nada de una cuenta que quizá ya no es la de las cookies: sin
     // persona leída se vuelve al ingreso; con ella, si no se pudo confirmar, se suelta el paso (y con él la clave).
+    // Sin acceso, en cualquiera de los dos casos se vuelve a leer la sesión: su «Cerrar sesión» cerraría la de quien
+    // haya ingresado después.
     () =>
       registrarAlDudar((sinPersona) => {
-        if (!mfaAMedias.current) return;
-        if (sinPersona) limpiarSesion(invitacionConSesion());
-        else soltarPasoMfa();
+        if (mfaAMedias.current) {
+          if (sinPersona) limpiarSesion(invitacionConSesion());
+          else soltarPasoMfa();
+        } else if (estado.estado === "sin_acceso") {
+          // Con una comprobación pendiente, la lectura nueva la esperaría: se empieza de cero.
+          cambiarDeSesion();
+          limpiarSesion(invitacionConSesion());
+          setEstado({ estado: "cargando" });
+          void resolverSesion().then(aplicarSiSigue);
+        }
       }),
-    [limpiarSesion, soltarPasoMfa],
+    [estado.estado, limpiarSesion, soltarPasoMfa, aplicarSiSigue],
   );
 
   useEffect(() => escucharOtrasPestanas(), []);
