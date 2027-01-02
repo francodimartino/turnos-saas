@@ -1,8 +1,9 @@
-"""Pedir códigos a nombre de otra persona la bloquea poco tiempo, y un tope del servicio protege la cuota del enviador.
+"""Los topes por email cuentan en 15 minutos, y un tope del servicio protege la cuota del enviador.
 
-Los topes por email (en un negocio y sumando negocios) cuentan en ventanas de 15 minutos: quien conoce el email de otra
-persona no puede dejarla sin entrar más que ese rato. El tope del servicio cuenta todos los códigos pedidos en la hora,
-sea cual sea el email; los avisos de turnos no pasan por él. La base es el doble en memoria de `soporte_acceso`.
+Los topes por email (en un negocio y sumando negocios) cuentan en ventanas de 15 minutos. Es la ventana del tope, no un
+máximo del bloqueo: mientras sigan los pedidos a nombre de otra persona, esa persona no recibe códigos nuevos. El tope
+del servicio cuenta todos los códigos pedidos en la hora, sea cual sea el email; los avisos de turnos no pasan por él.
+La base es el doble en memoria de `soporte_acceso`.
 """
 
 import pytest
@@ -18,17 +19,17 @@ ANA = "ana@ejemplo.test"
 VENTANA_EMAIL = 15 * 60
 
 
-# --- Bloqueo ajeno de 15 minutos como máximo ------------------------------------------------------------------------
+# --- Ventana del tope por email: 15 minutos -------------------------------------------------------------------------
 
 
-async def test_pedir_codigos_ajenos_deja_bloqueada_a_la_clienta_a_lo_sumo_quince_minutos():
+async def test_sin_pedidos_nuevos_los_ajenos_dejan_de_contar_a_los_quince_minutos():
     app, pool = app_de_prueba()
     cliente = http(app)
     assert [r.status_code for r in await _pedidos(cliente, 5, email=ANA)] == [202] * 5  # el atacante, desde varias IP
     bloqueada = await _pedir(cliente, email=ANA, ip="203.0.113.200")  # la víctima, desde otro lugar
     assert bloqueada.status_code == 429 and bloqueada.json()["detail"]["codigo"] == "demasiados_pedidos"
     assert 1 <= int(bloqueada.headers["retry-after"]) <= VENTANA_EMAIL
-    # Pasados los 15 minutos desde el primer pedido, vuelve a poder pedir.
+    # Si no llegan más pedidos, pasados los 15 minutos vuelve a poder pedir.
     for fila in pool.conn.acceso.codigos:
         fila["edad_seg"] = VENTANA_EMAIL
     for fila in pool.conn.acceso.pedidos_globales:

@@ -21,8 +21,9 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
   RESEND_API_KEY           clave de Resend para enviar el código.
   EMAIL_REMITENTE          remitente `@agendemos.ar` (o `Nombre <dirección>`).
   CODIGOS_LIMITE_EMAIL_HORA  códigos que se pueden pedir para un mismo email en un negocio en una ventana de 15 minutos
-                           (defecto 5; entero 1 a 1000). El nombre dice "hora" por compatibilidad: quien pide códigos
-                           a nombre de otra persona la bloquea 15 minutos como máximo, no una hora.
+                           (defecto 5; entero 1 a 1000). El nombre dice "hora" por compatibilidad. Los 15 minutos son la
+                           ventana del tope, no un máximo del bloqueo: mientras sigan los pedidos de códigos a nombre
+                           de otra persona, esa persona no recibe códigos nuevos.
   CODIGOS_LIMITE_EMAIL_TOTAL_HORA  códigos que se pueden pedir en 15 minutos para un mismo email sumando todos los
                            negocios (defecto 10; entero 1 a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor
                            menor
@@ -34,8 +35,8 @@ Acceso de clientes con código por email (ARCHITECTURE.md §2.12):
   CODIGOS_LIMITE_IP_HORA   códigos que se pueden pedir por hora desde una misma IP (defecto 20; entero 1 a 1000).
   CODIGO_LIMITE_FALLOS_IP  intentos fallidos que una misma IP puede gastar sobre el código vigente de un email
                            (defecto 3; entero de 1 a 4: siempre menor que los 5 intentos que admite cada código, para
-                           que quien conozca el email de otra persona no pueda dejarla sin entrar). Pedir un código
-                           nuevo los devuelve.
+                           que desde una sola IP no se puedan gastar todos los intentos de otra persona). Pedir un
+                           código nuevo los devuelve.
   CODIGO_LIMITE_FALLOS_IP_HORA  intentos fallidos que una misma IP puede gastar por hora y negocio, sumando todos los
                            emails (defecto 20; entero 1 a 1000). Independiente del anterior.
   ORIGEN_CABECERA_NOMBRE / ORIGEN_CABECERA_SECRETO

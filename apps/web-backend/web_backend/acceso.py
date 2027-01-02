@@ -55,9 +55,9 @@ VIGENCIA_SESION_SEG = 30 * 24 * 3600
 # re-autenticación): con exactamente 10 minutos ya no vale.
 VIGENCIA_VERIFICACION_SEG = VIGENCIA_CODIGO_MIN * 60
 IP_DESCONOCIDA = "desconocida"
-# Los topes por email cuentan en ventanas de 15 minutos: quien conoce el email de otra persona y pide códigos a su
-# nombre la deja sin poder pedir uno solo ese rato, no una hora. Los topes por IP y el del
-# servicio siguen siendo por hora.
+# Los topes por email cuentan en ventanas de 15 minutos. Es la ventana del tope, no un máximo del bloqueo: quien conoce
+# el email de otra persona y sigue pidiendo códigos a su nombre la deja sin códigos nuevos mientras sigan los pedidos.
+# Los topes por IP y el del servicio siguen siendo por hora.
 VENTANA_EMAIL_SEG = 15 * 60
 
 # Mismo formato que el check `end_customers_email_formato` y que el alta manual del dashboard.
@@ -321,7 +321,8 @@ async def pedir_codigo(
         sql.SQL_TOPE_GLOBAL_EMAIL, hash_email_global(clave, email, periodo), limites.por_email_total
     )
     if not general["admitido"]:
-        # El período se renueva solo: la espera es lo que falta para que termine, nunca más de 15 minutos.
+        # El período se renueva solo: la espera (`Retry-After`) es lo que falta para el período siguiente, que se
+        # vuelve a llenar si los pedidos siguen.
         raise TopeExcedido(max(1, math.ceil((periodo + 1) * VENTANA_EMAIL_SEG - ahora)))
     # Después, el tope del servicio entero: una sola clave para todos los pedidos, por hora. Va al final para que un
     # pedido rechazado por cualquier otro tope no gaste cupo, y si este lo rechaza la transacción vuelve atrás y
