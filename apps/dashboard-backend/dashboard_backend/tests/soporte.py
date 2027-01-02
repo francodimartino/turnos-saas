@@ -120,6 +120,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.ejecutado.append((sql, args))
         if "listar_negocios_de_cuenta" in sql:
             return [{"tenant_id": n, "nombre": self.nombre_negocio, "is_owner": False} for n in self.negocios]
+        if "listar_invitaciones_de_cuenta" in sql:
+            return [{"tenant_user_id": i, "nombre": self.nombre_negocio} for i in self.invitaciones_pendientes]
         if "public.permissions" in sql:
             return [{"permission_key": k} for k in self.catalogo_permisos]
         if "tenant_user_permissions" in sql:

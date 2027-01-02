@@ -34,6 +34,9 @@ function error(status: number, codigo: string, mensaje: string, headers?: Record
   return { status, cuerpo: { detail: { codigo, mensaje } }, ...(headers ? { headers } : {}) };
 }
 
+// Las invitaciones pendientes tienen sus propias pruebas; acá ensuciarían la lista de pedidos.
+vi.mock("../../compartido/InvitacionesPendientes", () => ({ InvitacionesPendientes: () => null }));
+
 beforeEach(() => {
   sesion.estado = { estado: "activa", sesion: { userId: "u-1", tenantId: "t-1", isOwner: false, aal: "aal1", permisos: [] } };
   sesion.factorMfaId = "factor-1";

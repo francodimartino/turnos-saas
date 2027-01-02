@@ -218,6 +218,8 @@ services:
     startCommand: uvicorn enviador_app.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: WEB_ORIGIN # origen de la web de reservas, para el enlace del aviso de cambio de persona (vacía: https://agendemos.ar)
+        sync: false
       - key: PYTHON_VERSION
         value: 3.12.16
       - key: ENVIADOR_DATABASE_URL # rol enviador

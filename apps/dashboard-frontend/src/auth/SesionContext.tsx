@@ -22,7 +22,16 @@ import {
   registrarAlPerderSesion,
   type NegocioPerdido,
 } from "../api/cliente";
-import { cerrarSesion, entrarANegocio, listarNegocios, identificarCuenta, obtenerSesion, type Negocio, type Sesion } from "../api/auth";
+import {
+  cerrarSesion,
+  entrarANegocio,
+  identificarCuenta,
+  listarInvitaciones,
+  listarNegocios,
+  obtenerSesion,
+  type Negocio,
+  type Sesion,
+} from "../api/auth";
 import { reiniciarClavesPendientes } from "../api/idempotencia";
 import { fijarNegocio, negocioActivo, olvidarNegocio } from "../api/negocioActivo";
 import { anotarPersona } from "../api/personaActiva";
@@ -116,6 +125,21 @@ function sinRespuesta(e: unknown): Resultado | null {
 }
 
 /**
+ * Lo que corresponde cuando `/auth/sesion` rechaza: sin sesión, o una cuenta sin ningún negocio. Esta última, si tiene
+ * invitaciones por aceptar, no está afuera. Si no se las puede pedir por un tope, por la red o por un fallo del
+ * servidor, tampoco se la trata como sin sesión: se avisa y puede reintentar.
+ */
+async function sinSesionOSinNegocio(): Promise<Resultado> {
+  const anonima: Resultado = { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+  const conInvitaciones: Resultado = { ...anonima, estado: { estado: "sin_acceso" } };
+  try {
+    return (await listarInvitaciones()).length > 0 ? conInvitaciones : anonima;
+  } catch (e) {
+    return sinRespuesta(e) ?? (e instanceof ErrorApi && e.estado >= 500 ? conInvitaciones : anonima);
+  }
+}
+
+/**
  * Arma el estado a partir del backend y deja fijado el negocio de la pestaña. `rechazado` es el negocio al que un
  * pedido acaba de negar el acceso: aunque sea el único de la lista, no se vuelve a entrar.
  *
@@ -142,9 +166,15 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
     // en todos los casos no hay sesión de dashboard utilizable. Un 429 o la red caída no dicen nada de la sesión.
     const sinSaber = sinRespuesta(e);
     if (sinSaber !== null) return sinSaber;
-    // Puede haber una cuenta sin negocio todavía: hace falta saber cuál antes de que pida nada.
-    const conCuenta = esError(e, "mfa_requerida") || (e instanceof ErrorApi && e.estado === 401 && (await identificada()));
-    return cambio() ? null : { estado: { estado: "anonima" }, negocios: null, factorMfaId: null, conCuenta };
+    let conCuenta = false;
+    let resultado: Resultado = { estado: { estado: "anonima" }, negocios: null, factorMfaId: null };
+    if (e instanceof ErrorApi && (e.estado === 401 || e.estado === 403)) {
+      // Puede haber una cuenta sin negocio todavía: hace falta saber cuál antes de que pida nada.
+      conCuenta = esError(e, "mfa_requerida") || (e.estado === 401 && (await identificada()));
+      if (cambio()) return null;
+      resultado = await sinSesionOSinNegocio();
+    }
+    return cambio() ? null : { ...resultado, conCuenta };
   }
 
   let limite: Resultado | null = null;

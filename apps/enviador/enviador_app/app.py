@@ -109,6 +109,7 @@ def crear_app(
                 plazo_fila_seg=config.plazo_fila_seg,
                 concurrencia_envios=config.concurrencia_envios,
                 google=config.google,
+                origen_web=config.origen_web,
             )
             app.state.enviador = Enviador(
                 app.state.pool,

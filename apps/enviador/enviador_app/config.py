@@ -35,7 +35,14 @@ from urllib.parse import unquote, urlsplit
 
 from platform_calendar import ConfigGoogle, ErrorConfiguracionCalendar, validar_credenciales_por_entorno
 from platform_notifications import BACKOFF_POR_DEFECTO, TOPE_RETRY_AFTER_POR_DEFECTO, base_url_api
-from turnos_config import ConfigInvalida, exigir_tls_en_dsn, obligatoria, remitente_email, texto_opcional
+from turnos_config import (
+    ConfigInvalida,
+    exigir_tls_en_dsn,
+    obligatoria,
+    remitente_email,
+    texto_opcional,
+    validar_origen,
+)
 from turnos_email import ConfigEmail
 
 ROL = "enviador"
@@ -48,6 +55,8 @@ TIMEOUT_TELEGRAM_SEG = 10.0
 # pedido con su propio timeout de `TIMEOUT_TELEGRAM_SEG`): pasado ese tiempo la llamada se corta y cuenta como fallo
 # transitorio. Entra holgado en el plazo de la fila.
 PLAZO_CALENDARIO_SEG = 40.0
+# La web pública, para el enlace privado que va dentro del aviso de cambio de persona (se cambia con `WEB_ORIGIN`).
+WEB_ORIGIN_DEFECTO = "https://agendemos.ar"
 VARIABLES_GOOGLE = (
     "GOOGLE_OAUTH_CLIENT_ID",
     "GOOGLE_OAUTH_CLIENT_SECRET",
@@ -83,6 +92,7 @@ class Config:
     plazo_apagado_seg: float
     arriendo_seg: int
     max_intentos: int
+    origen_web: str = WEB_ORIGIN_DEFECTO  # la web de reservas, para el enlace del aviso de cambio de persona
 
     @classmethod
     def desde_entorno(cls, entorno: Mapping[str, str]) -> "Config":
@@ -127,6 +137,7 @@ class Config:
             plazo_apagado_seg=_decimal(entorno, "ENVIADOR_PLAZO_APAGADO_SEG", 20.0, 1.0, 120.0),
             arriendo_seg=arriendo,
             max_intentos=_entero(entorno, "OUTBOX_MAX_INTENTOS", 5, 2, 20),
+            origen_web=_origen_web(entorno),
         )
 
 
@@ -158,6 +169,11 @@ def _config_google(entorno: Mapping[str, str]) -> ConfigGoogle | None:
         client_secret=valores["GOOGLE_OAUTH_CLIENT_SECRET"] or "",
         redirect_uri=valores["GOOGLE_OAUTH_REDIRECT_URI"] or "",
     )
+
+
+def _origen_web(entorno: Mapping[str, str]) -> str:
+    """`WEB_ORIGIN`: la web de reservas, con la misma regla y el mismo valor por defecto que el panel."""
+    return validar_origen(texto_opcional(entorno, "WEB_ORIGIN") or WEB_ORIGIN_DEFECTO, "WEB_ORIGIN")
 
 
 def _base_url_telegram(entorno: Mapping[str, str]) -> str:
