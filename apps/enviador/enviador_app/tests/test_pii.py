@@ -185,7 +185,7 @@ async def test_los_registros_de_lo_que_corrio_antes_no_entran_en_la_captura():
         await test_ni_los_logs_ni_sentry_reciben_datos_personales_ni_credenciales()
 
 
-@pytest.mark.parametrize("secreto", SECRETOS)
+@pytest.mark.parametrize("secreto", SECRETOS, ids=[f"dato{i}" for i in range(len(SECRETOS))])  # el token es al azar
 def test_cada_dato_sensible_se_detecta_en_sentry_y_en_los_logs(secreto):
     """Cada dato se agrega a lo ya capturado, sin pasar por ningún filtro, para probar que la búsqueda lo ve."""
     with _captura() as (eventos, buffer):
