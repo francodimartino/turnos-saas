@@ -532,8 +532,10 @@ begin
   end if;
 
   -- Eventos de los turnos del negocio (o solo los de la ficha): el id guardado, o el determinístico si no se guardó.
-  -- Sin conexión actual del profesional (integration_id nulo) el evento solo sale si hubo conexión: la registra
-  -- calendar_conexiones, o la prueba un id de evento guardado en el turno.
+  -- Sin conexión desde la que alcanzarlo (integration_id nulo: no hay una actual, o es de otra cuenta que la del
+  -- evento) el evento solo sale si hubo conexión: la registra calendar_conexiones, o la prueba un id de evento
+  -- guardado en el turno. Un turno pasado sin id anterior a un cambio de cuenta sale así a propósito: una creación
+  -- cuya respuesta se perdió pudo dejar el evento, y se prefiere un pendiente de más a ocultarlo.
   return query
     select distinct x.integ, x.evento
       from (
