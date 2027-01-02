@@ -1218,15 +1218,106 @@ _TEMAS_SIN_RATIFICAR = {
     "limpieza diaria en dos pasos": r"decide y registra",
     "conexiones sin cuenta de Google": r"sin la cuenta de Google guardada",
 }
-_LO_DA_POR_ACEPTADO = r'(?i)riesgos? (residual )?aceptad|límites? aceptad|se acepta\b|"Riesgos aceptados"\)'
+_LO_DA_POR_ACEPTADO = (
+    r"(?i)riesgos? (residual )?aceptad|límites? aceptad|el dueño (del producto )?lo aceptó"
+    r"|aceptado por el dueño|\"Riesgos aceptados\"\)"
+    r"|(?:^|[.:;(|] *)se aceptan?\b|se aceptan? (el|este|ese) (riesgo|límite)|se aceptan? (para|porque|como)"
+)
+
+
+def _bloques(texto):
+    """Filas de tabla, ítems de lista y párrafos enteros, con sus líneas de continuación."""
+    bloques = [""]
+    for linea in texto.splitlines():
+        recortada = linea.strip()
+        if not recortada or re.match(r"([|#]|[-*] |\d+\. )", recortada):
+            bloques.append("")
+        bloques[-1] = f"{bloques[-1]} {recortada}".strip()
+    return [b for b in bloques if b]
+
+
+# El riesgo de la invitación al email anterior sí lo aceptó el dueño y se nombra en una fila que además habla de otros
+# temas: se descuenta esa frase exacta, y cualquier otra aceptación en la fila sigue contando.
+_ACEPTACION_LEGITIMA = "Queda, como riesgo aceptado, que la fila anterior la pueda aceptar"
+
+
+def _dan_por_aceptado(texto, tema):
+    return [
+        b
+        for b in _bloques(texto)
+        if re.search(tema, b) and re.search(_LO_DA_POR_ACEPTADO, b.replace(_ACEPTACION_LEGITIMA, ""))
+    ]
 
 
 @pytest.mark.parametrize("tema", _TEMAS_SIN_RATIFICAR)
 def test_ningun_texto_da_por_aceptado_un_limite_sin_ratificar(tema):
     for ruta in ("docs/seguridad/modelo-amenazas.md", "docs/deploy.md", "ARCHITECTURE.md"):
-        for frase in re.split(r"(?<=\.)\s+|\n", (RAIZ / ruta).read_text(encoding="utf-8")):
-            if re.search(_TEMAS_SIN_RATIFICAR[tema], frase):
-                assert not re.search(_LO_DA_POR_ACEPTADO, frase), (ruta, frase[:300])
+        texto = (RAIZ / ruta).read_text(encoding="utf-8")
+        assert not _dan_por_aceptado(texto, _TEMAS_SIN_RATIFICAR[tema]), ruta
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "| El convertidor de logos atiende de a uno | Demora. Se acepta. | Espera acotada |",
+        "- El convertidor de logos atiende de a uno por proceso.\n  Es un riesgo aceptado.",
+        "El convertidor de logos atiende de a uno.\nEl dueño lo aceptó.",
+    ],
+)
+def test_la_aceptacion_se_busca_en_toda_la_fila_o_el_parrafo(texto):
+    assert _dan_por_aceptado(texto, _TEMAS_SIN_RATIFICAR["convertidor de logos"])
+
+
+# Los 15 minutos son la ventana del tope de códigos por email, no cuánto dura el bloqueo: se renueva mientras sigan
+# los pedidos. Ningún texto puede prometer un máximo.
+_PROMESA = (
+    r"(como máximo|como mucho|a lo sumo|no más (de|que)|nunca más de|"
+    r"más que ese rato|solo ese rato|ese rato|poco tiempo)"
+)
+_BLOQUEO = r"(bloque\w*|sin (poder )?(pedir|entrar|recibir|códigos))"
+_PROMETE_UN_MAXIMO = rf"(?i){_BLOQUEO}[^.;]{{0,80}}?\b{_PROMESA}|\b{_PROMESA}[^.;]{{0,40}}?{_BLOQUEO}"
+
+
+def _plano(texto):
+    sin_marcas = (re.sub(r"^\s*#+ ?", "", linea).strip() for linea in texto.splitlines())
+    return " ".join(sin_marcas)
+
+
+def _textos_sobre_codigos():
+    web = RAIZ / "apps" / "web-backend"
+    yield from (RAIZ / nombre for nombre in ("ARCHITECTURE.md", "AGENTS.md", "README.md"))
+    yield from sorted((RAIZ / "docs").rglob("*.md"))
+    yield from (web / "README.md", web / ".env.example")
+    yield from sorted((web / "web_backend").rglob("*.py"))
+
+
+def test_ningun_texto_promete_un_maximo_para_el_bloqueo_por_pedidos_de_codigo():
+    halladas = []
+    for ruta in _textos_sobre_codigos():
+        plano = _plano(ruta.read_text(encoding="utf-8"))
+        halladas += [
+            (ruta.relative_to(RAIZ).as_posix(), m.group(0))
+            for m in re.finditer(_PROMETE_UN_MAXIMO, plano)
+            if re.search(r"(?i)c[óo]dig|email|ajen", plano[max(0, m.start() - 300) : m.end() + 300])
+        ]
+    assert not halladas, halladas
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "pide códigos a su nombre la bloquea como máximo 15 minutos, no una hora.",
+        "# a nombre de otra persona la bloquea 15 minutos como máximo, no una hora.",
+        "# una ventana más corta (bloqueo ajeno de 15 minutos como máximo; `acceso`).",
+        "# nombre la deja sin poder pedir uno solo ese rato, no una hora.",
+        "Pedir códigos a nombre de otra persona la bloquea poco tiempo.",
+        "quien conoce el email no puede dejarla sin entrar más que ese rato.",
+        "así el bloqueo de una clienta por pedidos ajenos dura 15 minutos como máximo",
+        "# --- Bloqueo ajeno de 15 minutos como máximo ---",
+    ],
+)
+def test_las_promesas_de_maximo_que_hubo_se_detectan(texto):
+    assert re.search(_PROMETE_UN_MAXIMO, _plano(texto))
 
 
 def test_la_clave_de_sesion_se_rota_cada_90_dias():
