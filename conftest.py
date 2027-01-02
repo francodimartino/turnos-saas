@@ -99,7 +99,7 @@ def pytest_addoption(parser):
     parser.addoption(
         "--parte",
         metavar="I/N",
-        help="corre solo la parte I de N, repartida por archivo (la usa .github/scripts/pytest_en_partes.py)",
+        help="corre solo la parte I de N, repartida por archivo (la usa .github/scripts/pytest-en-partes.sh)",
     )
 
 

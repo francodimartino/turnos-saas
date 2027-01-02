@@ -170,7 +170,7 @@ jobs:
       - name: Correr pytest
         # Toda la suite, en un proceso por cada núcleo del runner: en uno solo no entraba en el tope del job.
         # Los tests `integracion` se saltan solos sin DATABASE_URL.
-        run: python .github/scripts/pytest_en_partes.py 4
+        run: bash .github/scripts/pytest-en-partes.sh 4
       - name: Contratos al día (OpenAPI y permisos)
         run: |
           python scripts/contrato_openapi.py --verificar || {
