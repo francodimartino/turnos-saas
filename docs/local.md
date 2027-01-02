@@ -1,6 +1,6 @@
 # Probar la app completa en tu computadora
 
-Esta guía levanta **todo el producto en tu máquina** (base de datos, los tres servicios, las dos pantallas web, los
+Esta guía levanta **todo el producto en tu máquina** (base de datos, los cuatro servicios, dos pantallas web, los
 procesos automáticos y un "Telegram de mentira") con **un solo comando**, para probarlo antes de publicarlo. No toca
 producción, no usa cuentas reales y todo lo que se crea es de prueba: se puede borrar y empezar de cero cuando quieras.
 
@@ -14,8 +14,8 @@ producción, no usa cuentas reales y todo lo que se crea es de prueba: se puede 
    siguientes veces arranca en un par de minutos.
 
 Los puertos que usa son propios de este proyecto, así que **no molesta a otros proyectos Supabase** que tengas
-corriendo: 55420 a 55424 (base de datos y Supabase), 8110 a 8112 (servicios), 8120 (simulador de Telegram) y 5173 y 5174
-(pantallas web). Si alguno está ocupado, el comando avisa con un error. La web pública de reservas, si la corrés a mano, usa el 5175 (`WEB_ORIGIN` del web-backend), para no chocar con esas dos pantallas.
+corriendo: 55420 a 55424 (base de datos y Supabase), 8110 a 8113 (servicios), 8120 (simulador de Telegram) y 5173 y 5174
+(pantallas web). Si alguno está ocupado, el comando avisa con un error. De la web pública de reservas se levanta solo la API (el 8113); su pantalla, si la corrés a mano, usa el 5175 (`WEB_ORIGIN` del web-backend), para no chocar con esas dos. Desde esta computadora no se puede pedir el código por email de la web: no hay proveedor de correo local (y no sale ningún pedido hacia el de producción).
 
 ## Levantar todo
 
@@ -127,10 +127,56 @@ Abrí http://localhost:8120. Arriba elegís el **negocio** y el **cliente fictic
 |---|---|
 | `python scripts/local.py down` | Apaga todo. **Los datos se conservan**: el próximo `up` sigue donde quedó. |
 | `python scripts/local.py status` | Muestra qué está corriendo. |
-| `python scripts/local.py logs bot` | Últimas líneas del registro de un servicio (`bot`, `dashboard-backend`, `admin-backend`, `job-vencimiento`, `telegram-sim`…). |
+| `python scripts/local.py logs bot` | Últimas líneas del registro de un servicio (`bot`, `dashboard-backend`, `admin-backend`, `web-backend`, `job-vencimiento`, `telegram-sim`…). |
 | `python scripts/local.py reset` | Apaga, **borra todos los datos locales** (base, usuarios, conversaciones del simulador) y vuelve a levantar de cero con los datos de demo. |
 
 Dejá `down` cuando termines: los contenedores consumen memoria.
+
+## Prueba de carga
+
+Recorre el sistema con varios negocios a la vez y comprueba que, con varios pedidos simultáneos por el mismo horario,
+nunca haya dos turnos en él. Con el entorno levantado (`up`), desde la carpeta del proyecto:
+
+```
+pip install -r requirements-dev.lock      # la primera vez, con Python 3.12: la prueba corre en tu máquina
+pip install --no-deps -e .
+python scripts/prueba_carga.py
+```
+
+Dura cerca de un minuto. Opciones: `--negocios` (1 a 50, defecto 10), `--duracion` (10 a 600 segundos) y
+`--contiendas` (horarios disputados por negocio, 1 a 8). Solo corre contra `localhost` o `127.0.0.1`: cualquier otro
+destino se rechaza antes de enviar nada.
+
+**Qué hace.** Crea negocios nuevos de prueba (`carga-…`) y, a la vez: en la web, ve el negocio y sus horarios y
+reserva; en el panel, ingresa y ve la agenda. Cada horario disputado recibe a la vez 8 reservas web de personas
+distintas y, en los primeros 10 negocios, 2 turnos cargados desde el panel. Un horario disputado cuenta como
+comprobado solo si un pedido lo tomó y al menos otro recibió "horario ocupado"; si alguno queda sin comprobar, la
+corrida no cumple. `python scripts/local.py reset` borra lo que deja.
+
+Cada cliente simulado de la web llega con su propia IP en `X-Forwarded-For`, que solo el web-backend local toma en
+cuenta (`local/docker-compose.yml`). Con una sola IP, el candado por (negocio, IP) atendería las reservas de a una.
+Los límites del producto no cambian.
+
+**Qué no hace.** No prueba el captcha ni el código por email (no hay correo local): las sesiones de la web se preparan
+directamente en la base local. Tampoco recorre las pantallas (le pide a las APIs), ni el bot ni el enviador.
+
+**Cómo leerlo.** Informa pedidos por segundo, latencia p50/p95/p99, errores por tipo y dobles reservas. Las
+respuestas 429 se cuentan aparte: son los topes propios y no son un fallo. Termina con 0 si cumple, 1 si no cumple y 2 si no pudo correr.
+
+| Umbral | Valor | Por qué |
+|---|---|---|
+| Dobles reservas | 0 | Es la garantía del producto |
+| Horarios disputados comprobados | todos | Sin un turno tomado y un rechazo por ocupado no hubo competencia |
+| Cada recorrido | al menos un éxito | Un recorrido que solo dio errores o 429 quedó sin probar |
+| Errores (sin contar 429) | 1 % como máximo | Margen para un corte suelto |
+| Pedidos atendidos por segundo (sin 429 ni errores) | 5 o más | Por encima del pico esperado con 10 a 50 negocios |
+| Lecturas (negocio, horarios, agenda) | p95 1,5 s, p99 3 s | Más de eso se nota al usar la pantalla |
+| Reservas | p95 3 s, p99 6 s | Incluye la fila por el mismo horario |
+| Ingreso al panel | p95 5 s, p99 8 s | Verificar la contraseña es lento a propósito |
+
+Los tiempos son de una PC de desarrollo con todo en Docker: sirven para detectar problemas, no para estimar los de
+producción. El panel admite 20 ingresos por IP cada 15 minutos y cada corrida usa 10: si la tercera seguida falla en
+"panel: ingresar", esperá 15 minutos o reiniciá ese servicio (`python scripts/local.py down` y `up`).
 
 ## Usar un bot real de Telegram (opcional)
 

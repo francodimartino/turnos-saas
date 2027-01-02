@@ -91,6 +91,32 @@ services:
       - "127.0.0.1:${PUERTO_ADMIN_BACKEND}:8000"
     healthcheck: *salud
 
+  # La API de la web pública de reservas. El código por email no funciona acá: no hay proveedor de correo local, así
+  # que `api.resend.com` apunta al propio contenedor y no sale ningún pedido. Sin captcha (origen local).
+  web-backend:
+    <<: *python
+    command: uvicorn web_backend.main:crear_app_desde_entorno --factory --no-server-header --no-access-log --host 0.0.0.0 --port 8000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "localhost:host-gateway"
+      - "api.resend.com:127.0.0.1"
+    environment:
+      PYTHONPATH: ${LOCAL_PYTHONPATH}
+      WEB_DATABASE_URL: ${WEB_DATABASE_URL}
+      PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO: ${PERMITIR_DB_SIN_TLS_SOLO_DESARROLLO}
+      ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO: ${ORIGEN_SIN_VERIFICAR_SOLO_DESARROLLO}
+      SUPABASE_URL: ${SUPABASE_URL}
+      WEB_ORIGIN: ${WEB_ORIGIN}
+      WEB_CLAVE_HMAC: ${WEB_CLAVE_HMAC}
+      # Solo en local (puerto en 127.0.0.1): la prueba de carga le da a cada cliente simulado su propia IP.
+      LOGIN_IP_HEADER: X-Forwarded-For
+      RESEND_API_KEY: sin-correo-en-local
+      EMAIL_REMITENTE: no-responder@agendemos.ar
+      SENTRY_DSN: ${SENTRY_DSN}
+    ports:
+      - "127.0.0.1:${PUERTO_WEB_BACKEND}:8000"
+    healthcheck: *salud
+
   # Hace de Bot API de Telegram y de "teléfono" de los clientes ficticios (tools/telegram_sim).
   telegram-sim:
     <<: *python
