@@ -1,6 +1,7 @@
 """El CI reparte la suite en varios procesos: ninguna prueba puede quedar afuera ni un fallo perderse."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -58,8 +59,14 @@ def test_un_fallo_en_cualquier_parte_hace_fallar_el_paso(tmp_path, falso, codigo
     shutil.copy(GUION, tmp_path / "partes.sh")
     entorno = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "TOPE_SEG": "2"}
 
-    resultado = subprocess.run(  # noqa: S603 - bash del PATH y el guion del repo con un pytest falso
-        [BASH, "partes.sh", "3"], cwd=tmp_path, env=entorno, capture_output=True, text=True, check=False
+    # Todos los argumentos son texto fijo: el análisis de seguridad no necesita una excepción para este archivo.
+    resultado = subprocess.run(
+        ["bash", "partes.sh", "3"],  # noqa: S607 - el bash del PATH
+        cwd=tmp_path,
+        env=entorno,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
     assert resultado.returncode == codigo, resultado.stdout
@@ -70,3 +77,6 @@ def test_un_fallo_en_cualquier_parte_hace_fallar_el_paso(tmp_path, falso, codigo
 def test_el_ci_corre_la_suite_en_partes():
     job = yaml.safe_load((RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["python"]
     assert any(p.get("run") == "bash .github/scripts/pytest-en-partes.sh 4" for p in job["steps"])
+    (tope,) = re.findall(r"TOPE_SEG:-(\d+)", GUION.read_text(encoding="utf-8"))
+    # Queda al menos un minuto y medio para instalar, el lint y los contratos.
+    assert int(tope) <= job["timeout-minutes"] * 60 - 90

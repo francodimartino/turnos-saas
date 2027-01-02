@@ -8,8 +8,9 @@ set -uo pipefail
 
 partes="$1"
 shift
-# Menor que el tope del trabajo del CI: una prueba colgada se corta acá y se alcanza a mostrar lo que corrió.
-tope="${TOPE_SEG:-420}"
+# Menor que el tope del trabajo del CI (lo que queda es para instalar y el lint): una prueba colgada se corta acá y se
+# alcanza a mostrar lo que corrió. Holgado para un runner lento: la parte más larga ronda los 5 minutos.
+tope="${TOPE_SEG:-500}"
 salidas="$(mktemp -d)"
 trap 'rm -rf "$salidas"' EXIT
 
