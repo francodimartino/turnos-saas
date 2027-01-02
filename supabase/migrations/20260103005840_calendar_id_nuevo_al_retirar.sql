@@ -13,9 +13,13 @@
 --     esos ids con su turno; `cerrar_retiro_calendar` hace lo mismo si la ficha se borró con el retiro pendiente.
 --   * `calendar_eventos_en_retiros` dice desde qué conexión se alcanza cada id: ninguna si la actual es de otra cuenta
 --     de Google, para que no se dé por limpio lo que no se tocó.
+--   * `calendar_conexion_del_turno` hace lo mismo con el evento de un turno que ya había pasado al cambiar de cuenta.
+--   * `calendar_cerrar_limpiados` (panel, bot y purga) cierra lo que la limpieza inmediata sí alcanzó.
+--   * Al purgar un negocio no se anota nada: la purga limpia antes y registra ella lo que falla.
 --
 -- Conectar sigue sin cargar lo ya agendado. No es destructiva ni abre permisos. Volver atrás: recrear las funciones
--- como en 20260103004600, 20260103005750, 20260103005720, 20260103005820 y 20260103005830, y borrar las dos nuevas.
+-- como en 20260103004600, 20260103005750, 20260103005720, 20260103005770, 20260103005820 y 20260103005830, y borrar
+-- las nuevas.
 
 -- Los ids que los retiros guardan de los turnos (por borrar, o que no se pudieron borrar), con la conexión desde la que
 -- se alcanzan: la actual del profesional, salvo que sea de otra cuenta de Google que la del retiro (ahí Google contesta
@@ -41,8 +45,31 @@ as $$
      and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
 $$;
 
+-- La conexión desde la que se alcanza el evento de un turno: la actual del profesional, salvo que el turno ya hubiera
+-- pasado cuando se retiró una cuenta de Google distinta (su evento quedó en esa: el retiro solo se lleva los futuros).
+-- Cuenta el primer retiro posterior al inicio del turno. Sin saber alguna de las dos cuentas, la actual.
+create function public.calendar_conexion_del_turno(p_tenant_id uuid, p_professional_id uuid, p_inicio timestamptz)
+returns uuid
+language sql
+stable
+set search_path = ''
+as $$
+  select ti.id
+    from public.tenant_integrations ti
+   where ti.tenant_id = p_tenant_id
+     and ti.integration_type = 'google_calendar'
+     and ti.professional_id = p_professional_id
+     and (ti.config ->> 'cuenta_google' = (
+            select r.cuenta_google
+              from public.calendar_retiros r
+             where r.tenant_id = p_tenant_id and r.professional_id = p_professional_id and r.creado_at >= p_inicio
+             order by r.creado_at, r.id
+             limit 1)) is not false
+$$;
+
 -- Anota la limpieza pendiente de lo que un retiro ya cerrado no borró de las fichas borradas. Sin conexión no lleva
--- profesional: otro retiro suyo la daría por resuelta.
+-- profesional: otro retiro suyo la daría por resuelta. Suma los turnos pasados cuyo evento quedó en una cuenta anterior.
+-- En un negocio en purga no anota: la purga limpia los eventos antes y registra ella lo que falla.
 create function public.calendar_anotar_sin_borrar(p_tenant_id uuid, p_end_customer_id uuid, p_retiro_id uuid default null)
 returns void
 language plpgsql
@@ -51,6 +78,9 @@ as $$
 declare
   v_previo text := current_setting('app.current_tenant_id', true);
 begin
+  if exists (select 1 from public.tenants t where t.id = p_tenant_id and t.status in ('purging', 'purged')) then
+    return;
+  end if;
   perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
   perform public.audit_log_append(
       p_tenant_id, 'system', null, 'calendar_scrub_pending', 'bookings', x.booking_id,
@@ -64,6 +94,22 @@ begin
    where x.estado <> 'pendiente'
      and ec.deleted_at is not null
      and (p_retiro_id is null or x.retiro_id = p_retiro_id);
+  -- Solo al borrar la ficha: hay una conexión, pero no es la de la cuenta donde quedó el evento.
+  if p_retiro_id is null then
+    perform public.audit_log_append(
+        p_tenant_id, 'system', null, 'calendar_scrub_pending', 'bookings', b.id,
+        jsonb_build_object('event_id', b.google_calendar_event_id, 'booking_id', b.id, 'motivo', 'cuenta_anterior'))
+      from public.bookings b
+      join public.end_customers ec on ec.tenant_id = b.tenant_id and ec.id = b.end_customer_id
+     where b.tenant_id = p_tenant_id
+       and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
+       and ec.deleted_at is not null
+       and b.google_calendar_event_id is not null
+       and exists (select 1 from public.tenant_integrations ti
+                    where ti.tenant_id = b.tenant_id and ti.integration_type = 'google_calendar'
+                      and ti.professional_id = b.professional_id)
+       and public.calendar_conexion_del_turno(b.tenant_id, b.professional_id, pg_catalog.lower(b.time_range)) is null;
+  end if;
   perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
 end
 $$;
@@ -72,6 +118,64 @@ revoke all on function public.calendar_eventos_en_retiros(uuid, uuid)
   from public, anon, authenticated, service_role;
 revoke all on function public.calendar_anotar_sin_borrar(uuid, uuid, uuid)
   from public, anon, authenticated, service_role;
+revoke all on function public.calendar_conexion_del_turno(uuid, uuid, timestamptz)
+  from public, anon, authenticated, service_role;
+
+-- Cierra las limpiezas pendientes de los eventos que se acaban de reescribir (pares conexión y evento). Solo escribe por
+-- las que estaban pendientes, y cada una cierra únicamente la de su conexión.
+create function public.calendar_cerrar_limpiados_core(
+  p_tenant_id uuid, p_integration_ids uuid[], p_event_ids text[], p_actor_type text
+)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_actor_id uuid := nullif(current_setting('app.current_actor_id', true), '')::uuid;
+  v_previo text := current_setting('app.current_tenant_id', true);
+begin
+  if p_actor_type is null or p_actor_type not in ('bot', 'staff', 'system') then
+    raise exception 'rol no autorizado para cerrar limpiezas' using errcode = 'insufficient_privilege';
+  end if;
+  if p_actor_type = 'system' then
+    if not exists (select 1 from public.list_tenants_due_for_purge() l where l.tenant_id = p_tenant_id) then
+      raise exception 'purga rechazada: el negocio no está por purgarse' using errcode = 'check_violation';
+    end if;
+  elsif p_tenant_id is distinct from nullif(v_previo, '')::uuid then
+    raise exception 'tenant mismatch: el tenant pedido no es el del contexto'
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
+  perform public.audit_log_append(
+      p_tenant_id, p_actor_type, v_actor_id, 'calendar_scrub_resolved', 'tenants', p_tenant_id,
+      jsonb_build_object('event_id', c.event_id, 'integration_id', c.integration_id, 'por_conexion', true))
+    from public.calendar_scrubs_pending_core(p_tenant_id) c
+    join unnest(p_integration_ids, p_event_ids) as l (integration_id, event_id)
+      on l.integration_id = c.integration_id and l.event_id = c.event_id;
+  perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
+end
+$$;
+
+create function public.calendar_cerrar_limpiados(p_tenant_id uuid, p_integration_ids uuid[], p_event_ids text[])
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  perform public.calendar_cerrar_limpiados_core(
+    p_tenant_id, p_integration_ids, p_event_ids, public.audit_actor_type(session_user));
+end
+$$;
+
+revoke all on function public.calendar_cerrar_limpiados_core(uuid, uuid[], text[], text)
+  from public, anon, authenticated, service_role;
+revoke all on function public.calendar_cerrar_limpiados(uuid, uuid[], text[])
+  from public, anon, authenticated, service_role;
+grant execute on function public.calendar_cerrar_limpiados(uuid, uuid[], text[])
+  to bot_service, dashboard_service, purge_job;
 
 -- Como en 20260103005750, renovando el id de lo que entra al retiro.
 create or replace function public.iniciar_retiro_calendar(p_tenant_id uuid, p_professional_id uuid, p_cuenta uuid default null)
@@ -404,11 +508,8 @@ begin
   return query
     select distinct x.integ, x.evento
       from (
-        select (select ti.id
-                  from public.tenant_integrations ti
-                 where ti.tenant_id = b.tenant_id
-                   and ti.integration_type = 'google_calendar'
-                   and ti.professional_id = b.professional_id) as integ,
+        select public.calendar_conexion_del_turno(b.tenant_id, b.professional_id, pg_catalog.lower(b.time_range))
+                 as integ,
                coalesce(b.google_calendar_event_id, b.calendar_id_traspaso, replace(b.id::text, '-', '')) as evento,
                b.professional_id as profesional,
                b.google_calendar_event_id as guardado
@@ -582,4 +683,63 @@ begin
                         'notification_outbox', 'canales_cliente', 'sesiones_web', 'codigos_web'),
       'bookings_cancelled', v_cancelados));
 end
+$$;
+
+-- Como en 20260103005770, tomando la conexión del turno con `calendar_conexion_del_turno`.
+create or replace function public.calendar_scrubs_pending_core(p_tenant_id uuid default null, p_event_id text default null)
+returns table (tenant_id uuid, integration_id uuid, event_id text, attempts integer,
+               first_failed_at timestamptz, last_failed_at timestamptz, last_motivo text)
+language sql
+stable
+set search_path = ''
+as $$
+  with filas as (
+    select a.tenant_id, a.metadata ->> 'event_id' as event_id, a.action, a.chain_seq, a.created_at,
+           a.metadata ->> 'motivo' as motivo,
+           case when a.metadata ->> 'integration_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                then (a.metadata ->> 'integration_id')::uuid end as integration_id,
+           -- descarte por conexión: cierra solo la suya
+           (a.metadata ->> 'por_conexion') is not distinct from 'true' as por_conexion,
+           (a.metadata ->> 'incluye_sin_conexion') is not distinct from 'true' as incluye_sin_conexion
+      from public.audit_log a
+     where a.action in ('calendar_scrub_pending', 'calendar_scrub_failed', 'calendar_scrub_retry_failed',
+                        'calendar_scrub_resolved', 'calendar_scrub_discarded')
+       and a.tenant_id is not null
+       and a.metadata ->> 'event_id' is not null
+       and (p_tenant_id is null or a.tenant_id = p_tenant_id)
+       and (p_event_id is null or a.metadata ->> 'event_id' = p_event_id)
+  ), pendientes as (
+    -- sin conexión anotada se toma la del turno que guarda ese id
+    select f.tenant_id, f.event_id, f.chain_seq, f.created_at, f.motivo,
+           coalesce(f.integration_id,
+                    (select x.conexion
+                       from (select b.id,
+                                    public.calendar_conexion_del_turno(
+                                      b.tenant_id, b.professional_id, pg_catalog.lower(b.time_range)) as conexion
+                               from public.bookings b
+                              where b.tenant_id = f.tenant_id and b.google_calendar_event_id = f.event_id) x
+                      where x.conexion is not null
+                      order by x.id
+                      limit 1)) as integration_id
+      from filas f
+     where f.action in ('calendar_scrub_pending', 'calendar_scrub_failed', 'calendar_scrub_retry_failed')
+       -- Una resolución, o un descarte de todas, sin conexión cierra todas; con conexión, la suya y las que no la dicen.
+       -- Un descarte por conexión cierra la suya y, si las que no la dicen son de esa, también esas.
+       and not exists (select 1 from filas ok
+                        where ok.action in ('calendar_scrub_resolved', 'calendar_scrub_discarded')
+                          and ok.tenant_id = f.tenant_id and ok.event_id = f.event_id and ok.chain_seq > f.chain_seq
+                          and case when ok.por_conexion
+                                   then f.integration_id is not distinct from ok.integration_id
+                                        or (ok.incluye_sin_conexion and f.integration_id is null)
+                                   else ok.integration_id is null or f.integration_id is null
+                                        or ok.integration_id = f.integration_id end)
+  )
+  select p.tenant_id, p.integration_id, p.event_id,
+         count(*)::integer,
+         min(p.created_at),
+         max(p.created_at),
+         left((array_agg(p.motivo order by p.chain_seq desc))[1], 200)
+    from pendientes p
+   group by p.tenant_id, p.event_id, p.integration_id
+   order by min(p.created_at), p.tenant_id, p.event_id, p.integration_id
 $$;

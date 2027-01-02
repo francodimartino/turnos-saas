@@ -534,6 +534,14 @@ async def limpiar_calendario(
                         cliente_id,
                         {"event_id": f.event_id, "motivo": f.motivo},
                     )
+        no = {(f.integration_id, f.event_id) for f in fallidos}
+        limpios = [par for par in pares if par not in no]
+        if limpios:
+            # Lo que se limpió ahora no queda como limpieza pendiente.
+            async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
+                await conn.execute(
+                    c.SQL_CERRAR_LIMPIADOS, sesion.tenant_id, [i for i, _ in limpios], [e for _, e in limpios]
+                )
     except Exception as exc:
         # El borrado ya está confirmado: se informa que la etapa de calendario no terminó, sin lanzar.
         _log.error("calendar_scrub_etapa_fallida", extra={"error": type(exc).__name__})

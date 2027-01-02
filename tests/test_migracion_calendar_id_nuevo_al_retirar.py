@@ -56,3 +56,14 @@ def test_anonimizar_anota_lo_que_los_retiros_no_borraron():
     anotar = _vigente("calendar_anotar_sin_borrar")
     assert "'calendar_scrub_pending'" in anotar and "'booking_id', x.booking_id" in anotar
     assert "x.estado <> 'pendiente'" in anotar and "ec.deleted_at is not null" in anotar
+
+
+def test_el_evento_de_un_turno_pasado_no_se_busca_en_otra_cuenta():
+    assert "public.calendar_conexion_del_turno(" in _vigente("calendar_scrub_targets_core")
+    assert "public.calendar_conexion_del_turno(" in _vigente("calendar_scrubs_pending_core")
+    cuerpo = _vigente("calendar_conexion_del_turno")
+    assert "r.creado_at >= p_inicio" in cuerpo and "= r.cuenta_google" not in cuerpo
+
+
+def test_la_purga_no_deja_anotaciones():
+    assert "t.status in ('purging', 'purged')" in _vigente("calendar_anotar_sin_borrar")

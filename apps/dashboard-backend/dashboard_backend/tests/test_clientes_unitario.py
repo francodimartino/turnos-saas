@@ -5,6 +5,7 @@ import logging
 import uuid
 
 import pytest
+from platform_calendar import EventoNoLimpiado
 
 from dashboard_backend.clientes import CAMPOS_EXTRA_SETTING, ErrorExtraData, validar_extra_data
 from dashboard_backend.tests.soporte import ORIGEN, http, token
@@ -284,6 +285,25 @@ async def test_los_eventos_no_limpiados_quedan_como_calendar_scrub_failed_sin_pi
     assert entidad == "end_customers"
     assert entidad_id == cid
     assert json.loads(metadata) == {"event_id": "evt-1", "motivo": "token_vencido"}
+
+
+async def test_anonimizar_cierra_la_limpieza_pendiente_solo_de_lo_que_limpio():
+    app, conn, cal = app_clientes(servicio=CalendarioSimulado)
+    cid = _cliente_con_eventos(conn)
+    limpio, sin_limpiar = conn.targets
+    cal.fallidos = [EventoNoLimpiado(sin_limpiar["integration_id"], "evt-1", "token_vencido")]
+    cierres = []
+    ejecutar = conn.execute
+
+    async def execute(sql, *args):
+        if "calendar_cerrar_limpiados" in sql:
+            cierres.append(args)
+        return await ejecutar(sql, *args)
+
+    conn.execute = execute
+    r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h(escribe=True, aal="aal2", totp_hace=0))
+    assert r.status_code == 200
+    assert cierres == [(TENANT, [limpio["integration_id"]], ["evt-0"])]
 
 
 async def test_un_evento_sin_integracion_tambien_se_registra_como_fallido():

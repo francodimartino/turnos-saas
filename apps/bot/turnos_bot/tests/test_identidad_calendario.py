@@ -100,6 +100,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.base = base
 
     async def execute(self, sql, *args):
+        if "calendar_cerrar_limpiados" in sql:
+            self.base.cierres.append(args)
         self.base.eventos.append(sql.strip().split("(")[0].split()[0].lower())
 
     async def fetch(self, sql, *args):
@@ -130,6 +132,7 @@ class BaseFalsa:
         self.objetivos = objetivos
         self.eventos: list[str] = []
         self.auditorias: list[dict] = []
+        self.cierres: list = []
 
     def acquire(self):
         return _Adq(self)
@@ -226,3 +229,16 @@ def test_crear_app_con_google_a_medias_no_arranca_y_nombra_la_variable(monkeypat
 
     with pytest.raises(ErrorConfiguracionCalendar, match="GOOGLE_OAUTH_CLIENT_SECRET"):
         crear_app(pool=object())
+
+
+async def test_solo_lo_que_se_limpio_cierra_su_limpieza_pendiente():
+    base = BaseFalsa([_fila("ev1"), _fila("ev2"), _fila("ev3", integracion=None)])
+    cal = CalendarioFalso([EventoNoLimpiado(INTEGRACION, "ev2", "token_vencido")])
+    await _correr(base, lambda conn, http: cal)
+    assert base.cierres == [(TENANT, [INTEGRACION], ["ev1"])]
+
+
+async def test_si_nada_se_limpio_no_se_cierra_nada():
+    base = BaseFalsa([_fila("ev1")])
+    await _correr(base, lambda conn, http: CalendarioFalso(levanta=RuntimeError("boom")))
+    assert base.cierres == []

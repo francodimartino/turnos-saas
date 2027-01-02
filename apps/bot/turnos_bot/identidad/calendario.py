@@ -31,6 +31,7 @@ MOTIVO_NO_CONFIGURADO = "calendario_no_configurado"
 MOTIVO_INESPERADO = "error_inesperado"
 
 _OBJETIVOS = "select integration_id, google_calendar_event_id from public.calendar_scrub_targets($1, $2)"
+_CERRAR = "select public.calendar_cerrar_limpiados($1, $2, $3)"
 
 
 def crear_fabrica_calendario(config: ConfigGoogle) -> Callable[[Any, httpx.AsyncClient], Any]:
@@ -87,8 +88,13 @@ async def _limpiar(recursos: Recursos, tenant_id: uuid.UUID, objetivos: list[Any
                 servicio = fabrica(conn, cliente)
             except ErrorCalendar:
                 return fallidos + [(event_id, MOTIVO_NO_CONFIGURADO) for _, event_id in pares]
-            for no_limpiado in await servicio.anonimizar_eventos(pares, TEXTO_EVENTO_ANONIMIZADO):
+            sin_limpiar = await servicio.anonimizar_eventos(pares, TEXTO_EVENTO_ANONIMIZADO)
+            for no_limpiado in sin_limpiar:
                 fallidos.append((no_limpiado.event_id, no_limpiado.motivo))
+            no = {(n.integration_id, n.event_id) for n in sin_limpiar}
+            limpios = [par for par in pares if par not in no]
+            if limpios:
+                await conn.execute(_CERRAR, tenant_id, [i for i, _ in limpios], [e for _, e in limpios])
     finally:
         if propio:
             await cliente.aclose()
