@@ -194,3 +194,51 @@ async def test_comprobar_el_telefono_de_una_ficha_inexistente_sigue_dejando_el_a
     assert r.status_code == 404, r.text
     assert eventos.tipos() == ["acceso_denegado"]
     assert not conn.auditoria
+
+
+# Textos que la base no puede guardar: un NUL o un sustituto suelto.
+NO_GUARDABLES = {"nul": "a\x00", "sustituto": "a\ud800"}
+CAMPOS_CON_TEXTO = {
+    "extra_data": ("extra_data_invalido", lambda malo: {"extra_data": {"apodo": malo}}),
+    "extra_data-clave": ("extra_data_invalido", lambda malo: {"extra_data": {malo: "x"}}),
+    "name": ("nombre_invalido", lambda malo: {"name": malo}),
+    "notas": ("notas_invalidas", lambda malo: {"notas": malo}),
+    "email": ("email_invalido", lambda malo: {"email": f"{malo}@correo.com"}),
+    "phone": ("telefono_invalido", lambda malo: {"phone": malo}),
+}
+
+
+@pytest.mark.parametrize("malo", list(NO_GUARDABLES.values()), ids=list(NO_GUARDABLES))
+@pytest.mark.parametrize("campo", list(CAMPOS_CON_TEXTO))
+@pytest.mark.parametrize("operacion", ["alta", "edicion"])
+@pytest.mark.parametrize("repetido", ["phone", "email"])
+async def test_un_texto_que_la_base_no_guarda_responde_igual_exista_o_no_el_dato(operacion, campo, malo, repetido):
+    # Las notas no se cargan en el alta, y un campo no se prueba como repetido y como inválido a la vez.
+    if (operacion == "alta" and campo == "notas") or campo == repetido:
+        pytest.skip("combinación que no aplica")
+    codigo, cambios = CAMPOS_CON_TEXTO[campo]
+    respuestas = []
+    for existe in (True, False):
+        app, conn = _app(repetido)
+        conn.settings = {c.CAMPOS_EXTRA_SETTING: ["apodo"]}
+        if not existe:
+            conn.duplicado = None
+            del conn.clientes[OTRA]
+        valor = {"phone": TEL} if repetido == "phone" else {"email": EMAIL}
+        base = {"phone": "+5491155500103", "name": "Nueva"} if operacion == "alta" else {}
+        # `json.dumps` escapa el sustituto suelto; el cliente HTTP no podría codificarlo.
+        cuerpo = json.dumps(base | valor | cambios(malo))
+        cabeceras = _h(escribe=True) | {"Content-Type": "application/json"}
+        if operacion == "alta":
+            r = await http(app).post("/clientes", content=cuerpo, headers=cabeceras)
+        else:
+            r = await http(app).patch(f"/clientes/{PROPIA}", content=cuerpo, headers=cabeceras)
+        assert r.status_code == 422, r.text
+        assert not conn.sentencias_que_contienen(c.SQL_DUPLICADO)
+        assert not conn.sentencias_que_contienen(c.SQL_EMAIL_DUPLICADO)
+        assert not conn.auditoria
+        respuestas.append(r.json())
+    assert respuestas[0] == respuestas[1]
+    detalle = respuestas[0]["detail"]
+    # El esquema de entrada puede frenarlo antes que el dominio; si llega al dominio, el código es el del campo.
+    assert detalle["codigo"] in (codigo, "parametros_invalidos")

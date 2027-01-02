@@ -200,10 +200,23 @@ def _claves_configuradas(campos: Any) -> set[str]:
     return claves
 
 
+def _se_puede_guardar(texto: str) -> bool:
+    """False para lo que Postgres no admite: un NUL o un sustituto suelto, que no se puede codificar en UTF-8."""
+    return "\x00" not in texto and not any("\ud800" <= car <= "\udfff" for car in texto)
+
+
 def validar_extra_data(extra: dict[str, Any], campos_configurados: Any) -> dict[str, Any]:
-    """Valida `extra` contra los campos que configuró el tenant; devuelve el mismo dict o levanta `ErrorExtraData`."""
+    """Valida `extra` contra los campos que configuró el tenant; devuelve el mismo dict o levanta `ErrorExtraData`.
+
+    Rechaza también los textos que la base no puede guardar: tiene que hacerlo acá, antes de que el alta o la edición
+    miren si el teléfono o el email ya es de otra ficha. Si la base los rechazara después, la respuesta diría que el
+    dato no es de nadie sin que quede constancia.
+    """
     if not extra:
         return {}
+    textos = [*extra, *(v for v in extra.values() if isinstance(v, str))]
+    if not all(map(_se_puede_guardar, textos)):
+        raise ErrorExtraData("extra_data contiene caracteres no válidos")
     permitidas = _claves_configuradas(campos_configurados)
     desconocidas = sorted(k for k in extra if k not in permitidas)
     if desconocidas:
