@@ -1155,3 +1155,27 @@ def test_las_claves_de_resend_nombran_los_mismos_servicios_que_render_yaml():
     for texto in (seccion, checklist, rotacion.split("|")[1]):
         assert set(re.findall(r"`(turnos-[a-z-]+)`", texto)) == declaran
     assert "SMTP de Supabase" in seccion
+
+
+def _riesgos(titulo: str) -> str:
+    """El texto de una subsección de "Riesgos aceptados"."""
+    return _leer("modelo-amenazas.md").split(f"### {titulo}")[1].split("\n### ")[0]
+
+
+def test_las_decisiones_del_dueno_llevan_fecha_y_lo_no_confirmado_queda_aparte():
+    aceptados = _riesgos("Aceptados por el dueño del producto el 1/1/2027")
+    for pendiente in ("teléfono sin permiso", "Pedidos de código"):
+        assert pendiente not in aceptados, pendiente
+        assert pendiente in _riesgos("A confirmar por el dueño del producto"), pendiente
+    limites = _riesgos("Límites conocidos que señala la revisión de seguridad, sin ratificar por el dueño")
+    assert "1/1/2027" in limites and "todavía no los ratificó" in limites
+
+
+def test_la_clave_de_sesion_se_rota_cada_90_dias():
+    fila = next(x for x in _leer("claves.md").splitlines() if x.startswith("| `SESION_ACTIVIDAD_CLAVE`"))
+    assert "Cada 90 días" in fila and "365 días" not in fila
+
+
+def test_el_deploy_pide_numerar_las_migraciones_nuevas_por_encima_de_produccion():
+    deploy = " ".join((RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8").split())
+    assert "toda migración nueva lleva un número mayor que la última aplicada ahí" in deploy
