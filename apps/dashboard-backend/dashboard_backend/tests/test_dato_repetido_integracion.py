@@ -73,7 +73,7 @@ async def test_el_alta_rechazada_queda_anotada_y_su_clave_se_puede_reintentar(ap
     sin_respuesta = await db_superuser.fetchval(
         "select count(*) from public.claves_idempotencia_panel where tenant_id = $1 and clave = $2",
         escenario["a"],
-        uuid.UUID(clave),
+        clave,
     )
     assert sin_respuesta == 0
     corregida = await http(app).post("/clientes", json=cuerpo | {"phone": "+5491155500192"}, headers=cabeceras)
