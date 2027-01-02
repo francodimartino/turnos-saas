@@ -64,7 +64,7 @@ describe("rutas protegidas", () => {
 });
 
 describe("login", () => {
-  it("login exitoso entra al panel, sin guardar nada en localStorage", async () => {
+  it("login exitoso entra al panel, sin guardar nada de la sesión en el navegador", async () => {
     const guardar = vi.spyOn(Storage.prototype, "setItem");
     const backend = instalarBackend({
       "GET /auth/sesion": [SIN_SESION, sesionDe({ is_owner: false, aal: "aal1" })],
@@ -78,8 +78,8 @@ describe("login", () => {
     expect(await screen.findByRole("region", { name: "Hoy" })).toBeInTheDocument();
     const login = backend.llamadas.find((l) => l.clave === "POST /auth/login");
     expect(login?.cuerpo).toEqual({ email: "ana@negocio.com", password: "secreta123" });
-    // Lo único que se guarda es el negocio de la pestaña: nada de la sesión ni del usuario.
-    expect(guardar.mock.calls).toEqual([["negocio-activo", "t-1"]]);
+    // Lo único que se guarda es el negocio de la pestaña y la marca al azar del aviso entre pestañas: nada de la sesión ni del usuario.
+    expect(guardar.mock.calls.filter(([clave]) => clave !== "marca-de-sesion")).toEqual([["negocio-activo", "t-1"]]);
   });
 
   it("muestra el error de credenciales y se queda en login", async () => {

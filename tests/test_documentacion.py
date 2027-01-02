@@ -284,7 +284,8 @@ def test_el_navegador_del_panel_guarda_tambien_la_vista_de_la_agenda():
     vista = RAIZ / "apps/dashboard-frontend/src/paginas/turnos/preferenciasLocales.ts"
     assert "localStorage.setItem" in vista.read_text(encoding="utf-8")
     parrafo = _parrafo("**Qué guarda el navegador (panel del negocio)**")
-    assert "solo dos datos" not in parrafo and "solo tres datos" in parrafo
+    assert "solo tres datos" not in parrafo and "solo cuatro datos" in parrafo
+    assert "marca al azar" in parrafo
     assert "vista de la agenda" in parrafo
 
 
