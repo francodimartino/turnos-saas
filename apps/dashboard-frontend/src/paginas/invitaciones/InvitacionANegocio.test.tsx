@@ -967,3 +967,69 @@ describe("«Ya sos parte» y la sesión pasa a ser de otra persona sin ningún 4
     expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(0);
   });
 });
+
+describe("el foco cuando otra persona ingresa en otra pestaña", () => {
+  /** Con la sesión de `u-1` leída; `otraPersona` deja la lectura de la sesión nueva en el aire. */
+  function conSesionLeida(extra: Record<string, ManejadorFalso> = {}) {
+    const releyendo = retenida();
+    let quien = "u-1";
+    let lecturas = 0;
+    const de = (user_id: string) => ({
+      cuerpo: { user_id, tenant_id: NEGOCIO.id, is_owner: false, aal: "aal1", permisos: [] },
+    });
+    const backend = cuentaSinNegocios({
+      conSesion: true,
+      extra: {
+        // Tras el aviso: la comprobación de quién es contesta enseguida; la carga de la sesión nueva, cuando se la suelta.
+        "GET /auth/sesion": () => (quien === "u-2" && ++lecturas === 2 ? releyendo.manejador() : de(quien)),
+        "GET /auth/negocios": () => ({ cuerpo: { negocios: [NEGOCIO] } }),
+        ...extra,
+      },
+    });
+    const otraPersona = async () => {
+      quien = "u-2";
+      window.localStorage.setItem("marca-de-sesion", "otro-ingreso");
+      await act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: "marca-de-sesion" })));
+      await waitFor(() => expect(lecturas).toBe(2));
+    };
+    return { ...backend, otraPersona, terminar: () => releyendo.responder(de("u-2")) };
+  }
+
+  it("mientras carga, «Aceptar invitación» conserva el foco y no acepta", async () => {
+    const b = conSesionLeida();
+    const usuario = userEvent.setup();
+    montar();
+    const boton = await botonAceptar();
+    await waitFor(() => esperarLibre(boton));
+    boton.focus();
+
+    await b.otraPersona();
+
+    expect(boton).toBeEnabled();
+    expect(boton).toHaveAttribute("aria-disabled", "true");
+    expect(boton).toHaveFocus();
+    await usuario.click(boton);
+    expect(b.cuantas(ACEPTAR)).toBe(0);
+
+    await b.terminar();
+    await waitFor(() => esperarLibre(boton));
+    expect(boton).toHaveFocus();
+  });
+
+  it("si se va «Ir al panel», el foco pasa a «Aceptar invitación» aunque todavía esté cargando", async () => {
+    const b = conSesionLeida({ [ACEPTAR]: () => ({ cuerpo: { tenant_id: NEGOCIO.id, ya_era_parte: true } }) });
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ir al panel" })).toHaveFocus());
+
+    await b.otraPersona();
+
+    const boton = await botonAceptar();
+    await waitFor(() => expect(boton).toHaveFocus());
+    expect(boton).toHaveAttribute("aria-disabled", "true");
+    await b.terminar();
+    await waitFor(() => esperarLibre(boton));
+    expect(boton).toHaveFocus();
+  });
+});

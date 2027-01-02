@@ -366,11 +366,14 @@ describe("Invitación: cargando y error", () => {
   };
   const ACEPTAR = `POST /auth/invitaciones/${INVITACION}/aceptar`;
 
-  it("mientras no se sabe si hay sesión, no se puede aceptar", () => {
-    instalarBackend({ "GET /auth/sesion": colgada });
+  it("mientras no se sabe si hay sesión, no se puede aceptar", async () => {
+    const api = instalarBackend({ "GET /auth/sesion": colgada });
     montar(`/invitaciones/${INVITACION}`);
 
-    expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeDisabled();
+    const boton = screen.getByRole("button", { name: "Aceptar invitación" });
+    expect(boton).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().click(boton);
+    expect(api.cuantas(ACEPTAR)).toBe(0);
   });
 
   it("mientras acepta, lo dice y no deja cambiar de cuenta", async () => {

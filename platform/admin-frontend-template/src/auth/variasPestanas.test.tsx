@@ -427,3 +427,39 @@ describe.each(PERDIDAS_DEL_ROL)("la cuenta pierde el rol con la pestaña abierta
     },
   );
 });
+
+/**
+ * Avisa en el mismo commit en que aparece «Sin acceso»: el observador corre antes de que React ejecute los efectos de
+ * ese dibujo. La otra pestaña deja las cookies y la marca, como en un ingreso.
+ */
+function avisarApenasAparece(alIngresar: () => void) {
+  const observador = new MutationObserver(() => {
+    if (!screen.queryByRole("heading", { name: "Sin acceso" })) return;
+    observador.disconnect();
+    alIngresar();
+    window.localStorage.setItem("marca-de-sesion", "otro-ingreso");
+    window.dispatchEvent(new StorageEvent("storage", { key: "marca-de-sesion" }));
+  });
+  observador.observe(document.body, { childList: true, subtree: true });
+}
+
+describe("un aviso apenas aparece la pantalla de acceso denegado", () => {
+  it("no se pierde: se vuelve a leer y pasa a la sesión de quien ingresó", async () => {
+    ajenas = ["ana"];
+    avisarApenasAparece(() => (quien = "berta"));
+    render(
+      <MemoryRouter>
+        <ProveedorSesion>
+          <Routes>
+            <Route element={<RutaProtegida />}>
+              <Route index element={<Pantalla />} />
+            </Route>
+          </Routes>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+
+    await enPantalla("berta");
+    expect(screen.queryByRole("button", { name: "Cerrar sesión" })).not.toBeInTheDocument();
+  });
+});

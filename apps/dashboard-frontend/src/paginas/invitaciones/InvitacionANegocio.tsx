@@ -47,9 +47,9 @@ export function InvitacionANegocio() {
       if (yaEraParte.sesion !== contarSesiones()) descartar();
       return;
     }
-    // El botón que tenía el foco ya no está: pasa al de aceptar apenas se puede usar.
+    // El botón que tenía el foco ya no está: pasa al de aceptar apenas aparece.
     const boton = botonAceptar.current;
-    if (!descartado.current || !boton || boton.disabled) return;
+    if (!descartado.current || !boton) return;
     descartado.current = false;
     if (document.activeElement === document.body) boton.focus();
   });
@@ -203,17 +203,16 @@ export function InvitacionANegocio() {
           {estado.estado === "anonima" && <p>Si hace falta, primero te vamos a pedir tu email y tu contraseña.</p>}
           {error && <p role="alert">{error}</p>}
           {/*
-            Mientras acepta, `aria-disabled` y no `disabled`: el navegador le quita el foco a un botón deshabilitado, y la
-            pregunta de «No sabemos si se guardó» no tendría a dónde devolverlo. Es también el respaldo del foco cuando la
+            Mientras carga la sesión o acepta, `aria-disabled` y no `disabled`: el navegador le quita el foco a un botón
+            deshabilitado, y la pregunta de «No sabemos si se guardó» no tendría a dónde devolverlo. Es también el respaldo del foco cuando la
             aceptación arrancó sola, sin que nadie lo tocara.
           */}
           <Boton
             ref={botonAceptar}
             data-foco-de-respaldo
-            disabled={estado.estado === "cargando"}
-            aria-disabled={enviando}
+            aria-disabled={enviando || estado.estado === "cargando"}
             onClick={() => {
-              if (!enviando) void aceptar();
+              if (!enviando && estado.estado !== "cargando") void aceptar();
             }}
           >
             {enviando ? "Aceptando…" : "Aceptar invitación"}
