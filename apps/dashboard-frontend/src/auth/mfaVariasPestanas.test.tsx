@@ -193,3 +193,56 @@ describe("el segundo factor al entrar a otro negocio (la persona ya está leída
     expect(screen.getByTestId("paso")).toHaveTextContent("enrolar");
   });
 });
+
+describe("el segundo factor al entrar a otro negocio, en la pantalla real", () => {
+  const SESION = { user_id: "ana", tenant_id: "", is_owner: false, aal: "aal1", permisos: [] };
+
+  /** El panel entero: ana elige un negocio que exige el segundo factor y queda en el alta, con el QR y la clave. */
+  async function enElAlta(despues: () => RespuestaFalsa) {
+    let cambio = false;
+    servidor("enrolar_mfa", {
+      "GET /auth/sesion": () => (cambio ? despues() : { cuerpo: SESION }),
+      "POST /auth/refrescar": () => (cambio ? SIN_SESION : { status: 204 }),
+      "GET /auth/negocios": [{ cuerpo: { negocios: NEGOCIOS } }],
+      "POST /auth/negocios/t-2/entrar": [MFA],
+      "POST /auth/login": () => ((cambio = true), { cuerpo: { siguiente_paso: "listo" } }),
+      "POST /auth/logout": () => ((cambio = true), { status: 204 }),
+    });
+    render(
+      <MemoryRouter initialEntries={["/elegir-negocio"]}>
+        <ProveedorSesion>
+          <ProveedorReautenticacion>
+            <App />
+          </ProveedorReautenticacion>
+        </ProveedorSesion>
+      </MemoryRouter>,
+    );
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Estética/ }));
+    expect(await screen.findByText(CLAVE_TOTP)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Código QR para la app autenticadora" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Código de 6 dígitos")).toBeInTheDocument();
+  }
+
+  const desaparecen = async () => {
+    await waitFor(() => expect(screen.queryByLabelText("Código de 6 dígitos")).not.toBeInTheDocument());
+    expect(screen.queryByRole("img", { name: "Código QR para la app autenticadora" })).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(CLAVE_TOTP);
+  };
+
+  const DESPUES: [string, (otra: Awaited<ReturnType<typeof otraPestana>>) => Promise<unknown>, RespuestaFalsa][] = [
+    ["otra ingresa", (otra) => otra.ingresa(), { cuerpo: { ...SESION, user_id: "berta" } }],
+    ["otra ingresa y le falta su segundo factor", (otra) => otra.ingresa(), MFA],
+    ["otra sale", (otra) => otra.sale(), SIN_SESION],
+  ];
+
+  describe.each(AVISOS)("el aviso llega por %s", (_via, avisar) => {
+    it.each(DESPUES)("si %s, el QR, la clave y el formulario desaparecen", async (_n, cambiar, sesion) => {
+      await enElAlta(() => sesion);
+
+      await cambiar(await otraPestana());
+      await avisar();
+
+      await desaparecen();
+    });
+  });
+});
