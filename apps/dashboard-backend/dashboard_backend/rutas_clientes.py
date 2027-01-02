@@ -17,6 +17,8 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
                                            quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
+El alta y la edición rechazadas porque el teléfono o el email ya es de otra ficha dicen cuál y quedan en la auditoría.
+
 Las `notas` internas de la ficha salen en el detalle, el alta, la edición y la unión, nunca en el listado, y se
 escriben con el PATCH (la auditoría nombra el campo, no su valor).
 
@@ -190,23 +192,28 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            resultado = await ejecutar_idempotente(
-                tx,
-                clave,
-                idempotencia.OPERACION_CLIENTE,
-                datos.model_dump(mode="json", exclude_unset=True),
-                lambda: g.crear(
-                    tx.conn,
-                    tx.sesion.tenant_id,
-                    datos.phone,
-                    datos.name,
-                    datos.extra_data,
-                    set(datos.model_fields_set),
-                    datos.email,
+            resultado = await g.anotando_datos_repetidos(
+                tx.conn,
+                lambda: ejecutar_idempotente(
+                    tx,
+                    clave,
+                    idempotencia.OPERACION_CLIENTE,
+                    datos.model_dump(mode="json", exclude_unset=True),
+                    lambda: g.crear(
+                        tx.conn,
+                        tx.sesion.tenant_id,
+                        datos.phone,
+                        datos.name,
+                        datos.extra_data,
+                        set(datos.model_fields_set),
+                        datos.email,
+                    ),
+                    modelo=ClienteOut,
+                    estado_http=201,
                 ),
-                modelo=ClienteOut,
-                estado_http=201,
             )
+    except g.ERRORES_DE_DATO_REPETIDO as e:
+        return _responder_sin_revertir(_traducir(e))
     except _ERRORES as e:
         raise _traducir(e) from None
     if not isinstance(resultado, JSONResponse):
@@ -221,17 +228,22 @@ async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> A
 async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) -> Any:
     try:
         with traducir_errores_db():
-            ficha = await g.editar(
+            ficha = await g.anotando_datos_repetidos(
                 tx.conn,
-                tx.sesion.tenant_id,
-                cliente_id,
-                datos.phone,
-                datos.name,
-                datos.extra_data,
-                set(datos.model_fields_set),
-                datos.email,
-                datos.notas,
+                lambda: g.editar(
+                    tx.conn,
+                    tx.sesion.tenant_id,
+                    cliente_id,
+                    datos.phone,
+                    datos.name,
+                    datos.extra_data,
+                    set(datos.model_fields_set),
+                    datos.email,
+                    datos.notas,
+                ),
             )
+    except g.ERRORES_DE_DATO_REPETIDO as e:
+        return _responder_sin_revertir(_traducir(e))
     except _ERRORES as e:
         raise _traducir(e) from None
     return await _ficha_segun_permiso(tx, ficha)
@@ -284,6 +296,9 @@ async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono,
         return _responder_sin_revertir(
             error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra)
         )
+    except g.ErrorClienteInexistente as e:
+        # No se anotó nada y se levanta: así deja su evento de acceso denegado.
+        raise _traducir(e) from None
     except _ERRORES as e:
         return _responder_sin_revertir(_traducir(e))
     return await _ficha_segun_permiso(tx, ficha)

@@ -7,6 +7,9 @@ La auditoría se escribe en la misma transacción que el cambio: si falla, el ca
 Comprobar un teléfono (`confirmar_telefono`) deja constancia de cada intento, también de los que terminan en error:
 `customer_phone_confirmed` cuando la marca cambia y `customer_phone_checked`, con el resultado, en los demás casos.
 
+Un alta o una edición rechazadas porque el teléfono o el email ya es de otra ficha revelan cuál: quedan como
+`customer_duplicate_rejected` sobre esa ficha (`anotando_datos_repetidos`), después de deshacer todo lo del pedido.
+
 Normalización: el teléfono se guarda en E.164 (`normalizar_e164`, solo dígitos ASCII) y el email en minúsculas y
 sin espacios (`normalizar_email`); `TelefonoInvalido`, `ErrorEmailInvalido` y `ErrorExtraData` suben tal cual.
 
@@ -30,8 +33,9 @@ Una falla del calendario nunca deshace ni oculta un borrado ya confirmado.
 import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from platform_audit import registrar
 from platform_auth import SesionDashboard
@@ -56,6 +60,7 @@ SQLSTATE_UNICIDAD = "23505"
 DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
 
 _log = logging.getLogger("dashboard_backend.clientes")
+T = TypeVar("T")
 
 
 def ficha_visible(ficha: dict[str, Any], *, puede_ver: bool) -> dict[str, Any]:
@@ -132,6 +137,30 @@ class ErrorEmailExistente(ErrorCliente):
     def __init__(self, cliente_id: uuid.UUID):
         super().__init__(str(cliente_id))
         self.cliente_id = cliente_id
+
+
+# Los rechazos que le dicen a quien pide cuál es la otra ficha con ese dato.
+ERRORES_DE_DATO_REPETIDO = (ErrorClienteDuplicado, ErrorEmailExistente)
+
+
+async def anotando_datos_repetidos(conn: Any, operacion: Callable[[], Awaitable[T]]) -> T:
+    """`operacion` (un alta o una edición, en la transacción de `conn`) dejando constancia si se rechaza por un dato que
+    ya es de otra ficha.
+
+    En ese caso se deshace todo lo que hizo la operación, se audita sobre la ficha revelada qué dato se repitió (nunca
+    su valor) y sale el mismo error: quien llama tiene que confirmar la transacción, que solo lleva la constancia. Si no
+    se puede auditar, sube esa falla y no se entrega la otra ficha.
+    """
+    await conn.execute(c.SQL_SAVEPOINT_PEDIDO)
+    try:
+        resultado = await operacion()
+    except ERRORES_DE_DATO_REPETIDO as e:
+        await conn.execute(c.SQL_DESHACER_PEDIDO)
+        campo = "email" if isinstance(e, ErrorEmailExistente) else "phone"
+        await registrar(conn, "customer_duplicate_rejected", "end_customers", e.cliente_id, {"campo": campo})
+        raise
+    await conn.execute(c.SQL_LIBERAR_PEDIDO)
+    return resultado
 
 
 def _nombre(valor: str) -> str:

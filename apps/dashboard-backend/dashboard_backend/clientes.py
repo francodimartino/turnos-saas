@@ -24,6 +24,10 @@ MIN_LARGO_EMAIL = 3
 SQL_SAVEPOINT_ESCRITURA = "savepoint escritura_cliente"
 SQL_VOLVER_AL_SAVEPOINT = "rollback to savepoint escritura_cliente"
 SQL_LIBERAR_SAVEPOINT = "release savepoint escritura_cliente"
+# Lo que hace un alta o una edición entera, para deshacerlo y conservar la transacción.
+SQL_SAVEPOINT_PEDIDO = "savepoint pedido_cliente"
+SQL_DESHACER_PEDIDO = "rollback to savepoint pedido_cliente"
+SQL_LIBERAR_PEDIDO = "release savepoint pedido_cliente"
 
 # Misma forma que el check de la base (`end_customers_email_formato`), más solo ASCII: `lower` de Python y el de la
 # base pueden diferir en caracteres no ASCII y romper la unicidad por minúsculas.

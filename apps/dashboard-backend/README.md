@@ -293,6 +293,8 @@ Lo de otro tenant o inexistente es siempre 404. Detalle de cada ruta en el docst
 | `POST /clientes/{id}/telefono/confirmar` `{telefono}` | `manage_customers` | Da por comprobado el teléfono de la ficha (el que se escribió en la web): desde ahí el bot reconoce a la persona como con un número cargado por el negocio. `telefono` es el que se vio en pantalla: 409 `telefono_cambiado` si la ficha ya tiene otro. Si otra ficha vigente tiene ese número, 409 `cliente_duplicado` con `cliente_id` (y `cliente_nombre` solo con `view_bookings`), sin marcar ni unir. Repetirlo responde la ficha sin volver a marcarla. Cada intento sobre una ficha del negocio queda en la auditoría con quién lo hizo, también el que responde error: `customer_phone_confirmed` si la marca cambia y `customer_phone_checked` con `resultado` en los demás casos; el número no se guarda, y si no se puede registrar no se responde el resultado. La ficha informa `telefono_sin_comprobar`. Sin `view_bookings`, `phone`, `email`, `notas` y `extra_data` vuelven en null. |
 | `POST /clientes/{id}/anonimizar` | `delete_customers` | Llama a `anonymize_end_customer`, hace COMMIT y recién entonces limpia Google Calendar. |
 
+El alta y la edición cuyo teléfono o email ya es de otra ficha responden 409 con su `cliente_id` y quedan en la auditoría como `customer_duplicate_rejected` sobre esa ficha, con quién lo hizo y el `campo` repetido, sin el valor. No queda nada más del pedido (la clave de idempotencia tampoco), y si no se puede registrar no se responde cuál es la otra ficha.
+
 No hay `DELETE`: `dashboard_service` no puede borrar `end_customers` (§3.2); borrar es anonimizar.
 
 Escribir una ficha no la entrega a quien no puede verla: alta (también la repetida con su `Idempotency-Key`), edición,

@@ -55,6 +55,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   connect_google_calendar: "Conexión de Google Calendar",
   create_end_customer: "Alta de cliente por el bot",
   customer_created: "Alta de cliente",
+  customer_duplicate_rejected: "Alta o cambio rechazado: el dato ya es de otra ficha",
   customer_updated: "Cambio de datos de un cliente",
   customers_merged: "Unión de fichas de clientes",
   customer_phone_confirmed: "Teléfono de un cliente confirmado",
