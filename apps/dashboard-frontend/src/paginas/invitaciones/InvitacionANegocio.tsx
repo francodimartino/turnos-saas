@@ -188,6 +188,7 @@ export function InvitacionANegocio() {
           {/* `aria-disabled`, no `disabled`: mientras entra conserva el foco. */}
           <Boton
             ref={irAlPanel}
+            data-foco-de-respaldo
             aria-disabled={enviando}
             onClick={() => {
               if (!enviando) void verElPanel(yaEraParte);
@@ -201,10 +202,19 @@ export function InvitacionANegocio() {
           <p>Te invitaron a sumarte al equipo de un negocio con tu cuenta.</p>
           {estado.estado === "anonima" && <p>Si hace falta, primero te vamos a pedir tu email y tu contraseña.</p>}
           {error && <p role="alert">{error}</p>}
+          {/*
+            Mientras acepta, `aria-disabled` y no `disabled`: el navegador le quita el foco a un botón deshabilitado, y la
+            pregunta de «No sabemos si se guardó» no tendría a dónde devolverlo. Es también el respaldo del foco cuando la
+            aceptación arrancó sola, sin que nadie lo tocara.
+          */}
           <Boton
             ref={botonAceptar}
-            disabled={enviando || estado.estado === "cargando"}
-            onClick={() => void aceptar()}
+            data-foco-de-respaldo
+            disabled={estado.estado === "cargando"}
+            aria-disabled={enviando}
+            onClick={() => {
+              if (!enviando) void aceptar();
+            }}
           >
             {enviando ? "Aceptando…" : "Aceptar invitación"}
           </Boton>

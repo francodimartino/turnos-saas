@@ -81,6 +81,12 @@ function montar(ruta = `/invitaciones/${ID}`) {
 
 const botonAceptar = () => screen.findByRole("button", { name: "Aceptar invitación" });
 
+/** Se puede volver a tocar: ni deshabilitado ni aceptando (que lo marca con `aria-disabled` y conserva el foco). */
+function esperarLibre(boton: HTMLElement) {
+  expect(boton).toBeEnabled();
+  expect(boton).toHaveAttribute("aria-disabled", "false");
+}
+
 async function ingresar(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.type(await screen.findByLabelText("Email"), "ana@ejemplo.test");
   await usuario.type(screen.getByLabelText("Contraseña"), "secreta123");
@@ -89,7 +95,7 @@ async function ingresar(usuario: ReturnType<typeof userEvent.setup>) {
 
 async function aceptarCuandoSePuede(usuario: ReturnType<typeof userEvent.setup>) {
   const boton = await botonAceptar();
-  await waitFor(() => expect(boton).toBeEnabled());
+  await waitFor(() => esperarLibre(boton));
   await usuario.click(boton);
 }
 
@@ -238,7 +244,7 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     });
     await lenta.responder({ cuerpo: { tenant_id: NEGOCIO.id } });
 
-    expect(await screen.findByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    esperarLibre(await screen.findByRole("button", { name: "Aceptar invitación" }));
     expect(backend.cuantas("POST /auth/refrescar")).toBe(antes);
     expect(backend.cuantas(ENTRAR)).toBe(0);
     expect(invitacionPendiente()).toBeNull();
@@ -262,7 +268,7 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     expect(backend.cuantas(ENTRAR)).toBe(0);
     // El botón queda libre y, al volver a tocarlo, se acepta de nuevo: no se guarda la de antes.
     const boton = screen.getByRole("button", { name: "Aceptar invitación" });
-    expect(boton).toBeEnabled();
+    esperarLibre(boton);
     const antes = backend.cuantas(ACEPTAR);
     await userEvent.setup().click(boton);
     await waitFor(() => expect(backend.cuantas(ACEPTAR)).toBe(antes + 1));
@@ -290,7 +296,7 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     await aceptarCuandoSePuede(userEvent.setup());
     await waitFor(() => expect(backend.cuantas("POST /auth/refrescar")).toBe(1));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(backend.cuantas(ACEPTAR)).toBe(1);
     expect(invitacionPendiente()).toBeNull();
   });
@@ -305,7 +311,7 @@ describe("la sesión cambia con la invitación a medio aceptar", () => {
     });
     await lenta.responder(SIN_SESION);
 
-    expect(await screen.findByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    esperarLibre(await screen.findByRole("button", { name: "Aceptar invitación" }));
     expect(invitacionPendiente()).toBeNull();
   });
 
@@ -355,9 +361,63 @@ describe("aceptar sin saber si quedó", () => {
     montar();
     await aceptarCuandoSePuede(usuario);
     await mirarComoQuedo(usuario);
-    expect(await botonAceptar()).toBeEnabled();
+    esperarLibre(await botonAceptar());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(backend.cuantas(ACEPTAR)).toBe(1);
+  });
+});
+
+describe("el foco mientras se espera y al cerrar la pregunta", () => {
+  // El navegador tarda un instante en quitarle el foco a un botón deshabilitado: la respuesta llega después.
+  const demora = () => act(() => new Promise<void>((ok) => setTimeout(ok, 60)));
+  const FALLA_LENTA = async (): Promise<RespuestaFalsa> => {
+    await new Promise((ok) => setTimeout(ok, 60));
+    return { status: 500 };
+  };
+
+  const preguntaConFoco = () =>
+    waitFor(() => expect(screen.getByRole("button", { name: "Ver cómo quedó" })).toHaveFocus());
+
+  it("mientras acepta, el botón conserva el foco y no manda otro pedido", async () => {
+    const espera = retenida();
+    const b = cuentaSinNegocios({ conSesion: true, extra: { [ACEPTAR]: espera.manejador } });
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await demora();
+
+    const boton = screen.getByRole("button", { name: "Aceptando…" });
+    expect(boton).toHaveFocus();
+    expect(boton).toHaveAttribute("aria-disabled", "true");
+    await usuario.click(boton);
+    expect(b.cuantas(ACEPTAR)).toBe(1);
+
+    await espera.responder(SIN_ENTRAR);
+  });
+
+  it("la respuesta tarda y no se sabe: al cerrar la pregunta, el foco vuelve a «Aceptar invitación»", async () => {
+    cuentaSinNegocios({ conSesion: true, extra: { [ACEPTAR]: FALLA_LENTA } });
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await preguntaConFoco();
+    await mirarComoQuedo(usuario);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toHaveFocus());
+  });
+
+  it("aceptada sola después de ingresar y no se sabe: el foco queda en «Aceptar invitación»", async () => {
+    let pedidos = 0;
+    // El primero, todavía sin entrar, manda a ingresar; el de después es el que arranca solo.
+    cuentaSinNegocios({ extra: { [ACEPTAR]: () => (pedidos++ === 0 ? SIN_SESION : FALLA_LENTA()) } });
+    const usuario = userEvent.setup();
+    montar();
+    await aceptarCuandoSePuede(usuario);
+    await ingresar(usuario);
+    await preguntaConFoco();
+    await mirarComoQuedo(usuario);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toHaveFocus());
   });
 });
 
@@ -421,7 +481,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     const renovaciones = b.cuantas(REFRESCAR);
     await mirarComoQuedo(usuario);
 
-    expect(await botonAceptar()).toBeEnabled();
+    esperarLibre(await botonAceptar());
     expect(b.cuantas(REFRESCAR)).toBe(renovaciones);
     expect(b.cuantas(ENTRAR)).toBe(0);
     expect(b.cuantas(ACEPTAR)).toBe(1);
@@ -438,7 +498,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     const renovaciones = b.cuantas(REFRESCAR);
     await mirarComoQuedo(usuario);
 
-    expect(await botonAceptar()).toBeEnabled();
+    esperarLibre(await botonAceptar());
     expect(b.cuantas(REFRESCAR)).toBe(renovaciones);
     expect(b.cuantas(ENTRAR)).toBe(0);
     expect(b.cuantas(ACEPTAR)).toBe(1);
@@ -476,7 +536,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     b.s.refresco = RENOVADA;
     await mirarComoQuedo(usuario);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(b.cuantas(ENTRAR)).toBe(0);
   });
 
@@ -521,7 +581,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     const ingreso = login("b@n.com", "clave");
     await aceptando.responder(respuesta);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(invitacionPendiente()).toBeNull();
     expect(b.cuantas(REFRESCAR)).toBe(0);
     await ingresando.responder(LOGIN_OK);
@@ -537,7 +597,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     const renovaciones = b.cuantas(REFRESCAR);
     await aceptando.responder(ACEPTADA);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(b.cuantas(REFRESCAR)).toBe(renovaciones);
     expect(b.cuantas(ENTRAR)).toBe(0);
   });
@@ -551,7 +611,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     await aceptarCuandoSePuede(userEvent.setup());
 
     await waitFor(() => expect(b.cuantas(REFRESCAR)).toBe(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(b.cuantas(ENTRAR)).toBe(0);
   });
 
@@ -575,7 +635,7 @@ describe("lo aceptado en una sesión no se usa en otra", () => {
     await otroIngreso();
     await entrando.responder({ cuerpo: { tenant_id: NEGOCIO.id, is_owner: false, permisos: [] } });
 
-    expect(await screen.findByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    esperarLibre(await screen.findByRole("button", { name: "Aceptar invitación" }));
     expect(invitacionPendiente()).toBeNull();
   });
 
@@ -733,13 +793,13 @@ describe("la cuenta invitada que todavía no tiene negocio", () => {
     const b = invitada();
     montar();
     const boton = await botonAceptar();
-    await waitFor(() => expect(boton).toBeEnabled());
+    await waitFor(() => esperarLibre(boton));
     b.s.quien = "u-2";
     b.s.vencido = true;
     await userEvent.setup().click(boton);
 
     await waitFor(() => expect(b.cuantas("GET /auth/cuenta")).toBeGreaterThan(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(b.cuantas(ACEPTAR)).toBe(1);
     expect(invitacionPendiente()).toBeNull();
   });
@@ -757,7 +817,7 @@ describe("la cuenta invitada que todavía no tiene negocio", () => {
     b.s.vencido = true;
     montar();
     const boton = await botonAceptar();
-    await waitFor(() => expect(boton).toBeEnabled());
+    await waitFor(() => esperarLibre(boton));
     b.s.vencido = true;
     await userEvent.setup().click(boton);
 
@@ -769,13 +829,13 @@ describe("la cuenta invitada que todavía no tiene negocio", () => {
     const b = invitada({ "GET /auth/cuenta": () => ({ status: 500 }) });
     montar();
     const boton = await botonAceptar();
-    await waitFor(() => expect(boton).toBeEnabled());
+    await waitFor(() => esperarLibre(boton));
     b.s.vencido = true;
     const usuario = userEvent.setup();
     await usuario.click(boton);
 
     await waitFor(() => expect(b.cuantas("POST /auth/refrescar")).toBeGreaterThan(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(b.cuantas(ACEPTAR)).toBe(1);
     expect(invitacionPendiente()).toBeNull();
     await usuario.click(screen.getByRole("button", { name: "Aceptar invitación" }));
@@ -818,7 +878,7 @@ describe("«Ya sos parte» en una cuenta que entró sin negocio", () => {
     });
 
     await waitFor(() => expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(backend.cuantas(ENTRAR)).toBe(0);
   });
 
@@ -903,7 +963,7 @@ describe("«Ya sos parte» y la sesión pasa a ser de otra persona sin ningún 4
     });
 
     await waitFor(() => expect(screen.queryByText("Ya sos parte de este equipo.")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled());
+    await waitFor(() => esperarLibre(screen.getByRole("button", { name: "Aceptar invitación" })));
     expect(backend.cuantas(`POST /auth/negocios/${NEGOCIO.id}/entrar`)).toBe(0);
   });
 });
