@@ -5,10 +5,12 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { login, verificarMfa } from "../api/auth";
 import { ErrorApi, solicitar } from "../api/cliente";
 import { entregar, instalarCanal, vaciarCanal } from "../test/canalFalso";
+import { RutaProtegida } from "./RutaProtegida";
 import { ProveedorSesion, useSesion } from "./SesionContext";
 
 instalarCanal();
@@ -24,6 +26,8 @@ const SIN_SESION: Respuesta = { status: 401, cuerpo: { detail: { codigo: "no_aut
 let quien: string | null;
 /** Ingresó y todavía no completó el segundo factor. */
 let faltaMfa: boolean;
+/** Cuentas que no son administradoras de la plataforma. */
+let ajenas: string[];
 let llamadas: string[];
 /** Devuelve la respuesta que hay que esperar en lugar de la inmediata, o `null`. */
 let retener: (clave: string) => Promise<Respuesta> | null;
@@ -34,6 +38,7 @@ let recargar: () => Promise<unknown>;
 beforeEach(() => {
   quien = "ana";
   faltaMfa = false;
+  ajenas = [];
   llamadas = [];
   retener = () => null;
   mostrados = [];
@@ -65,6 +70,7 @@ function responder(clave: string, cuerpo: unknown): Respuesta {
   if (quien === null) return SIN_SESION;
   if (clave === "GET /auth/sesion") {
     if (faltaMfa) return { status: 403, cuerpo: { detail: { codigo: "mfa_requerida" } } };
+    if (ajenas.includes(quien)) return { status: 403, cuerpo: { detail: { codigo: "sin_acceso_admin" } } };
     return { cuerpo: { user_id: quien, aal: "aal2", factor_mfa_id: "factor-1" } };
   }
   return {};
@@ -316,3 +322,55 @@ describe("dos pestañas del panel de administración", () => {
     await enPantalla("berta");
   });
 });
+
+describe.each([...AVISOS, ["la vuelta a la pestaña", async () => act(() => (mostrar("hidden"), mostrar("visible")))]] as const)(
+  "el aviso llega por %s con la pantalla de acceso denegado",
+  (_via, avisar) => {
+    async function sinAcceso() {
+      ajenas = ["ana", "carla"];
+      render(
+        <MemoryRouter>
+          <ProveedorSesion>
+            <Routes>
+              <Route path="/login" element={<p>Ingreso</p>} />
+              <Route element={<RutaProtegida />}>
+                <Route index element={<Pantalla />} />
+              </Route>
+            </Routes>
+          </ProveedorSesion>
+        </MemoryRouter>,
+      );
+      await screen.findByRole("heading", { name: "Sin acceso" });
+      return segundaPestana();
+    }
+
+    it("si ingresa quien administra, pasa a su sesión y ya no ofrece cerrar ninguna", async () => {
+      const otra = await sinAcceso();
+      await otra.ingresar("berta");
+      await avisar();
+
+      await enPantalla("berta");
+      expect(screen.queryByRole("button", { name: "Cerrar sesión" })).not.toBeInTheDocument();
+      expect(cuantas("POST /auth/logout")).toBe(0);
+      expect(quien).toBe("berta");
+    });
+
+    it("si sale, vuelve al ingreso", async () => {
+      const otra = await sinAcceso();
+      await otra.salir();
+      await avisar();
+
+      expect(await screen.findByText("Ingreso")).toBeInTheDocument();
+    });
+
+    it("si ingresa otra cuenta sin acceso, sigue denegado tras volver a leer", async () => {
+      const otra = await sinAcceso();
+      await otra.ingresar("carla");
+      const antes = cuantas("GET /auth/sesion");
+      await avisar();
+
+      await waitFor(() => expect(cuantas("GET /auth/sesion")).toBeGreaterThan(antes));
+      expect(await screen.findByRole("heading", { name: "Sin acceso" })).toBeInTheDocument();
+    });
+  },
+);
