@@ -309,3 +309,30 @@ describe.each(AVISOS)("varios avisos por %s durante la carga", (_via, avisar) =>
     expect(invitacionPendiente()).toBe(ID);
   });
 });
+
+/**
+ * Avisa en el mismo commit en que aparece «Sin acceso»: el observador corre antes de que React ejecute los efectos de
+ * ese dibujo. La otra pestaña deja las cookies y la marca, como en un ingreso.
+ */
+function avisarApenasAparece(alIngresar: () => void) {
+  const observador = new MutationObserver(() => {
+    if (!screen.queryByRole("heading", { name: "Sin acceso" })) return;
+    observador.disconnect();
+    alIngresar();
+    window.localStorage.setItem("marca-de-sesion", "otro-ingreso");
+    window.dispatchEvent(new StorageEvent("storage", { key: "marca-de-sesion" }));
+  });
+  observador.observe(document.body, { childList: true, subtree: true });
+}
+
+describe("un aviso apenas se aplica «Sin acceso»", () => {
+  it("no se pierde: se vuelve a leer y se ve la sesión de quien ingresó", async () => {
+    const api = servidor({ bajaDeNegocio: true, cuentaFalla: true });
+    avisarApenasAparece(() => (quien = "berta"));
+    montarPanel();
+
+    expect(await screen.findByRole("button", { name: /Estética/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sin acceso" })).not.toBeInTheDocument();
+    expect(api.cuantas("POST /auth/logout")).toBe(0);
+  });
+});

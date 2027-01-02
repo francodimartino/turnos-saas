@@ -218,6 +218,12 @@ async function leerSesion(rechazado: string | null): Promise<Resultado | null> {
 
 export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoSesion>({ estado: "cargando" });
+  /** El estado recién aplicado: quien recibe un aviso lo lee antes de que React vuelva a pintar y a correr efectos. */
+  const estadoAplicado = useRef<EstadoSesion["estado"]>("cargando");
+  const definirEstado = useCallback((nuevo: EstadoSesion) => {
+    estadoAplicado.current = nuevo.estado;
+    setEstado(nuevo);
+  }, []);
   const [negocios, setNegocios] = useState<Negocio[] | null>(null);
   const [pasoMfa, definirPaso] = useState<PasoMfa | null>(null);
   const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
@@ -248,8 +254,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     if (r.factorMfaId !== null) recordarFactorMfa(r.factorMfaId);
     anotarPersona(r.estado.estado === "activa" ? r.estado.sesion : null);
     setNegocios(r.negocios);
-    setEstado(r.estado);
-  }, []);
+    definirEstado(r.estado);
+  }, [definirEstado]);
 
   const aplicarSiSigue = useCallback(
     (r: Resultado | null) => {
@@ -291,9 +297,9 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   /** Lo que se guarda del negocio anterior fuera de las pantallas. El factor TOTP no: es de la cuenta. */
   const soltarNegocio = useCallback(() => {
     // Mientras se resuelve el negocio nuevo no se muestra el panel (que además se rehace por negocio: `Layout`).
-    setEstado({ estado: "cargando" });
+    definirEstado({ estado: "cargando" });
     reiniciarClavesPendientes();
-  }, []);
+  }, [definirEstado]);
 
   const entrar = useCallback(
     async (tenantId: string, alEntrar?: () => void): Promise<ResultadoDeEntrar> => {
@@ -316,7 +322,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         if (esError(e, "negocio_no_disponible")) {
           const lista = await negociosOpcionales();
           setNegocios(lista);
-          if (lista?.length === 0) setEstado({ estado: "sin_acceso" });
+          if (lista?.length === 0) definirEstado({ estado: "sin_acceso" });
         }
         throw e;
       }
@@ -334,7 +340,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         });
       return "ok";
     },
-    [aplicarSiSigue, definirPasoMfa, soltarNegocio, soltarPasoMfa],
+    [aplicarSiSigue, definirPasoMfa, soltarNegocio, soltarPasoMfa, definirEstado],
   );
 
   useEffect(
@@ -360,9 +366,9 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       soltarPasoMfa();
       recordarFactorMfa(null);
       setNegocios(null);
-      setEstado({ estado: "anonima" });
+      definirEstado({ estado: "anonima" });
     },
-    [soltarPasoMfa],
+    [soltarPasoMfa, definirEstado],
   );
 
   useEffect(
@@ -382,10 +388,10 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     () =>
       registrarAlCambiarDePersona((porAviso) => {
         limpiarSesion(invitacionConSesion() || (!porAviso && huboSesion.current));
-        setEstado({ estado: "cargando" });
+        definirEstado({ estado: "cargando" });
         void resolverSesion().then(aplicarSiSigue);
       }),
-    [limpiarSesion, aplicarSiSigue],
+    [limpiarSesion, aplicarSiSigue, definirEstado],
   );
 
   useEffect(
@@ -413,15 +419,15 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         if (mfaAMedias.current) {
           if (sinPersona) limpiarSesion(invitacionConSesion());
           else soltarPasoMfa();
-        } else if (estado.estado === "sin_acceso") {
+        } else if (estadoAplicado.current === "sin_acceso") {
           // Con una comprobación pendiente, la lectura nueva la esperaría: se empieza de cero.
           cambiarDeSesion();
           limpiarSesion(invitacionConSesion());
-          setEstado({ estado: "cargando" });
+          definirEstado({ estado: "cargando" });
           void resolverSesion().then(aplicarSiSigue);
         }
       }),
-    [estado.estado, limpiarSesion, soltarPasoMfa, aplicarSiSigue],
+    [definirEstado, limpiarSesion, soltarPasoMfa, aplicarSiSigue],
   );
 
   useEffect(() => escucharOtrasPestanas(), []);

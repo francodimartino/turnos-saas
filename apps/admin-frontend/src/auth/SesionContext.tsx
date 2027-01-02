@@ -41,6 +41,19 @@ function estadoDeError(e: unknown): EstadoSesion {
 
 export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoSesion>({ estado: "cargando" });
+  /** El estado recién aplicado: quien recibe un aviso lo lee antes de que React vuelva a pintar y a correr efectos. */
+  const estadoAplicado = useRef<EstadoSesion["estado"]>("cargando");
+  const definirEstado = useCallback((nuevo: EstadoSesion) => {
+    estadoAplicado.current = nuevo.estado;
+    setEstado(nuevo);
+  }, []);
+  const aplicarError = useCallback((e: unknown) => {
+    // Un 429 deja la sesión abierta o avisa del tope: nunca queda en acceso denegado.
+    if (e instanceof ErrorApi && e.estado === 429) {
+      if (estadoAplicado.current !== "activa") estadoAplicado.current = "limitada";
+    } else estadoAplicado.current = estadoDeError(e).estado;
+    setEstado(trasElError(e));
+  }, []);
   const [pasoMfa, definirPaso] = useState<PasoMfa | null>(null);
   const [factorMfaId, recordarFactorMfa] = useState<string | null>(null);
   /** Hay un segundo factor a medias: se sabe en el momento, antes de que React vuelva a pintar. */
@@ -55,8 +68,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   /** Guarda la sesión y, si el backend trae el factor TOTP, lo recuerda (así sobrevive a recargar la página). */
   const aplicarSesion = useCallback((sesion: Sesion) => {
     if (sesion.factorMfaId !== null) recordarFactorMfa(sesion.factorMfaId);
-    setEstado({ estado: "activa", sesion });
-  }, []);
+    definirEstado({ estado: "activa", sesion });
+  }, [definirEstado]);
 
   const recargar = useCallback(async (): Promise<Sesion | null> => {
     const alEmpezar = contarSesiones();
@@ -67,10 +80,10 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
       return sesion;
     } catch (e) {
       // Con otra sesión en el medio, este error no dice nada de la de ahora.
-      if (contarSesiones() === alEmpezar) setEstado(trasElError(e));
+      if (contarSesiones() === alEmpezar) aplicarError(e);
       return null;
     }
-  }, [aplicarSesion]);
+  }, [aplicarSesion, aplicarError]);
 
   useEffect(() => {
     // Carga inicial: el estado se actualiza cuando responde el backend (en el callback, no dentro del efecto).
@@ -79,12 +92,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     const sigue = () => vigente && contarSesiones() === alEmpezar;
     obtenerSesion().then(
       (sesion) => sigue() && aplicarSesion(sesion),
-      (e: unknown) => sigue() && setEstado(trasElError(e)),
+      (e: unknown) => sigue() && aplicarError(e),
     );
     return () => {
       vigente = false;
     };
-  }, [aplicarSesion]);
+  }, [aplicarSesion, aplicarError]);
 
   /** Lo único que se limpia al terminar una sesión, haya salido la persona o haya vencido. */
   const limpiarSesion = useCallback(() => {
@@ -92,8 +105,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     mfaAMedias.current = false;
     definirPaso(null);
     recordarFactorMfa(null);
-    setEstado({ estado: "anonima" });
-  }, []);
+    definirEstado({ estado: "anonima" });
+  }, [definirEstado]);
 
   // Si el refresh falla en cualquier petición, la sesión se da por perdida y RutaProtegida lleva al login.
   useEffect(() => registrarAlPerderSesion(limpiarSesion), [limpiarSesion]);
@@ -103,10 +116,10 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     () =>
       registrarAlCambiarDePersona(() => {
         limpiarSesion();
-        setEstado({ estado: "cargando" });
+        definirEstado({ estado: "cargando" });
         void recargar();
       }),
-    [limpiarSesion, recargar],
+    [limpiarSesion, recargar, definirEstado],
   );
 
   // Ingresó otra persona sin que la anterior saliera: su factor no es el de quien ingresa.
@@ -119,13 +132,13 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     () =>
       registrarAlDudar(() => {
         if (mfaAMedias.current) limpiarSesion();
-        else if (estado.estado === "sin_acceso") {
+        else if (estadoAplicado.current === "sin_acceso") {
           limpiarSesion();
-          setEstado({ estado: "cargando" });
+          definirEstado({ estado: "cargando" });
           void recargar();
         }
       }),
-    [estado.estado, limpiarSesion, recargar],
+    [definirEstado, limpiarSesion, recargar],
   );
 
   useEffect(() => escucharOtrasPestanas(), []);
