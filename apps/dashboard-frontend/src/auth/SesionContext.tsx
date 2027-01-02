@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   cambiarDeSesion,
+  contarAvisos,
   contarSesiones,
   escucharOtrasPestanas,
   registrarAlDudar,
@@ -145,8 +146,20 @@ async function sinSesionOSinNegocio(): Promise<Resultado> {
  * pedido acaba de negar el acceso: aunque sea el único de la lista, no se vuelve a entrar.
  *
  * `null` si mientras tanto cambió la sesión: lo averiguado no es de quien está ahora y no se toca nada.
+ *
+ * Son varias lecturas seguidas: si en el medio otra pestaña ingresó o salió, lo decidido con las anteriores puede ser
+ * de otra persona y se lee todo de nuevo. Solo se repite por un aviso nuevo.
  */
 async function resolverSesion(rechazado: string | null = null): Promise<Resultado | null> {
+  for (;;) {
+    const avisos = contarAvisos();
+    const resultado = await leerSesion(rechazado);
+    if (resultado === null || contarAvisos() === avisos) return resultado;
+  }
+}
+
+/** Una pasada de `resolverSesion`. */
+async function leerSesion(rechazado: string | null): Promise<Resultado | null> {
   const alEmpezar = contarSesiones();
   const cambio = () => contarSesiones() !== alEmpezar;
   let sesion: Sesion;
@@ -158,7 +171,7 @@ async function resolverSesion(rechazado: string | null = null): Promise<Resultad
       if (negocioActivo() !== null) {
         // El que recordaba la pestaña ya no sirve (baja, o ingresó otra cuenta): se resuelve sin él.
         olvidarNegocio();
-        return resolverSesion(rechazado);
+        return leerSesion(rechazado);
       }
       await identificada();
       return cambio() ? null : { estado: { estado: "sin_acceso" }, negocios: [], factorMfaId: null };

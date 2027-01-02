@@ -124,6 +124,15 @@ export function contarSesiones(): number {
   return sesiones;
 }
 
+/**
+ * Sube con cada aviso de otra pestaña, también el que dejó la marca y todavía no llegó. Quien decide algo con varias
+ * lecturas compara el valor de antes y después: si cambió, pueden ser de personas distintas.
+ */
+export function contarAvisos(): number {
+  mirarMarca();
+  return avisos;
+}
+
 /** Ingresos y salidas en curso: mientras haya alguno no se sabe de quién son las cookies. */
 let reemplazos = 0;
 
