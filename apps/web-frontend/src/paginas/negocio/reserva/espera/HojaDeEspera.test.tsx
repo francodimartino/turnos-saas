@@ -609,7 +609,7 @@ describe("pedidos activos y su baja", () => {
     expect(await screen.findByText("Listo, lo diste de baja.")).toHaveAttribute("role", "status");
     // El título recibió el foco por código: las reglas que lo alcanzan lo dejan sin recuadro.
     const enfocado = screen.getByRole("heading", { name: "Tus pedidos en la lista" });
-    expect(enfocado).toHaveFocus();
+    await waitFor(() => expect(enfocado).toHaveFocus());
     const contornos = [...readFileSync(join(import.meta.dirname, "espera.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}@]+)\{([^{}]*)\}/g)]
       .filter(([, selector]) => enfocado.matches(selector!.trim()))
       .flatMap(([, , cuerpo]) => [...cuerpo!.matchAll(/(?<![-\w])outline:\s*([^;}]+)/g)].map((m) => m[1]!.trim()));

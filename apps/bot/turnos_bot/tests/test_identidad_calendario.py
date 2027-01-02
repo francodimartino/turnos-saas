@@ -100,6 +100,8 @@ class ConnFalsa(TransaccionPorExecute):
         self.base = base
 
     async def execute(self, sql, *args):
+        if "calendar_cerrar_limpiados" in sql:
+            self.base.cierres.append(args)
         self.base.eventos.append(sql.strip().split("(")[0].split()[0].lower())
 
     async def fetch(self, sql, *args):
@@ -130,6 +132,7 @@ class BaseFalsa:
         self.objetivos = objetivos
         self.eventos: list[str] = []
         self.auditorias: list[dict] = []
+        self.cierres: list = []
 
     def acquire(self):
         return _Adq(self)
@@ -177,7 +180,12 @@ async def test_cada_evento_no_limpiado_queda_en_el_audit_solo_con_event_id_y_mot
     base = BaseFalsa([_fila("ev1"), _fila("ev2")])
     cal = CalendarioFalso([EventoNoLimpiado(INTEGRACION, "ev2", "token_vencido")])
     await _correr(base, lambda conn, http: cal)
-    assert base.auditorias == [{"action": ACCION_AUDIT, "metadata": {"event_id": "ev2", "motivo": "token_vencido"}}]
+    assert base.auditorias == [
+        {
+            "action": ACCION_AUDIT,
+            "metadata": {"event_id": "ev2", "motivo": "token_vencido", "integration_id": str(INTEGRACION)},
+        }
+    ]
 
 
 async def test_evento_sin_integracion_se_audita_sin_llamar_a_calendar():
@@ -196,8 +204,8 @@ async def test_calendario_sin_configurar_audita_cada_evento():
 
     await _correr(base, fabrica)
     assert [a["metadata"] for a in base.auditorias] == [
-        {"event_id": "ev1", "motivo": MOTIVO_NO_CONFIGURADO},
-        {"event_id": "ev2", "motivo": MOTIVO_NO_CONFIGURADO},
+        {"event_id": "ev1", "motivo": MOTIVO_NO_CONFIGURADO, "integration_id": str(INTEGRACION)},
+        {"event_id": "ev2", "motivo": MOTIVO_NO_CONFIGURADO, "integration_id": str(INTEGRACION)},
     ]
 
 
@@ -205,7 +213,11 @@ async def test_una_excepcion_inesperada_no_se_propaga_y_deja_constancia_por_even
     base = BaseFalsa([_fila("ev1")])
     cal = CalendarioFalso(levanta=RuntimeError("boom"))
     await _correr(base, lambda conn, http: cal)
-    assert base.auditorias[0]["metadata"] == {"event_id": "ev1", "motivo": MOTIVO_INESPERADO}
+    assert base.auditorias[0]["metadata"] == {
+        "event_id": "ev1",
+        "motivo": MOTIVO_INESPERADO,
+        "integration_id": str(INTEGRACION),
+    }
 
 
 @pytest.mark.parametrize("clave", ["phone", "name", "channel_user_id"])
@@ -226,3 +238,26 @@ def test_crear_app_con_google_a_medias_no_arranca_y_nombra_la_variable(monkeypat
 
     with pytest.raises(ErrorConfiguracionCalendar, match="GOOGLE_OAUTH_CLIENT_SECRET"):
         crear_app(pool=object())
+
+
+async def test_solo_lo_que_se_limpio_cierra_su_limpieza_pendiente():
+    base = BaseFalsa([_fila("ev1"), _fila("ev2"), _fila("ev3", integracion=None)])
+    cal = CalendarioFalso([EventoNoLimpiado(INTEGRACION, "ev2", "token_vencido")])
+    await _correr(base, lambda conn, http: cal)
+    assert base.cierres == [(TENANT, [INTEGRACION], ["ev1"])]
+
+
+async def test_si_nada_se_limpio_no_se_cierra_nada():
+    base = BaseFalsa([_fila("ev1")])
+    await _correr(base, lambda conn, http: CalendarioFalso(levanta=RuntimeError("boom")))
+    assert base.cierres == []
+
+
+async def test_el_fallo_anota_la_conexion_solo_si_se_conoce():
+    base = BaseFalsa([_fila("ev1"), _fila("ev2", integracion=None)])
+    cal = CalendarioFalso([EventoNoLimpiado(INTEGRACION, "ev1", "error_red")])
+    await _correr(base, lambda conn, http: cal)
+    assert {a["metadata"]["event_id"]: a["metadata"].get("integration_id") for a in base.auditorias} == {
+        "ev1": str(INTEGRACION),
+        "ev2": None,
+    }

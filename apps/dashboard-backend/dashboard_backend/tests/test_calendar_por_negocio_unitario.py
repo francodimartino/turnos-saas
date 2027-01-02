@@ -11,7 +11,7 @@ from dashboard_backend.tests.soporte import ORIGEN, PoolFalso, http, token
 from dashboard_backend.tests.soporte_calendar import ConnCalendar, GoogleSimulado, app_calendar
 from dashboard_backend.tests.soporte_turnos import ConnTurnos, app_turnos, fila_turno
 
-YO, OTRA = uuid.uuid4(), uuid.uuid4()
+YO = uuid.uuid4()
 A, B = uuid.UUID(int=0xA), uuid.UUID(int=0xB)
 
 
@@ -22,7 +22,6 @@ class ConnDosNegocios(ConnCalendar):
         super().__init__()
         self.negocios = [A, B]
         self.contexto: str | None = None
-        self.comprobacion_falla = False
 
     def _del_contexto(self, professional_id) -> bool:
         p = self.profesionales.get(professional_id)
@@ -36,17 +35,13 @@ class ConnDosNegocios(ConnCalendar):
     async def fetchrow(self, sql, *args):
         if sql == rc.SQL_INTEGRACION and not self._del_contexto(args[1]):
             return None
-        if sql == rc.SQL_CUENTAS_DE_LA_CONEXION and not self._del_contexto(args[0]):
-            return None
         return await super().fetchrow(sql, *args)
 
     async def fetchval(self, sql, *args):
-        if sql == rc.SQL_CUENTA_USA_CALENDAR and self.comprobacion_falla:
-            raise ConnectionError("la base no responde")
         if "pg_advisory_xact_lock" in sql:
             return None
         if ("find_integration" in sql and not self._del_contexto(args[1])) or (
-            "delete_professional_integration" in sql and not self._del_contexto(args[0])
+            sql == rc.SQL_DESCONECTAR_EN_COLA and not self._del_contexto(args[0])
         ):
             return None
         return await super().fetchval(sql, *args)
@@ -91,8 +86,9 @@ async def test_el_state_de_a_no_conecta_nada_desde_b():
     assert google.pedidos == [] and conn.integraciones == {} and conn.nonces_consumidos == set()
 
 
-async def test_desvincular_en_a_no_toca_la_conexion_ni_el_permiso_de_google_que_usa_b():
-    """Revocar en Google anula el permiso entero de esa cuenta de Google, también el token que usa B."""
+async def test_desvincular_en_a_no_toca_la_conexion_de_b_y_deja_el_permiso_para_la_cola():
+    """Revocar en Google anula el permiso entero de esa cuenta, también el token que usa B: lo decide la base cuando el
+    enviador atiende el retiro, no el panel."""
     app, conn, google, prof_a, prof_b = _entorno()
     conn.conectar(prof_a, "refresco-a")
     conn.conectar(prof_b, "refresco-b")
@@ -103,52 +99,9 @@ async def test_desvincular_en_a_no_toca_la_conexion_ni_el_permiso_de_google_que_
         "habia_conexion": True,
     }
     assert list(conn.integraciones) == [prof_b]
-    assert google.revocaciones == []
+    assert [f["professional_id"] for f in conn.en_cola] == [prof_a]
+    assert google.pedidos == []
     assert [a for a, _ in conn.auditoria] == ["disconnect_google_calendar"]
-
-
-async def test_al_desvincular_la_ultima_conexion_de_la_cuenta_se_revoca_en_google():
-    app, conn, google, prof_a, prof_b = _entorno()
-    conn.conectar(prof_a, "refresco-a")
-    conn.conectar(prof_b, "refresco-b")
-    await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
-    await _pedir(app, "DELETE", f"/profesionales/{prof_b}/calendar", B)
-    assert len(google.revocaciones) == 1 and conn.integraciones == {}
-
-
-@pytest.mark.parametrize("estado_en_b", ["persona desactivada", "negocio suspendido"])
-async def test_la_conexion_de_b_protege_el_permiso_aunque_la_cuenta_no_pueda_entrar_a_b(estado_en_b):
-    """Desactivar a alguien o suspender el negocio no quita su integración: al volver, el token tiene que servir."""
-    app, conn, google, prof_a, prof_b = _entorno()
-    conn.negocios = [A]  # `listar_negocios_de_cuenta` deja afuera a B en los dos casos
-    conn.conectar(prof_a, "refresco-a")
-    conn.conectar(prof_b, "refresco-b")
-    r = await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
-    assert r.status_code == 200, estado_en_b
-    assert google.revocaciones == [] and list(conn.integraciones) == [prof_b]
-
-
-@pytest.mark.parametrize("respuesta", [None, 1, "f"])
-async def test_una_respuesta_que_no_sea_un_no_claro_no_revoca(respuesta):
-    app, conn, google, prof_a, _ = _entorno()
-    conn.conectar(prof_a, "refresco-a")
-    original = conn.fetchval
-
-    async def fetchval(sql, *args):
-        return respuesta if sql == rc.SQL_CUENTA_USA_CALENDAR else await original(sql, *args)
-
-    conn.fetchval = fetchval
-    await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
-    assert google.revocaciones == []
-
-
-async def test_la_conexion_de_otra_persona_en_b_no_impide_revocar():
-    app, conn, google, prof_a, prof_b = _entorno()
-    conn.profesionales[prof_b]["vinculado_a"] = OTRA
-    conn.conectar(prof_a, "refresco-a")
-    conn.conectar(prof_b, "refresco-b")
-    await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
-    assert len(google.revocaciones) == 1
 
 
 async def test_borrar_al_profesional_en_a_tampoco_rompe_el_calendar_de_b(monkeypatch):
@@ -167,24 +120,8 @@ async def test_borrar_al_profesional_en_a_tampoco_rompe_el_calendar_de_b(monkeyp
     monkeypatch.setattr("dashboard_backend.catalogo_profesionales.existe_profesional", existe)
     r = await _pedir(app, "DELETE", f"/profesionales/{prof_a}", A)
     assert r.status_code == 204, r.text
-    assert google.revocaciones == [] and list(conn.integraciones) == [prof_b]
-
-
-@pytest.mark.parametrize("conectado_en_b", [True, False])
-async def test_si_no_se_puede_comprobar_no_se_revoca_y_queda_para_hacerlo_a_mano(conectado_en_b):
-    app, conn, google, prof_a, prof_b = _entorno()
-    conn.conectar(prof_a, "refresco-a")
-    if conectado_en_b:
-        conn.conectar(prof_b, "refresco-b")
-    conn.comprobacion_falla = True
-    r = await _pedir(app, "DELETE", f"/profesionales/{prof_a}/calendar", A)
-    assert r.status_code == 200
-    assert google.revocaciones == []
-    assert [a[0] for a in _filas_de_auditoria(conn)] == ["google_calendar_revocation_failed"]
-
-
-def _filas_de_auditoria(conn):
-    return [args for sql, args in conn.ejecutado if "write_audit_log" in sql]
+    assert google.pedidos == [] and list(conn.integraciones) == [prof_b]
+    assert [f["professional_id"] for f in conn.en_cola] == [prof_a]
 
 
 # --- la conexión de A no se usa en B ------------------------------------------------------------------------------

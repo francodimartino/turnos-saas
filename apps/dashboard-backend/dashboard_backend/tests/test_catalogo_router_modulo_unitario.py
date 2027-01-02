@@ -88,7 +88,8 @@ async def test_cada_endpoint_abre_una_sola_transaccion(metodo, ruta, cuerpo):
     }
     r = await http(app).request(metodo, ruta, json=cuerpo, headers=headers)
     assert r.status_code < 300, r.text
-    assert pool.adquisiciones == 1
+    # Modificar un profesional puede retirar su Calendar: suma el chequeo previo al cuerpo, en una transacción aparte.
+    assert pool.adquisiciones == (2 if metodo == "PATCH" and ruta.startswith("/profesionales/") else 1)
 
 
 async def test_el_dominio_lanza_errores_propios_cuando_no_existe():

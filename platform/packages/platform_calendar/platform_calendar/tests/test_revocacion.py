@@ -24,11 +24,11 @@ def _revocaciones(google):
     return [p for p in google.pedidos if p[1] == URL_REVOCACION]
 
 
-def test_el_scope_pedido_es_solo_eventos(config, almacen, google):
+def test_el_unico_acceso_que_se_pide_es_el_de_eventos(config, almacen, google):
     servicio = crear_calendario(config, almacen, google.cliente())
     url = servicio.url_autorizacion(uuid.uuid4(), PROF, uuid.uuid4())
-    assert parse_qs(urlsplit(url).query)["scope"] == ["https://www.googleapis.com/auth/calendar.events"]
-    assert SCOPE == "https://www.googleapis.com/auth/calendar.events"
+    assert parse_qs(urlsplit(url).query)["scope"] == ["openid https://www.googleapis.com/auth/calendar.events"]
+    assert SCOPE.split() == ["openid", "https://www.googleapis.com/auth/calendar.events"]
 
 
 def test_la_url_de_revocacion_es_la_de_google():

@@ -333,6 +333,33 @@ describe("descartar una limpieza de Calendar", () => {
     expect(screen.getByText(/evt-ok/)).toBeInTheDocument();
   });
 
+  it("muestra las dos conexiones de un mismo evento y descarta solo la elegida", async () => {
+    const dos = {
+      cuerpo: {
+        notificaciones: [],
+        limpiezas_calendar: [
+          entrada({ id: "l-a", action: "calendar_scrub_failed", actor_type: "system", metadata: { event_id: "evt-1", integration_id: "i-a", intentos: 1 } }),
+          entrada({ id: "l-b", action: "calendar_scrub_failed", actor_type: "system", metadata: { event_id: "evt-1", integration_id: null, intentos: 2 } }),
+        ],
+      },
+    };
+    const backend = instalarBackend({
+      ...SESION,
+      "GET /notificaciones/problemas": [dos],
+      [RUTA]: [{ cuerpo: { tenant_id: ID, event_id: "evt-1", estado: "descartada" } }],
+    });
+    const usuario = userEvent.setup();
+    montarEn("/notificaciones");
+    await screen.findAllByRole("button", { name: "Descartar" });
+    const botones = screen.getAllByRole("button", { name: "Descartar" });
+    expect(botones).toHaveLength(2);
+    await usuario.click(botones[1]!);
+    await usuario.type(screen.getByLabelText("Motivo"), "x");
+    await usuario.click(screen.getByRole("button", { name: "Confirmar descarte" }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Descartar" })).toHaveLength(1));
+    expect(backend.llamadas.find((l) => l.clave === RUTA)?.cuerpo).toEqual({ event_id: "evt-1", motivo: "x", integration_id: null });
+  });
+
   it("muestra el error del backend y deja la fila", async () => {
     instalarBackend({
       ...SESION,

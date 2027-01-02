@@ -254,6 +254,24 @@ async def transaccion_solo_owner(
         yield t
 
 
+# Para las rutas que abren su transacción dentro del endpoint, porque la repiten si la base la corta: como dependencia
+# corre antes de validar el cuerpo (quien no puede recibe 403, no 422) y suelta la conexión antes del endpoint, que
+# vuelve a comprobar lo mismo dentro de la transacción del cambio.
+async def exigir_owner_antes(
+    request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]
+) -> None:
+    async with dependencias_de(request).abrir_solo_owner(identidad):
+        pass
+
+
+def exigir_permiso_antes(clave: Permiso) -> Callable[..., Any]:
+    async def _exigir(request: Request, identidad: Annotated[IdentidadDashboard, Depends(identidad_actual)]) -> None:
+        async with dependencias_de(request).abrir_con_permiso(identidad, clave):
+            pass
+
+    return _exigir
+
+
 def con_transaccion(dependencia: Callable[..., Any]) -> Any:
     """`Depends` de una dependencia que abre una transacción (`Transaccion`): se confirma ANTES de enviar la respuesta.
 

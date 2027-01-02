@@ -172,3 +172,45 @@ def test_la_migracion_del_cambio_conserva_disparadores_y_privilegios(fragmento):
 )
 def test_las_funciones_del_cambio_fijan_el_search_path(funcion):
     assert re.search(rf"function public\.{funcion}\([^$]*set search_path = ''", _sql(CAMBIO_DE_CUENTA))
+
+
+# La migración del permiso de ver turnos y del reemplazo de la cuenta de Google redefine funciones de las anteriores.
+VER_TURNOS = "20260103005750_calendar_pide_ver_turnos.sql"
+
+
+@pytest.mark.parametrize(
+    ("funcion", "fragmento"),
+    [
+        ("tenant_integrations_exige_cuenta_activa", "if v_activa is false then raise exception"),
+        ("tenant_integrations_exige_cuenta_activa", "for share of u"),
+        ("tenant_integrations_exige_cuenta_activa", "u.auth_user_id = v_actor for share;"),
+        ("tenant_integrations_exige_cuenta_activa", "not v_ficha.is_active"),
+        ("tenant_integrations_exige_cuenta_activa", "new.conectada_por := v_actor;"),
+        ("tenant_integrations_exige_cuenta_activa", "new.conectada_por := null;"),
+        ("tenant_integrations_exige_cuenta_activa", "tp.permission_key = 'view_bookings'"),
+        ("iniciar_retiro_calendar", "pg_advisory_xact_lock"),
+        ("iniciar_retiro_calendar", "now() + interval '2 minutes', now() + interval '24 hours'"),
+        ("iniciar_retiro_calendar", "set google_calendar_event_id = null"),
+        ("store_professional_integration", "pg_advisory_xact_lock"),
+        ("store_professional_integration", "perform public.iniciar_retiro_calendar(v_ctx, p_professional_id);"),
+        ("store_professional_integration", "and p.is_active for share;"),
+        ("store_professional_integration", "audit_log_append"),
+        ("bookings_evento_tras_retiro", "is not false"),
+        ("retiro_calendar_permiso_en_uso", "return true;"),
+        ("retiro_calendar_permiso_en_uso", "v_usa := pg_catalog.cardinality(v_cuentas) = 0 and exists"),
+        ("retirar_calendar_sin_permiso", "u.is_active and not u.is_owner"),
+    ],
+)
+def test_las_redefiniciones_del_permiso_conservan_sus_protecciones(funcion, fragmento):
+    assert fragmento in _funcion(funcion, _sql(VER_TURNOS).replace("create or replace function", "function"))
+
+
+def test_la_busqueda_entre_negocios_sigue_declarada():
+    assert "set application_name = 'cruza_negocios:resolucion'" in _sql(VER_TURNOS)
+
+
+def test_las_funciones_nuevas_del_permiso_no_quedan_ejecutables():
+    sql = _sql(VER_TURNOS)
+    creadas = set(re.findall(r"create function public\.(\w+)\(", sql))
+    revocadas = " ".join(re.findall(r"revoke all on function (.*?) from public, anon", sql))
+    assert len(creadas) == 3 and creadas <= set(re.findall(r"public\.(\w+)\(", revocadas))
