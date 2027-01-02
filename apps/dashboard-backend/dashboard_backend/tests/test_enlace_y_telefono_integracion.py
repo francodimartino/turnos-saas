@@ -62,6 +62,37 @@ async def _auditadas(db, ficha):
     )
 
 
+async def _comprobaciones(db, ficha):
+    return await db.fetch(
+        "select actor_id, metadata->>'resultado' as resultado, metadata::text as detalle from public.audit_log"
+        " where action = 'customer_phone_checked' and entity = 'end_customers' and entity_id = $1::uuid"
+        " order by created_at",
+        ficha,
+    )
+
+
+async def test_cada_intento_queda_guardado_aunque_el_pedido_responda_error(app, db_superuser, escenario):  # noqa: F811
+    ficha = await _ficha_de_la_web(app, db_superuser, escenario)
+    otra = await _ficha_de_la_web(app, db_superuser, escenario, phone="+5491155500178", name="Ana P.")
+
+    r = await _confirmar(app, escenario, ficha, telefono="+5491155500999", quien="completo")
+    assert r.json()["detail"]["codigo"] == "telefono_cambiado", r.text
+    [fila] = await _comprobaciones(db_superuser, ficha)
+    assert fila["resultado"] == "no_coincide"
+    assert "5500999" not in fila["detalle"] and "5500177" not in fila["detalle"]
+    actor = fila["actor_id"]
+    assert actor is not None
+
+    await db_superuser.execute(
+        "update public.end_customers set phone = $2, telefono_confiable = false where id = $1::uuid", otra, TEL
+    )
+    r = await _confirmar(app, escenario, ficha, quien="completo")
+    assert r.json()["detail"]["codigo"] == "cliente_duplicado", r.text
+    filas = await _comprobaciones(db_superuser, ficha)
+    assert [(f["actor_id"], f["resultado"]) for f in filas] == [(actor, "no_coincide"), (actor, "en_otra_ficha")]
+    assert await _marca(db_superuser, ficha) is False
+
+
 async def test_confirmar_marca_el_numero_audita_una_vez_y_no_cruza_negocios(app, db_superuser, escenario):  # noqa: F811
     ficha = await _ficha_de_la_web(app, db_superuser, escenario)
     r = await http(app).get(f"/clientes/{ficha}", headers=_h(escenario, "owner", escribe=False))
@@ -78,6 +109,9 @@ async def test_confirmar_marca_el_numero_audita_una_vez_y_no_cruza_negocios(app,
         assert (r.status_code, r.json()["telefono_sin_comprobar"]) == (200, False), r.text
     assert await _marca(db_superuser, ficha) is True
     assert await _auditadas(db_superuser, ficha) == 1
+    # El ajeno no deja nada en esta ficha; el número viejo y la repetición sí, cada uno con su resultado.
+    resultados = [f["resultado"] for f in await _comprobaciones(db_superuser, ficha)]
+    assert resultados == ["no_coincide", "ya_comprobado"]
 
 
 async def test_el_mismo_numero_en_otra_ficha_no_marca_ni_une_y_tras_unir_se_puede(app, db_superuser, escenario):  # noqa: F811

@@ -58,6 +58,7 @@ export const ACCIONES: Readonly<Record<string, string>> = {
   customer_updated: "Cambio de datos de un cliente",
   customers_merged: "Unión de fichas de clientes",
   customer_phone_confirmed: "Teléfono de un cliente confirmado",
+  customer_phone_checked: "Intento de confirmar el teléfono de un cliente",
   booking_link_revoked: "Enlace de un turno anulado",
   disconnect_google_calendar: "Desconexión de Google Calendar",
   calendar_retiro_iniciado: "Retiro de Google Calendar iniciado",
@@ -215,6 +216,7 @@ export const CLAVES: Nombres = {
   reduccion_confirmada: "reducción confirmada",
   registros_envio: "registros de envío",
   restantes: "restantes",
+  resultado: "resultado",
   service_id: "servicio",
   sesiones_cerradas: "sesiones cerradas",
   sesiones_web_deleted: "sesiones de clientes borradas",
@@ -379,6 +381,12 @@ const VALORES: Readonly<Record<string, Nombres>> = {
   origen: { bloque: "cancelación en bloque" },
   paso: { factores: "borrado del código", sesiones: "cierre de sesiones", sesiones_final: "cierre final de sesiones" },
   permission_keys: PERMISOS,
+  resultado: {
+    en_otra_ficha: "el número está también en otra ficha",
+    ficha_anonimizada: "la ficha ya estaba anonimizada",
+    no_coincide: "el número no coincide",
+    ya_comprobado: "coincide y ya estaba comprobado",
+  },
   agregados: PERMISOS,
   quitados: PERMISOS,
   siguiente_paso: {

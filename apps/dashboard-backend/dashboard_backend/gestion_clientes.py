@@ -4,6 +4,9 @@ Cada función recibe la conexión de la transacción que abrió el endpoint (con
 ya verificado) y devuelve datos o lanza un error de dominio que el router traduce a HTTP. El SQL está en `clientes`.
 La auditoría se escribe en la misma transacción que el cambio: si falla, el cambio se revierte.
 
+Comprobar un teléfono (`confirmar_telefono`) deja constancia de cada intento, también de los que terminan en error:
+`customer_phone_confirmed` cuando la marca cambia y `customer_phone_checked`, con el resultado, en los demás casos.
+
 Normalización: el teléfono se guarda en E.164 (`normalizar_e164`, solo dígitos ASCII) y el email en minúsculas y
 sin espacios (`normalizar_email`); `TelefonoInvalido`, `ErrorEmailInvalido` y `ErrorExtraData` suben tal cual.
 
@@ -363,6 +366,11 @@ async def editar(
     return await _presentar(conn, tenant_id, fila)
 
 
+async def _anotar_comprobacion(conn: Any, cliente_id: uuid.UUID, resultado: str) -> None:
+    """Un intento de comprobar el teléfono que no cambió la marca. Nunca lleva el número escrito ni el de la ficha."""
+    await registrar(conn, "customer_phone_checked", "end_customers", cliente_id, {"resultado": resultado})
+
+
 async def confirmar_telefono(
     conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID, visto: str, *, puede_ver: bool
 ) -> dict[str, Any]:
@@ -370,31 +378,44 @@ async def confirmar_telefono(
 
     Desde ahí el bot la reconoce como si el número lo hubiera cargado el negocio. No confirma un número distinto del
     que se vio ni, si otra ficha vigente del negocio tiene el mismo, ninguno de los dos: esa decisión (unir las
-    fichas) es de la persona. Repetirlo da lo mismo y solo se audita cuando la marca cambia.
+    fichas) es de la persona. Repetirlo da lo mismo.
+
+    Cada intento sobre una ficha del negocio queda auditado, salga como salga. Si no se puede registrar, sube el error
+    y no se entrega el resultado. Los errores de dominio salen con la constancia ya escrita: quien llama tiene que
+    confirmar la transacción, no revertirla.
     """
     fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
     if fila is None:
         raise ErrorClienteInexistente
     if fila["deleted_at"] is not None:
+        await _anotar_comprobacion(conn, cliente_id, "ficha_anonimizada")
         raise ErrorClienteAnonimizado
     if fila["phone"] != visto:
+        await _anotar_comprobacion(conn, cliente_id, "no_coincide")
         raise ErrorTelefonoCambiado
     if fila["telefono_confiable"]:
+        await _anotar_comprobacion(conn, cliente_id, "ya_comprobado")
         return await _presentar(conn, tenant_id, fila)
     # El mismo bloqueo que las altas y ediciones de ese número: ninguna puede sumar otra ficha entre mirar y marcar.
     await conn.fetchval(c.SQL_BLOQUEO_ALTA, tenant_id, visto)
     otra = await conn.fetchval(c.SQL_DUPLICADO, tenant_id, visto, cliente_id)
     if otra is not None:
         nombre = await conn.fetchval(c.SQL_NOMBRE, tenant_id, otra) if puede_ver else None
+        await _anotar_comprobacion(conn, cliente_id, "en_otra_ficha")
         raise ErrorClienteDuplicado(otra, nombre)
     marcado = await conn.fetchval(c.SQL_CONFIRMAR_TELEFONO, cliente_id, visto)
-    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
-    if fila["deleted_at"] is not None:
-        raise ErrorClienteAnonimizado
     if marcado:
         await registrar(conn, "customer_phone_confirmed", "end_customers", cliente_id)
-    elif fila["phone"] != visto or not fila["telefono_confiable"]:
-        raise ErrorTelefonoCambiado
+    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
+    if fila["deleted_at"] is not None:
+        if not marcado:
+            await _anotar_comprobacion(conn, cliente_id, "ficha_anonimizada")
+        raise ErrorClienteAnonimizado
+    if not marcado:
+        if fila["phone"] != visto or not fila["telefono_confiable"]:
+            await _anotar_comprobacion(conn, cliente_id, "no_coincide")
+            raise ErrorTelefonoCambiado
+        await _anotar_comprobacion(conn, cliente_id, "ya_comprobado")
     return await _presentar(conn, tenant_id, fila)
 
 

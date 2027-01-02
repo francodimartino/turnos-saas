@@ -12,7 +12,8 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona; con
                                            `view_bookings`, 409 si queda otro email que el que se mostró)
   POST  /clientes/{id}/telefono/confirmar  `manage_customers`  (dar por comprobado un teléfono escrito en la web; el
-                                           409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`)
+                                           409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`;
+                                           cada intento queda en la auditoría, también el que responde error)
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
                                            quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
 
@@ -44,7 +45,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from platform_auth import IdentidadDashboard, Permiso, PermisoDenegado, verificar_permiso
-from turnos_http import error_http
+from turnos_http import error_http, respuesta_error
 from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
 
@@ -263,6 +264,11 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
     return {**union, "cliente": await _ficha_segun_permiso(tx, union["cliente"])}
 
 
+def _responder_sin_revertir(error: HTTPException) -> JSONResponse:
+    """El mismo error, devuelto en vez de levantado: así la transacción se confirma y queda lo que se anotó."""
+    return respuesta_error(error.status_code, **error.detail)
+
+
 @router.post("/{cliente_id}/telefono/confirmar", response_model=ClienteOut)
 async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono, tx: Gestionar) -> Any:
     try:
@@ -275,9 +281,11 @@ async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono,
         if e.nombre is not None:
             extra["cliente_nombre"] = e.nombre
             eventos.lectura_cliente(tx.sesion, e.cliente_id)
-        raise error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra) from None
+        return _responder_sin_revertir(
+            error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra)
+        )
     except _ERRORES as e:
-        raise _traducir(e) from None
+        return _responder_sin_revertir(_traducir(e))
     return await _ficha_segun_permiso(tx, ficha)
 
 
