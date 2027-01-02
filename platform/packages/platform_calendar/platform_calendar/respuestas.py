@@ -1,6 +1,6 @@
 """Esquema de lo que contesta Google (endpoint de tokens y Calendar API). Toda respuesta se valida antes de usarse.
 
-Elección de `extra`: se IGNORAN los campos de más (Google agrega campos a sus respuestas sin avisar: `scope`,
+Elección de `extra`: se IGNORAN los campos de más (Google agrega campos a sus respuestas sin avisar:
 `token_type`, `kind`, `etag`...); el esquema declara solo lo que este paquete lee. Se RECHAZAN los tipos incorrectos
 y los valores fuera de rango (un `expires_in` que no es un número, un token que no es texto o pesa decenas de KB): no
 se convierten ni se recortan en silencio. Un cuerpo de más de `MAX_BYTES_RESPUESTA` ni se parsea.
@@ -37,6 +37,7 @@ class RespuestaToken(_Base):
     access_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
     refresh_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
     id_token: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)
+    scope: StrictStr | None = Field(default=None, max_length=MAX_LARGO_TOKEN)  # lo concedido, separado por espacios
     expires_in: Annotated[StrictInt | StrictFloat, Field(ge=0, le=MAX_EXPIRES_IN_SEG)] = 0
 
 

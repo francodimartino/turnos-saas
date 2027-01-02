@@ -103,7 +103,8 @@ class ServicioCalendario(ABC):
         """Canjea el código, guarda las credenciales del profesional y devuelve el id de la integración.
 
         Rechaza (`ErrorEstadoOAuth`, sin llamar a Google) un `state` de otro tenant o de otro usuario. El nonce de un
-        solo uso lo consume el llamador (necesita la base) antes de invocar esto.
+        solo uso lo consume el llamador (necesita la base) antes de invocar esto. Si Google no concedió el acceso a los
+        eventos, `ErrorOAuth` sin guardar nada: la conexión que hubiera queda como estaba.
         """
 
     @abstractmethod

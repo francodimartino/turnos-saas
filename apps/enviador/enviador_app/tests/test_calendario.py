@@ -1443,3 +1443,17 @@ async def test_una_fila_con_datos_de_traspaso_invalidos_se_descarta_sin_reintent
     await _procesar(proc, f)
     assert _cierre(m, f)[:2] == ("failed", "payload_invalido")
     assert g.pedidos == [] and m.sobrantes == [] and m.fallos_calendario == []
+
+
+async def test_un_id_ya_borrado_en_ese_calendario_no_se_puede_reusar_y_con_uno_nuevo_el_turno_aparece():
+    """Por qué al cambiar de cuenta de Google la base les da a los turnos un id nuevo: volver a una cuenta de la que ya
+    se retiraron sus eventos con el id anterior termina en un rechazo permanente."""
+    f, m, t, g, proc = _escenario()
+    g.borrados.add(id_evento_de_turno(t["booking_id"]))
+    salida = await _procesar(proc, f)
+    assert (salida.tipo, salida.motivo) == ("fallo", "http_410") and g.eventos == {}
+
+    nuevo = uuid.uuid4().hex
+    f, m, t, g, proc = _escenario(id_traspaso=nuevo)
+    g.borrados.add(id_evento_de_turno(t["booking_id"]))
+    assert (await _procesar(proc, f)).tipo == "enviada" and list(g.eventos) == [nuevo] and t["evento_id"] == nuevo

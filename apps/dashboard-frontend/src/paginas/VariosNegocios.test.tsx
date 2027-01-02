@@ -59,6 +59,7 @@ function backendDeVariosNegocios({ negocios = [NORTE, SUR], conSesion = true, ru
     if (clave === "POST /auth/logout") return { status: 204 };
     if (!ingresado) return SIN_SESION;
     if (clave === "GET /auth/negocios") return { cuerpo: { negocios } };
+    if (clave === "GET /auth/invitaciones") return { cuerpo: { invitaciones: [] } };
     const entrada = /^POST \/auth\/negocios\/(.+)\/entrar$/.exec(clave);
     if (entrada) return { cuerpo: { tenant_id: entrada[1], is_owner: false, permisos: [] } };
     const unico = negocios.length === 1 ? negocios[0]!.id : null;

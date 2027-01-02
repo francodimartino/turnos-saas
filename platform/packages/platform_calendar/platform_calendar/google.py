@@ -53,7 +53,8 @@ URL_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - URL pública d
 URL_REVOCACION = "https://oauth2.googleapis.com/revoke"
 URL_EVENTOS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 # `openid` solo para saber qué cuenta de Google dio el permiso (su `sub`); no da acceso a datos del perfil.
-SCOPE = "openid https://www.googleapis.com/auth/calendar.events"
+SCOPE_EVENTOS = "https://www.googleapis.com/auth/calendar.events"
+SCOPE = "openid " + SCOPE_EVENTOS
 METODO_PKCE = "S256"
 ZONA_HORARIA = "America/Argentina/Buenos_Aires"
 VIGENCIA_STATE_SEG = 600
@@ -133,7 +134,8 @@ class CalendarioGoogle(ServicioCalendario):
             "response_type": "code",
             "scope": SCOPE,
             "access_type": "offline",
-            "prompt": "consent",
+            # `select_account`: quien ya tiene un calendario conectado puede elegir otra cuenta de Google.
+            "prompt": "select_account consent",
             "state": state,
             "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()),
             "code_challenge_method": METODO_PKCE,
@@ -189,6 +191,12 @@ class CalendarioGoogle(ServicioCalendario):
                 "code_verifier": self._verifier(estado.nonce),
             }
         )
+        # La persona puede no conceder el calendario y seguir: ese permiso no sirve y no reemplaza nada. Sin `scope` en
+        # la respuesta vale la norma de OAuth (RFC 6749 §5.1: se omite solo si se concedió lo pedido); se eligió así
+        # porque no se da por asegurado que Google lo mande siempre. El permiso recién dado no se revoca: en Google la
+        # revocación alcanza a todo lo que esa cuenta concedió, y cortaría la conexión vigente si es la misma.
+        if resp.scope is not None and SCOPE_EVENTOS not in resp.scope.split():
+            raise ErrorOAuth("Google no concedió el acceso a los eventos del calendario")
         refresh = resp.refresh_token
         if not refresh:
             raise ErrorOAuth("Google no entregó refresh_token (reconectar con consentimiento)")

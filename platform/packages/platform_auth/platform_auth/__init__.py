@@ -16,7 +16,13 @@ from platform_auth.auth_admin import (
     SupabaseAuthAdmin,
 )
 from platform_auth.catalogo_permisos import Permiso, claves_de_permisos
-from platform_auth.cuenta import NegocioDeCuenta, aceptar_pertenencia, invitacion_pendiente, listar_negocios
+from platform_auth.cuenta import (
+    InvitacionDeCuenta,
+    NegocioDeCuenta,
+    aceptar_pertenencia,
+    listar_invitaciones,
+    listar_negocios,
+)
 from platform_auth.dependencias import (
     dependencia_admin,
     dependencia_dashboard,
@@ -86,7 +92,8 @@ __all__ = [
     "ErrorInvitacion",
     "IdentidadJWT",
     "NegocioDeCuenta",
-    "invitacion_pendiente",
+    "listar_invitaciones",
+    "InvitacionDeCuenta",
     "aceptar_pertenencia",
     "listar_negocios",
     "MFARequerida",

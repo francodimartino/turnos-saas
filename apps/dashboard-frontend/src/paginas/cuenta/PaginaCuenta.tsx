@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSesion } from "../../auth/SesionContext";
 import { TEXTO_CAMBIAR, TEXTO_CIERRA_SESIONES, TEXTO_PIDE_CODIGO } from "../../compartido/contrasena/useCambioContrasena";
+import { InvitacionesPendientes } from "../../compartido/InvitacionesPendientes";
 import { VolverAHoy } from "../../compartido/VolverAHoy";
 import { FormularioContrasena } from "./FormularioContrasena";
 import { FormularioEmail } from "./FormularioEmail";
@@ -18,6 +19,7 @@ export function PaginaCuenta() {
       <h1 tabIndex={-1} data-foco-de-respaldo>
         Mi cuenta
       </h1>
+      <InvitacionesPendientes />
       <h2>{TEXTO_CAMBIAR}</h2>
       <p>
         {estado.sesion.isOwner || estado.sesion.aal === "aal2"
