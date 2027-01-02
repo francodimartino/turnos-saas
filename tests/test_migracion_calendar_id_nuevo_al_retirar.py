@@ -35,4 +35,24 @@ def test_el_retiro_no_suma_despues_los_ids_nuevos():
 
 def test_los_ids_que_un_retiro_no_pudo_borrar_se_guardan_y_anonimizar_los_alcanza():
     assert "delete from public.calendar_retiro_eventos" not in _vigente("cerrar_retiro_calendar")
-    assert "from public.calendar_retiro_eventos" in _vigente("calendar_scrub_targets_core")
+    assert "public.calendar_eventos_en_retiros(" in _vigente("calendar_scrub_targets_core")
+    assert "from public.calendar_retiro_eventos" in _vigente("calendar_eventos_en_retiros")
+
+
+def test_un_retiro_no_se_alcanza_con_otra_cuenta_de_google():
+    # Con otra cuenta conectada Google contesta que el evento no existe: sin conexión, queda pendiente y a la vista.
+    cuerpo = _vigente("calendar_eventos_en_retiros")
+    assert "(ti.config ->> 'cuenta_google' = r.cuenta_google) is not false" in cuerpo
+
+
+def test_anonimizar_anota_lo_que_los_retiros_no_borraron():
+    # El único paso común al panel, el bot, la web y la purga es la anonimización en la base.
+    cuerpo = _vigente("anonymize_end_customer_core")
+    anotado = "perform public.calendar_anotar_sin_borrar(v_tenant_id, p_id)"
+    assert cuerpo.index("update public.end_customers") < cuerpo.index(anotado)
+    # y si el retiro todavía estaba pendiente, al cerrarse
+    cierre = _vigente("cerrar_retiro_calendar")
+    assert cierre.index("update public.calendar_retiros") < cierre.index("public.calendar_anotar_sin_borrar(")
+    anotar = _vigente("calendar_anotar_sin_borrar")
+    assert "'calendar_scrub_pending'" in anotar and "'booking_id', x.booking_id" in anotar
+    assert "x.estado <> 'pendiente'" in anotar and "ec.deleted_at is not null" in anotar

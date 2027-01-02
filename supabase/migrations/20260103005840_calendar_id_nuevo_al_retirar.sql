@@ -8,10 +8,70 @@
 --     los nuevos.
 --   * `store_professional_integration` ya no los renueva: el cambio de cuenta pasa por el retiro.
 --   * `cerrar_retiro_calendar` conserva los ids de los eventos que no pudo borrar (antes los borraba) y
---     `calendar_scrub_targets_core` los suma, así anonimizar a un cliente los alcanza al volver a conectar esa cuenta.
+--     `calendar_scrub_targets_core` los suma.
+--   * `anonymize_end_customer_core`, el paso común al panel, el bot, la web y la purga, anota la limpieza pendiente de
+--     esos ids con su turno; `cerrar_retiro_calendar` hace lo mismo si la ficha se borró con el retiro pendiente.
+--   * `calendar_eventos_en_retiros` dice desde qué conexión se alcanza cada id: ninguna si la actual es de otra cuenta
+--     de Google, para que no se dé por limpio lo que no se tocó.
 --
--- Conectar sigue sin cargar lo ya agendado. No es destructiva ni cambia permisos. Volver atrás: recrear las funciones
--- como en 20260103005750, 20260103005720, 20260103005820 y 20260103005830.
+-- Conectar sigue sin cargar lo ya agendado. No es destructiva ni abre permisos. Volver atrás: recrear las funciones
+-- como en 20260103004600, 20260103005750, 20260103005720, 20260103005820 y 20260103005830, y borrar las dos nuevas.
+
+-- Los ids que los retiros guardan de los turnos (por borrar, o que no se pudieron borrar), con la conexión desde la que
+-- se alcanzan: la actual del profesional, salvo que sea de otra cuenta de Google que la del retiro (ahí Google contesta
+-- que el evento no existe y se daría por limpio). Sin saber alguna de las dos cuentas, la actual. Quien llama pone el
+-- contexto del negocio.
+create function public.calendar_eventos_en_retiros(p_tenant_id uuid, p_end_customer_id uuid)
+returns table (retiro_id uuid, estado text, booking_id uuid, event_id text, professional_id uuid, integration_id uuid)
+language sql
+stable
+set search_path = ''
+as $$
+  select r.id, r.estado, e.booking_id, e.event_id, r.professional_id,
+         (select ti.id
+            from public.tenant_integrations ti
+           where ti.tenant_id = r.tenant_id
+             and ti.integration_type = 'google_calendar'
+             and ti.professional_id = r.professional_id
+             and (ti.config ->> 'cuenta_google' = r.cuenta_google) is not false)
+    from public.calendar_retiro_eventos e
+    join public.calendar_retiros r on r.id = e.retiro_id and r.tenant_id = e.tenant_id
+    join public.bookings b on b.tenant_id = e.tenant_id and b.id = e.booking_id
+   where e.tenant_id = p_tenant_id
+     and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
+$$;
+
+-- Anota la limpieza pendiente de lo que un retiro ya cerrado no borró de las fichas borradas. Sin conexión no lleva
+-- profesional: otro retiro suyo la daría por resuelta.
+create function public.calendar_anotar_sin_borrar(p_tenant_id uuid, p_end_customer_id uuid, p_retiro_id uuid default null)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_previo text := current_setting('app.current_tenant_id', true);
+begin
+  perform pg_catalog.set_config('app.current_tenant_id', p_tenant_id::text, true);
+  perform public.audit_log_append(
+      p_tenant_id, 'system', null, 'calendar_scrub_pending', 'bookings', x.booking_id,
+      jsonb_strip_nulls(jsonb_build_object(
+        'event_id', x.event_id, 'booking_id', x.booking_id, 'integration_id', x.integration_id,
+        'professional_id', case when x.integration_id is not null then x.professional_id end,
+        'motivo', 'retiro_sin_borrar')))
+    from public.calendar_eventos_en_retiros(p_tenant_id, p_end_customer_id) x
+    join public.bookings b on b.tenant_id = p_tenant_id and b.id = x.booking_id
+    join public.end_customers ec on ec.tenant_id = p_tenant_id and ec.id = b.end_customer_id
+   where x.estado <> 'pendiente'
+     and ec.deleted_at is not null
+     and (p_retiro_id is null or x.retiro_id = p_retiro_id);
+  perform pg_catalog.set_config('app.current_tenant_id', coalesce(v_previo, ''), true);
+end
+$$;
+
+revoke all on function public.calendar_eventos_en_retiros(uuid, uuid)
+  from public, anon, authenticated, service_role;
+revoke all on function public.calendar_anotar_sin_borrar(uuid, uuid, uuid)
+  from public, anon, authenticated, service_role;
 
 -- Como en 20260103005750, renovando el id de lo que entra al retiro.
 create or replace function public.iniciar_retiro_calendar(p_tenant_id uuid, p_professional_id uuid, p_cuenta uuid default null)
@@ -302,6 +362,8 @@ begin
       v_ctx, 'system', null, 'google_calendar_revocation_failed', 'professionals', v_retiro.professional_id,
       jsonb_build_object('motivo', 'retiro'));
   end if;
+  -- Lo que quedó de una ficha borrada mientras el retiro estaba pendiente.
+  perform public.calendar_anotar_sin_borrar(v_ctx, null, p_id);
   return v_quedan;
 end
 $$;
@@ -356,19 +418,11 @@ begin
            and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
         union all
         -- Los ids que un retiro todavía no borró, o no pudo borrar: el turno ya se crea con otro.
-        select (select ti.id
-                  from public.tenant_integrations ti
-                 where ti.tenant_id = r.tenant_id
-                   and ti.integration_type = 'google_calendar'
-                   and ti.professional_id = r.professional_id),
-               e.event_id,
-               r.professional_id,
-               e.event_id
-          from public.calendar_retiro_eventos e
-          join public.calendar_retiros r on r.id = e.retiro_id and r.tenant_id = e.tenant_id
-          join public.bookings b on b.tenant_id = e.tenant_id and b.id = e.booking_id
-         where e.tenant_id = p_tenant_id
-           and (p_end_customer_id is null or b.end_customer_id = p_end_customer_id)
+        select c.integration_id, c.event_id, c.professional_id, c.event_id
+          from public.calendar_eventos_en_retiros(p_tenant_id, p_end_customer_id) c
+         -- De un retiro pendiente sin conexión que lo alcance no se anota nada todavía: lo borra el retiro y, si no
+         -- puede, se anota al cerrarse. Al purgar el negocio sale todo: los retiros se van con él.
+         where p_end_customer_id is null or c.estado <> 'pendiente' or c.integration_id is not null
       ) x
      where x.integ is not null
         or x.guardado is not null
@@ -376,5 +430,156 @@ begin
                      from public.calendar_conexiones c
                     where c.tenant_id = p_tenant_id and c.professional_id = x.profesional)
      order by 2, 1;
+end
+$$;
+
+-- Como en 20260103004600, anotando lo que los retiros de Calendar no borraron.
+create or replace function public.anonymize_end_customer_core(p_id uuid, p_actor_type text, p_actor_id uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_caller_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid;
+  v_tenant_id uuid;
+  v_cancelados integer;
+  v_canal_chat text;
+  v_identificador_chat text;
+  v_hash text;
+  v_pedido_canal text := nullif(current_setting('app.requesting_channel', true), '');
+  v_pedido_id text := nullif(current_setting('app.requesting_channel_user_id', true), '');
+begin
+  if p_actor_type is null or p_actor_type not in ('bot', 'staff', 'web', 'platform_admin', 'system') then
+    raise exception 'actor_type no autorizado para anonimizar' using errcode = 'insufficient_privilege';
+  end if;
+
+  if p_actor_type in ('platform_admin', 'system') then
+    select ec.tenant_id
+      into v_tenant_id
+      from public.end_customers ec
+     where ec.id = p_id
+       for update;
+    if not found then
+      raise exception 'end_customer inexistente' using errcode = 'no_data_found';
+    end if;
+  else
+    -- NULL <> tenant no dispararía la excepción (NULL se trata como false en un IF): se exige no nulo
+    if v_caller_tenant is null then
+      raise exception 'tenant mismatch: contexto de tenant requerido' using errcode = 'insufficient_privilege';
+    end if;
+    select ec.tenant_id
+      into v_tenant_id
+      from public.end_customers ec
+     where ec.id = p_id and ec.tenant_id = v_caller_tenant
+       for update;
+    if not found then
+      raise exception 'tenant mismatch: end_customer inexistente o de otro tenant'
+        using errcode = 'insufficient_privilege';
+    end if;
+  end if;
+
+  -- El canal de chat (telegram o whatsapp) de la persona vive en canales_cliente. La ficha guarda un único
+  -- pseudónimo: el del canal desde el que se pidió el borrado (el bot lo informa en app.requesting_channel y
+  -- app.requesting_channel_user_id, y solo vale si ese canal es de esta ficha), para que el recontacto funcione desde
+  -- esa cuenta; sin ese dato, el de Telegram y, si no, el más antiguo.
+  select cc.canal, cc.identificador
+    into v_canal_chat, v_identificador_chat
+    from public.canales_cliente cc
+   where cc.tenant_id = v_tenant_id
+     and cc.end_customer_id = p_id
+     and cc.canal in ('telegram', 'whatsapp')
+   order by (cc.canal = v_pedido_canal and cc.identificador = v_pedido_id) desc,
+            (cc.canal = 'telegram') desc, cc.created_at, cc.id
+   limit 1;
+
+  -- Sin la clave HMAC en Vault (o con más de una) pseudonymize_channel_user devuelve NULL: falla cerrada, antes de
+  -- tocar nada, en vez de anonimizar sin dejar el pseudónimo.
+  if v_identificador_chat is not null then
+    v_hash := public.pseudonymize_channel_user(v_tenant_id, v_canal_chat, v_identificador_chat);
+    if v_hash is null then
+      raise exception 'no se pudo calcular el pseudónimo del canal: falta la clave en Vault o hay más de una'
+        using errcode = 'check_violation';
+    end if;
+  end if;
+
+  -- Idempotente: sin canal de chat (ya anonimizado o sin canal) se conserva el pseudónimo que ya tuviera.
+  update public.end_customers ec
+     set phone = null,
+         name = null,
+         email = null,
+         politica_version = null,
+         politica_aceptada_at = null,
+         extra_data = '{}'::jsonb,
+         deleted_at = coalesce(ec.deleted_at, now()),
+         channel_user_hash = coalesce(v_hash, ec.channel_user_hash)
+   where ec.id = p_id;
+
+  -- Los eventos que un retiro de Calendar no pudo borrar siguen con el nombre: quedan anotados para limpiar.
+  perform public.calendar_anotar_sin_borrar(v_tenant_id, p_id);
+
+  -- copias de PII fuera de end_customers (§2.10)
+
+  -- datos del pagador en el payload crudo del webhook (de los bookings y packs del cliente);
+  -- provider_payment_id y el resto del payload se conservan: permiten consultar el pago en Mercado Pago
+  update public.payments p
+     set webhook_payload = (((p.webhook_payload - 'payer') #- '{additional_info,payer}') #- '{card,cardholder}')
+   where p.tenant_id = v_tenant_id
+     and p.webhook_payload is not null
+     and ((p.payable_type = 'booking_deposit'
+           and p.payable_id in (select b.id from public.bookings b
+                                 where b.tenant_id = v_tenant_id and b.end_customer_id = p_id))
+          or (p.payable_type = 'booking_pack'
+              and p.payable_id in (select bp.id from public.booking_packs bp
+                                    where bp.tenant_id = v_tenant_id and bp.end_customer_id = p_id)));
+
+  update public.notifications_log nl
+     set last_error = null
+   where nl.end_customer_id = p_id and nl.tenant_id = v_tenant_id;
+
+  -- avisos pendientes de enviar (notification_outbox): se borran, no se anonimizan; la anonimización los descarta
+  delete from public.notification_outbox o
+   where o.end_customer_id = p_id and o.tenant_id = v_tenant_id;
+
+  -- sesiones de todos los canales de chat de la ficha (con el identificador en claro), antes de borrar los canales
+  delete from public.bot_sessions bs
+   using public.canales_cliente cc
+   where cc.tenant_id = v_tenant_id
+     and cc.end_customer_id = p_id
+     and bs.tenant_id = v_tenant_id
+     and bs.channel = cc.canal
+     and bs.channel_user_id = cc.identificador;
+
+  -- canales de la ficha (canales_cliente): guardan el identificador en claro (p. ej. el id de Telegram), así que se
+  -- borran; la unicidad (tenant, canal, identificador) queda libre
+  delete from public.canales_cliente cc
+   where cc.end_customer_id = p_id and cc.tenant_id = v_tenant_id;
+
+  -- acceso web: las sesiones de la ficha y los códigos que se pidieron para ella
+  delete from public.sesiones_web sw
+   where sw.tenant_id = v_tenant_id and sw.end_customer_id = p_id;
+  delete from public.codigos_web cw
+   where cw.tenant_id = v_tenant_id and cw.end_customer_id = p_id;
+
+  -- turnos futuros pendientes: se cancelan y liberan el horario (decisión de §3.5). La sesión del pack, si
+  -- usaban una, la devuelve el trigger AFTER UPDATE de bookings, nunca esta función. Los confirmed quedan:
+  -- el dashboard los muestra "sin cliente identificable" (end_customers.deleted_at).
+  update public.bookings b
+     set status = 'cancelled',
+         pending_expires_at = null
+   where b.tenant_id = v_tenant_id
+     and b.end_customer_id = p_id
+     and b.status = 'pending'
+     and lower(b.time_range) > now();
+  get diagnostics v_cancelados = row_count;
+
+
+  -- constancia del borrado: fecha, actor y campos, sin retener ningún valor original
+  perform public.audit_log_append(
+    v_tenant_id, p_actor_type, p_actor_id, 'anonymize_end_customer', 'end_customers', p_id,
+    jsonb_build_object('fields_anonymized',
+      jsonb_build_array('phone', 'name', 'email', 'extra_data', 'channel_user_id', 'politica_version',
+                        'politica_aceptada_at', 'payments.payer', 'notifications_log.last_error',
+                        'notification_outbox', 'canales_cliente', 'sesiones_web', 'codigos_web'),
+      'bookings_cancelled', v_cancelados));
 end
 $$;
