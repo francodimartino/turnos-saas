@@ -374,3 +374,56 @@ describe.each([...AVISOS, ["la vuelta a la pestaña", async () => act(() => (mos
     });
   },
 );
+
+/** Las dos formas en que una pestaña abierta se entera de que su cuenta dejó de administrar. */
+const PERDIDAS_DEL_ROL: [string, () => Promise<unknown>][] = [
+  [
+    "al renovar el acceso vencido",
+    async () => {
+      retener = (clave) => (clave === "GET /tenants" ? Promise.resolve(SIN_SESION) : null);
+      await act(async () => void (await solicitar("/tenants").catch(() => undefined)));
+      retener = () => null;
+    },
+  ],
+  [
+    "al volver a ingresar en otra pestaña",
+    async () => {
+      await (await segundaPestana()).ingresar("ana");
+      await llegaElAviso();
+    },
+  ],
+];
+
+describe.each(PERDIDAS_DEL_ROL)("la cuenta pierde el rol con la pestaña abierta y se entera %s", (_como, perderElRol) => {
+  it.each([...AVISOS, ["la vuelta a la pestaña", async () => act(() => (mostrar("hidden"), mostrar("visible")))]] as const)(
+    "avisado por %s de que ingresó otra sin segundo factor, no queda el botón que le cerraría la sesión",
+    async (_via, avisar) => {
+      render(
+        <MemoryRouter>
+          <ProveedorSesion>
+            <Routes>
+              <Route path="/login" element={<p>Ingreso</p>} />
+              <Route element={<RutaProtegida />}>
+                <Route index element={<Pantalla />} />
+              </Route>
+            </Routes>
+          </ProveedorSesion>
+        </MemoryRouter>,
+      );
+      await enPantalla("ana");
+      ajenas = ["ana"];
+      await perderElRol();
+      await screen.findByRole("heading", { name: "Sin acceso" });
+
+      const otra = await segundaPestana();
+      faltaMfa = true;
+      await otra.ingresar("berta");
+      await avisar();
+
+      expect(await screen.findByText("Ingreso")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Cerrar sesión" })).not.toBeInTheDocument();
+      expect(cuantas("POST /auth/logout")).toBe(0);
+      expect(quien).toBe("berta");
+    },
+  );
+});
