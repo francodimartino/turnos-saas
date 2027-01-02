@@ -115,7 +115,8 @@ update public.professionals set is_active = false where id = '00000000-0000-0000
 select is((select count(*) from pg_temp.pendientes(2) where conexion is null), 2::bigint,
   'retirar la cuenta nueva no los resuelve');
 do $$ begin perform pg_temp.cerrar_retiros(); end $$;
-select is((select count(*) from pg_temp.pendientes(2) where conexion is null), 2::bigint,
-  'ni al cerrarse ese retiro');
+-- Ese retiro tampoco borra: suma el id que el turno tenía en la cuenta nueva, que ya no está conectada.
+select is((select count(*) from pg_temp.pendientes(2) where conexion is null), 3::bigint,
+  'ni al cerrarse ese retiro, que anota el suyo');
 select * from finish();
 rollback;

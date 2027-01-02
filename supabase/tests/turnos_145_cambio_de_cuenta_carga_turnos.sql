@@ -34,13 +34,15 @@ select ('00000000-0000-0000-0000-0000014500f' || t)::uuid, ('00000000-0000-0000-
 
 create function pg_temp.turno(p_n int, p_perfil int, p_inicio timestamptz, p_estado text, p_negocio int default 1)
 returns void language sql as $$
-  insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status)
+  insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                               pending_expires_at)
   values (('00000000-0000-0000-0000-000001450' || lpad(p_n::text, 3, '0'))::uuid,
           ('00000000-0000-0000-0000-0000014500a' || p_negocio)::uuid,
           ('00000000-0000-0000-0000-0000014500f' || p_negocio)::uuid,
           ('00000000-0000-0000-0000-0000014500e' || p_negocio)::uuid,
           ('00000000-0000-0000-0000-0000014500b' || p_perfil)::uuid,
-          tstzrange(p_inicio, p_inicio + interval '30 minutes'), p_estado)
+          tstzrange(p_inicio, p_inicio + interval '30 minutes'), p_estado,
+          case when p_estado = 'pending' then now() + interval '1 hour' end)
 $$;
 
 -- A1: dos confirmados futuros (1 y 2) y uno de cada caso que no va; A2 y el negocio B, uno confirmado cada uno.
