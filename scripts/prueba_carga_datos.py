@@ -192,5 +192,7 @@ async def contar_superpuestos(archivo: Path, negocios: list[Negocio]) -> int:
     conn = await _conectar(leer_entorno(archivo))
     try:
         return int(await conn.fetchval(SQL_SUPERPUESTOS, [n.tenant_id for n in negocios]))
+    except Exception as error:
+        raise ErrorCarga(f"No se pudieron contar las dobles reservas en la base ({type(error).__name__}).") from None
     finally:
         await conn.close()

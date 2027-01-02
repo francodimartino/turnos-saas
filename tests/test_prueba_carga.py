@@ -6,9 +6,11 @@ import json
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
+from turnos_proteccion_login import ConfigIp, ip_real
 from web_backend import cookie_sesion, politica
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -153,7 +155,7 @@ def _informe_bueno(**cambios):
     registro = carga.Registro()
     for recorrido in carga.RECORRIDOS:
         registro.mediciones += [carga.Medicion(recorrido, 100.0, carga.OK)] * 100
-    datos = {"registro": registro, "segundos": 10.0, "contiendas": [1] * 20, "dobles": 0}
+    datos = {"registro": registro, "segundos": 10.0, "contiendas": [carga.Contienda(1, 9)] * 20, "dobles": 0}
     datos.update(cambios)
     return carga.Resultado(**datos)
 
@@ -164,7 +166,7 @@ def test_un_resultado_sano_pasa():
 
 def test_una_doble_reserva_falla():
     assert "dobles reservas" in " ".join(carga.incumplimientos(_informe_bueno(dobles=1)))
-    assert "dobles reservas" in " ".join(carga.incumplimientos(_informe_bueno(contiendas=[1] * 19 + [2])))
+    assert "dobles reservas" in " ".join(carga.incumplimientos(_informe_bueno(contiendas=[carga.Contienda(2, 8)])))
 
 
 def test_los_429_no_son_errores_pero_los_errores_si():
@@ -188,13 +190,24 @@ def test_un_recorrido_sin_ningun_exito_falla():
     assert carga.VER_AGENDA in " ".join(carga.incumplimientos(resultado))
 
 
-def test_sin_contiendas_con_ganador_no_se_da_por_verificado():
-    assert "contiendas" in " ".join(carga.incumplimientos(_informe_bueno(contiendas=[])))
-    assert "contiendas" in " ".join(carga.incumplimientos(_informe_bueno(contiendas=[0] * 5 + [1] * 5)))
+@pytest.mark.parametrize(
+    "contiendas",
+    [
+        [],
+        [carga.Contienda(0, 10)],  # nadie tomó el horario
+        [carga.Contienda(1, 0)],  # uno lo tomó y nadie más llegó a competir (429 o error)
+        [carga.Contienda(1, 9)] * 19 + [carga.Contienda(1, 0)],
+    ],
+)
+def test_una_contienda_sin_ganador_y_sin_rival_no_cumple(contiendas):
+    assert "contiendas" in " ".join(carga.incumplimientos(_informe_bueno(contiendas=contiendas)))
 
 
-def test_poco_caudal_falla():
-    assert "pedidos por segundo" in " ".join(carga.incumplimientos(_informe_bueno(segundos=10_000.0)))
+def test_el_caudal_cuenta_solo_los_pedidos_atendidos():
+    resultado = _informe_bueno(segundos=1000.0)
+    resultado.registro.mediciones += [carga.Medicion(carga.RESERVAR, 1.0, carga.TOPE)] * 50_000
+    assert "atendidos por segundo: 0.5" in " ".join(carga.incumplimientos(resultado))
+    assert "(0.5 pedidos atendidos por segundo" in carga.informe(resultado)
 
 
 def test_el_informe_cuenta_los_429_aparte():
@@ -215,9 +228,10 @@ class Falso:
         self.sin_control = sin_control
         self.tomados: set[tuple[str, str]] = set()
         self.pedidos: list[httpx.Request] = []
-        self.primera_del_horario: set[tuple[str, str]] = set()
+        self.candados: set[tuple[str, str]] = set()
+        self.rechazos_por_candado = 0
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.pedidos.append(request)
         ruta = request.url.path
         if ruta == "/health":
@@ -227,13 +241,17 @@ class Falso:
         if ruta.endswith("/huecos"):
             return httpx.Response(200, json={"huecos": HUECOS})
         if ruta.endswith("/reservas"):
-            cuerpo = json.loads(request.content)
-            horario = (cuerpo["profesional_id"], cuerpo["inicio"])
-            if horario not in self.primera_del_horario:
-                self.primera_del_horario.add(horario)
+            candado = (ruta, request.headers.get("x-forwarded-for", "la del socket"))
+            if candado in self.candados:
+                self.rechazos_por_candado += 1
                 return httpx.Response(429, json={"detail": {"codigo": "reintentar_reserva"}})
-            return self._tomar(horario)
+            self.candados.add(candado)
+            await asyncio.sleep(0.01)  # mientras tanto llegan los demás pedidos
+            self.candados.discard(candado)
+            cuerpo = json.loads(request.content)
+            return self._tomar((cuerpo["profesional_id"], cuerpo["inicio"]))
         if ruta == "/turnos":
+            await asyncio.sleep(0.05)  # el panel llega después que la web: si no, ganaría siempre él
             cuerpo = json.loads(request.content)
             return self._tomar((cuerpo["professional_id"], cuerpo["start_at"]))
         return httpx.Response(200, json={})
@@ -262,22 +280,92 @@ def _negocios(cantidad=2):
     ]
 
 
-def _correr(falso: Falso):
+def _correr(falso: Falso, negocios: int = 2, contiendas: int = 2):
     plan = carga.Plan(
-        web_url=WEB, panel_url=PANEL, negocios=2, duracion=0.3, contiendas=2, transporte=httpx.MockTransport(falso)
+        web_url=WEB,
+        panel_url=PANEL,
+        negocios=negocios,
+        duracion=0.3,
+        contiendas=contiendas,
+        transporte=httpx.MockTransport(falso),
     )
-    return asyncio.run(carga.recorrer(plan, _negocios()))
+    return asyncio.run(carga.recorrer(plan, _negocios(negocios)))
 
 
 def test_los_recorridos_pasan_y_solo_hay_un_ganador_por_horario():
     falso = Falso()
     resultado = _correr(falso)
-    assert resultado.contiendas == [1, 1, 1, 1]
+    assert [c.ganadores for c in resultado.contiendas] == [1, 1, 1, 1]
+    assert all(c.comprobada for c in resultado.contiendas)
     assert resultado.dobles == 0
     exitos = {m.recorrido for m in resultado.registro.mediciones if m.resultado == carga.OK}
     assert set(carga.RECORRIDOS) <= exitos
-    assert any(m.resultado == carga.TOPE for m in resultado.registro.mediciones)
     assert {p.url.host for p in falso.pedidos} == {"127.0.0.1"}
+
+
+def test_los_rivales_por_un_horario_no_comparten_origen():
+    falso = Falso()
+    _correr(falso)
+    reservas = [p for p in falso.pedidos if p.url.path.endswith("/reservas")]
+    origenes = [p.headers["x-forwarded-for"] for p in reservas]
+    assert len(set(origenes)) == len(origenes)
+    assert falso.rechazos_por_candado == 0
+    # y el web-backend, con la cabecera configurada, los cuenta como orígenes distintos
+    ip = ConfigIp(header="x-forwarded-for")
+    assert len({ip_real(SimpleNamespace(headers=p.headers, client=None), ip) for p in reservas}) == len(reservas)
+
+
+def test_con_un_solo_origen_el_candado_deja_los_horarios_sin_comprobar(monkeypatch):
+    monkeypatch.setattr(carga, "ip_de_cliente", lambda _numero: "10.0.0.1")
+    monkeypatch.setattr(carga, "REINTENTOS_RESERVA", 0)
+    monkeypatch.setattr(carga, "MAX_SESIONES_PANEL", 0)
+    falso = Falso()
+    resultado = _correr(falso)
+    assert falso.rechazos_por_candado > 0
+    assert "contiendas" in " ".join(carga.incumplimientos(resultado))
+
+
+def test_los_negocios_sin_panel_tambien_tienen_competencia():
+    resultado = _correr(Falso(), negocios=carga.MAX_SESIONES_PANEL + 2, contiendas=1)
+    assert len(resultado.contiendas) == carga.MAX_SESIONES_PANEL + 2
+    assert all(c.comprobada for c in resultado.contiendas)
+
+
+@pytest.mark.parametrize("cuerpo", [{}, {"huecos": [{}]}, {"huecos": None}, []])
+def test_horarios_con_forma_inesperada_terminan_con_codigo_2(cuerpo, monkeypatch, capsys):
+    falso = Falso()
+
+    async def servidor(request):
+        if request.url.path.endswith("/huecos"):
+            return httpx.Response(200, json=cuerpo)
+        return await falso(request)
+
+    async def ejecutar(plan):
+        plan.transporte, plan.duracion = httpx.MockTransport(servidor), 0.3
+        return await carga.recorrer(plan, _negocios())
+
+    monkeypatch.setattr(carga, "ejecutar", ejecutar)
+    assert carga.main([]) == 2
+    assert "forma inesperada" in capsys.readouterr().err
+
+
+def test_un_error_de_la_base_al_contar_no_muestra_el_detalle(tmp_path, monkeypatch):
+    class _BaseRota:
+        async def fetchval(self, *_args):
+            raise RuntimeError("detalle con clave-inventada")
+
+        async def close(self):
+            pass
+
+    async def conectar(_env):
+        return _BaseRota()
+
+    monkeypatch.setattr(carga.datos, "_conectar", conectar)
+    archivo = tmp_path / ".env.local"
+    archivo.write_text("DB_OWNER_URL=x\nSUPABASE_SERVICE_ROLE_KEY=x\n", encoding="utf-8")
+    with pytest.raises(carga.datos.ErrorCarga) as error:
+        asyncio.run(carga.datos.contar_superpuestos(archivo, _negocios()))
+    assert "RuntimeError" in str(error.value) and "clave-inventada" not in str(error.value)
 
 
 def test_detecta_un_servidor_que_deja_reservar_dos_veces():

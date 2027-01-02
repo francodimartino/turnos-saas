@@ -334,6 +334,9 @@ def test_el_web_backend_local_arranca_con_lo_que_le_pasa_el_compose(local):
     config = WebConfig.desde_entorno(entorno)
     assert config.web_origin == local.ORIGEN_WEB
     assert config.turnstile_secret == ""  # sin captcha: origen de esta máquina
+    # cada cliente de la prueba de carga llega con su IP; solo la web de reservas la toma de la cabecera
+    assert config.ip.header == "x-forwarded-for"
+    assert "LOGIN_IP_HEADER" not in servicios["dashboard-backend"]["environment"]
     # no hay correo local: el proveedor apunta al propio contenedor y no sale ningún pedido
     assert "api.resend.com:127.0.0.1" in servicios["web-backend"]["extra_hosts"]
     assert local.generar_env(_status(), env)["WEB_CLAVE_HMAC"] == env["WEB_CLAVE_HMAC"]

@@ -108,6 +108,8 @@ services:
       SUPABASE_URL: ${SUPABASE_URL}
       WEB_ORIGIN: ${WEB_ORIGIN}
       WEB_CLAVE_HMAC: ${WEB_CLAVE_HMAC}
+      # Solo en local (puerto en 127.0.0.1): la prueba de carga le da a cada cliente simulado su propia IP.
+      LOGIN_IP_HEADER: X-Forwarded-For
       RESEND_API_KEY: sin-correo-en-local
       EMAIL_REMITENTE: no-responder@agendemos.ar
       SENTRY_DSN: ${SENTRY_DSN}
