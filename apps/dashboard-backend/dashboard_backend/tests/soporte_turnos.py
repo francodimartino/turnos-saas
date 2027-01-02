@@ -109,6 +109,8 @@ class ConnTurnos(ConnFalsa):
         self.notas: dict[uuid.UUID, str] = {}
         # Turno -> cuántos enlaces privados tiene sin revocar.
         self.enlaces: dict[uuid.UUID, int] = {}
+        # Profesionales dados de baja; el resto atiende.
+        self.inactivos: set[uuid.UUID] = set()
 
     def _ficha(self, cliente):
         if cliente in self.fichas:
@@ -166,6 +168,12 @@ class ConnTurnos(ConnFalsa):
                 return None
             fila["start_at"], fila["end_at"] = args[2], args[3]
             return {"id": args[1]}
+        if sql == t.SQL_BLOQUEAR_QUIEN_ATIENDE:
+            self.ejecutado.append((sql, args))
+            fila = self.turnos.get(args[1])
+            if fila is None or fila["tenant_id"] != args[0]:
+                return None
+            return {"id": fila["professional_id"], "is_active": fila["professional_id"] not in self.inactivos}
         if sql == t.SQL_TURNO:
             self.ejecutado.append((sql, args))
             fila = self.turnos.get(args[1])

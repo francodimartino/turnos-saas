@@ -309,7 +309,8 @@ la alerta de lectura masiva.
 - **`extra_data`:** solo acepta las claves que el tenant declara en `tenants.settings.end_customer_extra_fields`
   (lista de claves o de `{"key": ..., "label": ...}`); sin configuración solo se acepta `{}`. Valores escalares.
 - **Calendario:** segunda transacción, tras el COMMIT del borrado: `calendar_scrub_targets` + `anonimizar_eventos`. Cada
-  evento no limpiado queda en `audit_log` como `calendar_scrub_failed` con `{"event_id", "motivo"}` (sin PII). Si Google
+  evento no limpiado queda en `audit_log` como `calendar_scrub_failed` con `{"event_id", "motivo"}` y, si se conoce la conexión,
+  `integration_id` (sin PII). Si Google
   no está configurado (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`,
   `CALENDAR_OAUTH_STATE_SECRET`) el motivo es `configuracion_calendar` y el borrado no se rompe. Se emite además el log
   estructurado `anonymize_end_customer` (solo ids y conteos).
@@ -323,12 +324,12 @@ la alerta de lectura masiva.
 | `GET /turnos?desde=&hasta=&estado=&professional_id=&cambio_pendiente=` | `view_bookings` | Turnos que se superponen con el rango (fechas con zona horaria), vía `turnos_queries`. Con `cambio_pendiente=true` solo los que tienen un cambio de horario por resolver (vigente, o vencido que el job todavía no revirtió) y el rango es opcional; sin esa marca `desde` y `hasta` son obligatorios (422 `rango_requerido`). Cada turno trae `starts_at_propuesto`, `ends_at_propuesto` y `cambio_pendiente_expira_at` (nulos si no hay cambio), `recordatorio_enviado` y `cliente_confirmo`; nunca las notas. |
 | `GET /turnos/{id}` | `view_bookings` | Detalle, con `recordatorio_enviado`, `cliente_confirmo` y las `notas` internas de la ficha. 404 si no existe o es de otro tenant. Abrirlo cuenta para la alerta de lectura masiva (§6.3 de `ARCHITECTURE.md`); el listado de turnos no. |
 | `POST /turnos` | `approve_bookings` y `view_bookings` | Alta del negocio: nace `confirmed`, dura lo que el servicio; `booking_pack_id` opcional consume una sesión. |
-| `POST /turnos/{id}/aprobar`, `/rechazar` | `view_bookings`, y además `approve_bookings` o ser el profesional vinculado (`professionals.tenant_user_id`) | `pending` a `confirmed` / `cancelled`. `/rechazar` admite un cuerpo opcional `{motivo}`: hasta 200 caracteres y sin caracteres de control (422 si no cumple). El cliente lo ve en el aviso y en sus turnos de la web. |
-| `POST /turnos/{id}/cambio/aprobar`, `/rechazar` | `approve_bookings` y `view_bookings` (el profesional vinculado solo no alcanza) | Resuelven con `turnos_dominio` el cambio de horario que pidió el cliente: aprobar mueve el turno al horario propuesto, rechazar conserva el original (también si ya venció). Dejan `audit_log` (`booking_change_approved` / `booking_change_rejected`) y encolan, en la misma transacción, el aviso `cambio_horario_aprobado` / `cambio_horario_rechazado` al cliente por la regla única de canales; tras el COMMIT se sincroniza Calendar y se envía solo si la ficha tiene un único Telegram verificado (si no, `aviso: pendiente_de_envio`). Errores: 404 `turno_no_encontrado`, 409 `cambio_no_pendiente` (sin cambio o ya resuelto), 409 `cambio_vencido` (venció o el turno ya empezó; solo se puede rechazar), 409 `horario_ocupado` (el horario nuevo lo ocupó otro turno) y 409 `operacion_concurrente`. |
+| `POST /turnos/{id}/aprobar`, `/rechazar` | `view_bookings`, y además `approve_bookings` o ser el profesional vinculado (`professionals.tenant_user_id`) | `pending` a `confirmed` / `cancelled`. Aprobar un turno de quien ya no atiende da 409 `turno_sin_quien_lo_atienda`. `/rechazar` admite un cuerpo opcional `{motivo}`: hasta 200 caracteres y sin caracteres de control (422 si no cumple). El cliente lo ve en el aviso y en sus turnos de la web. |
+| `POST /turnos/{id}/cambio/aprobar`, `/rechazar` | `approve_bookings` y `view_bookings` (el profesional vinculado solo no alcanza) | Resuelven con `turnos_dominio` el cambio de horario que pidió el cliente: aprobar mueve el turno al horario propuesto (409 `turno_sin_quien_lo_atienda` si quien atiende ya no atiende), rechazar conserva el original (también si ya venció). Dejan `audit_log` (`booking_change_approved` / `booking_change_rejected`) y encolan, en la misma transacción, el aviso `cambio_horario_aprobado` / `cambio_horario_rechazado` al cliente por la regla única de canales; tras el COMMIT se sincroniza Calendar y se envía solo si la ficha tiene un único Telegram verificado (si no, `aviso: pendiente_de_envio`). Errores: 404 `turno_no_encontrado`, 409 `cambio_no_pendiente` (sin cambio o ya resuelto), 409 `cambio_vencido` (venció o el turno ya empezó; solo se puede rechazar), 409 `horario_ocupado` (el horario nuevo lo ocupó otro turno) y 409 `operacion_concurrente`. |
 | `POST /turnos/{id}/cancelar` | `approve_bookings` y `view_bookings` | `pending` o `confirmed` a `cancelled` (nunca DELETE). |
 | `POST /turnos/cancelar-por-email` `{email, confirmar, cantidad_esperada, motivo}` | `approve_bookings` y `view_bookings` | Cancela en bloque los turnos futuros (`pending` o `confirmed`) de la ficha del negocio con ese email. Sin `confirmar` solo cuenta (`cantidad`); para confirmar exige `motivo` y la `cantidad_esperada` de la vista previa (409 `cantidad_distinta` si cambió). Hasta 50 por pedido (`restantes` dice cuántos faltan); un turno que otra operación ya cerró se omite. Deja `booking_cancelled` por turno y `bookings_cancelled_in_bulk` con el motivo, y encola el aviso `turno_cancelado` como la cancelación individual, pero **un solo aviso por cliente** con todos los turnos que se le cancelaron en el pedido (no uno por turno). Un email sin ficha cuenta cero (200). Errores: 422 `email_invalido`, `motivo_requerido`, `motivo_invalido`, `confirmacion_requerida`. |
 | `POST /turnos/{id}/enlace/anular` | `approve_bookings` y `view_bookings` | Revoca el enlace privado del turno: el que tenía el cliente responde como uno inexistente y el próximo mensaje lleva uno nuevo. No cambia el turno ni avisa. El detalle (`GET /turnos/{id}`) dice en `enlace_en_uso` si hay uno que todavía sirve. |
-| `POST /turnos/{id}/mover` `{start_at}` | `approve_bookings` y `view_bookings` | Solo `confirmed`: actualiza el `time_range` del mismo turno, misma duración. |
+| `POST /turnos/{id}/mover` `{start_at}` | `approve_bookings` y `view_bookings` | Solo `confirmed`: actualiza el `time_range` del mismo turno, misma duración. De quien ya no atiende, 409 `turno_sin_quien_lo_atienda`. |
 | `POST /turnos/{id}/completar` | `approve_bookings` y `view_bookings` | `confirmed` a `completed`. |
 | `GET /packs?end_customer_id=`, `POST /packs` | `view_bookings` / `approve_bookings` | Lista y asignación (`origin='manual_grant'` siempre). |
 
@@ -361,7 +362,7 @@ Todas exigen `approve_bookings` **y** `view_bookings`; sin alguno de los dos, 40
 
 | Método y ruta | Cuerpo | Resultado |
 |---|---|---|
-| `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`). |
+| `POST /mensajes/borradores/recordatorio` | `{booking_id}` | `{tipo, end_customer_id, customer_name, customer_phone, texto, enlace, whatsapp_url, booking_id, aviso_hueco_id, start_at}` con el enlace privado del turno. Solo turnos `confirmed` sin empezar (409 `turno_no_vigente`), con quien lo atienda (409 `turno_sin_quien_lo_atienda`) y sin un cambio de horario vigente (409 `turno_con_cambio_pendiente`). |
 | `POST /mensajes/borradores/cambio` | `{booking_id}` | Igual, para turnos `pending` o `confirmed` sin empezar. |
 | `POST /mensajes/borradores/recuperacion` | `{end_customer_id}` | Igual, con la página de reservas del negocio (sin token). |
 | `POST /mensajes/borradores/hueco` | `{professional_id, start_at, end_at}` | `{borradores: [...], sin_telefono: [{end_customer_id, customer_name}], restantes}`: un aviso de hueco por persona compatible, de a 100 por pedido (primero quienes todavía no lo recibieron; `restantes` es cuántas de esas quedaron fuera). 409 `hueco_ocupado`, `hueco_no_ofrecible` o `sin_personas_en_espera`; 422 `rango_invalido`, y 422 `parametros_invalidos` con fechas fuera de los años 2000 a 2100. |
@@ -409,10 +410,13 @@ desde el dashboard, no Franco (§2.11.5).
 | `GET /calendar/callback?code&state` | Sin efecto: no lee `code` ni `state`, no toca la base ni llama a Google; solo redirige (303) a `DASHBOARD_ORIGIN/profesionales`. La conexión se completa por el `POST`. |
 | `POST /calendar/callback` `{code, state}` | Vuelta de Google: valida el `state`, canjea el código, guarda y responde JSON (`{resultado, profesional_id}`) o el error 4xx/5xx del resultado. |
 | `GET /profesionales/{id}/calendar` | `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`; nunca credenciales. `retiro` es el último retiro automático (`estado`: `pendiente`, `completo`, `vencido` o `sin_revocar`, este último cuando no se pudo revocar el permiso; `eventos_sin_borrar`, `desde`, `cerrado`) o `null`. |
-| `DELETE /profesionales/{id}/calendar` | Revoca el token en Google, desconecta y borra el secret de Vault; idempotente (`habia_conexion`). |
+| `DELETE /profesionales/{id}/calendar` | Desconecta y borra el secret de Vault, y deja la revocación del token en la cola del enviador; idempotente (`habia_conexion`). |
 
-- **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) maneja SU calendario sin
-  permisos extra. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
+- **Permiso:** el profesional vinculado (`professionals.tenant_user_id` = usuario de la sesión) ve y desconecta SU
+  calendario sin permisos extra; para conectarlo necesita `view_bookings` (403 `permiso_denegado` al iniciar y `sin_permiso` en el callback; el owner
+  lo tiene siempre).
+  Perder ese permiso, o dejar de ser owner, retira las conexiones que la cuenta ya no podría hacer; reemplazar una conexión
+  por otra cuenta de Google retira la anterior. Para el de otro profesional del tenant, **conectarlo o reemplazar su conexión** (iniciar y callback) exige
   owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el callback); **ver el estado y desconectarlo**
   exigen `manage_staff`. `puede_conectar` le dice al panel si la sesión puede conectarlo.
   Profesional de otro tenant o inexistente: 404.
@@ -427,9 +431,9 @@ desde el dashboard, no Franco (§2.11.5).
   `CALENDAR_OAUTH_ENTORNO` (`desarrollo` o `produccion`) y `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION` (client ids de
   producción separados por comas). En `produccion` el `GOOGLE_OAUTH_CLIENT_ID` tiene que estar en esa lista; en
   `desarrollo` no puede estar. Si no se cumple, la app no arranca y el error nombra la variable.
-- **Guardado y auditoría:** solo el `refresh_token`, vía `store_professional_integration` / `delete_professional_integration`
-  (sin escritura directa a `tenant_integrations`); esas funciones ya dejan `connect_google_calendar` /
-  `disconnect_google_calendar` en `audit_log`, por eso la ruta no audita de nuevo.
+- **Guardado y auditoría:** solo el `refresh_token`, vía `store_professional_integration` para conectar y
+  `desconectar_calendar_en_cola` para desconectar (sin escritura directa a `tenant_integrations`); esas funciones ya
+  dejan `connect_google_calendar` / `disconnect_google_calendar` en `audit_log`, por eso la ruta no audita de nuevo.
 - **Sin configurar Google** (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`,
   `CALENDAR_OAUTH_STATE_SECRET`, `CALENDAR_OAUTH_ENTORNO`, `GOOGLE_OAUTH_CLIENT_IDS_PRODUCCION`): iniciar y el callback responden 503 `calendar_no_configurado`; el estado informa
   `google_configurado: false` y desconectar sigue funcionando. La configuración se valida **al arrancar**: sin ninguna
@@ -447,27 +451,31 @@ desde el dashboard, no Franco (§2.11.5).
   `GOOGLE_OAUTH_REDIRECT_URI`, del mismo sitio, por lo que `COOKIE_SAMESITE=strict` la manda.
 - El canje del código con Google ocurre dentro de la transacción de la request (timeout de 10 s del cliente HTTP).
 - **Revocación en Google:** al desconectar un calendario, o al borrar un profesional que lo tenía conectado, la
-  transacción lee el `refresh_token` y borra la integración y su secret (con un lock por profesional, así dos pedidos
-  simultáneos no revocan dos veces). Recién después de confirmar la transacción se revoca el token en
-  `https://oauth2.googleapis.com/revoke`: si el borrado falla y se deshace, Google no se toca. El scope pedido es solo
-  `calendar.events`.
-- **Cuenta en varios negocios:** la conexión es por negocio y cada profesional conecta la suya. Revocar en Google anula
-  el permiso entero de esa cuenta de Google (también el token que use otro negocio), así que **no se revoca** mientras la
-  cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado, en cualquiera de sus negocios y aunque ahí esté
-  desactivada o el negocio suspendido (`cuenta_tiene_calendar_conectado()`): ahí solo se borran la integración y su
-  secret. Se revoca al desconectar la última. Si no se puede comprobar, no se revoca y queda como
-  revocación fallida (`error_inesperado`). Compara cuentas del panel, no de Google: dos cuentas del panel conectadas con la
-  misma cuenta de Google comparten el permiso.
+  transacción borra la integración y anota en `calendar_retiros` un retiro **sin eventos**
+  (`desconectar_calendar_en_cola`, con un lock por profesional: dos pedidos simultáneos anotan uno solo). El panel no
+  habla con Google: el enviador toma el retiro en su próxima vuelta, revoca el token en
+  `https://oauth2.googleapis.com/revoke` y borra el secret de Vault. Si el borrado falla y se deshace, no queda nada
+  anotado; si el proceso se reinicia después de confirmar, la revocación ya está en la cola. Desconectar no borra
+  eventos de Google, y ese retiro no aparece en `retiro` del estado. Los scopes pedidos son `calendar.events` y
+  `openid` (para saber qué cuenta de Google dio el permiso).
+- **Cuándo no se revoca:** la conexión es por negocio, pero revocar en Google anula el permiso entero de esa cuenta de
+  Google (también el token que use otro negocio). El enviador lo comprueba al ejecutar el retiro, no al anotarlo, y
+  **no revoca** mientras la cuenta que hizo la conexión o la vinculada al profesional tengan algún calendario conectado,
+  mientras otra conexión (o un retiro con eventos por borrar) de cualquier negocio use la misma cuenta de Google, o si
+  el mismo perfil volvió a conectar esa cuenta (o alguna de las dos cuentas de Google no se conoce). En esos casos solo
+  se borra el secret. Eso no se informa: la respuesta y la auditoría de la desconexión son las mismas se revoque o no.
+  No alcanza a las conexiones sin cuenta de Google guardada (`ARCHITECTURE.md` §7.1).
 - **Retiro automático:** al dar de baja una cuenta o un perfil, y al cambiar o quitar la cuenta de un perfil, la base
   retira la conexión y el enviador borra los eventos futuros y revoca (`ARCHITECTURE.md` §7.1).
 
 ### Operación: revocación que falló
 
-Si Google no responde (red caída, 400, 5xx), la desconexión local se completa igual y **no se reintenta
-automáticamente**: reintentar obligaría a guardar el token en una tabla aparte, justo lo que se quiere borrar. La
-falla queda en `audit_log` (también la de un retiro automático, con `motivo` `retiro`) y el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
+Si Google no responde bien (red caída, 5xx u otro error distinto de 400), la desconexión local ya está hecha y el
+enviador **reintenta** con espera creciente hasta 10 intentos o 24 horas. Un 400 no se reintenta: el enviador lo toma
+como un permiso ya revocado y cierra el retiro. Si se agotan, el retiro queda `sin_revocar`, se borra el secret, se reporta a
+Sentry y queda en `audit_log`; el permiso puede seguir vivo del lado de Google hasta que se quite a mano.
 
-- **Encontrar las fallas** (el `motivo` es `error_red`, `http_<estado>`, `error_inesperado` o `retiro`; nunca incluye el token):
+- **Encontrar las fallas** (nunca incluyen el token):
 
   ```sql
   select created_at, tenant_id, entity_id as profesional_id, metadata->>'motivo' as motivo
@@ -476,7 +484,6 @@ falla queda en `audit_log` (también la de un retiro automático, con `motivo` `
   order by created_at desc;
   ```
 
-  Los logs de la app traen la misma falla como `calendar_revocacion` con `resultado=revocacion_fallida`.
 - **Revocar a mano:** la persona dueña de la cuenta de Google entra a <https://myaccount.google.com/permissions>
   (Seguridad > Conexiones de terceros), elige la app del turnero y toca "Quitar acceso". Es la vía normal: el
   profesional puede quitar el acceso desde su propia cuenta cuando quiera. Quitar el acceso corta todas las conexiones
@@ -518,6 +525,8 @@ obligatoria). Emite: `login_ok`, `login_fallido` y `mfa_fallido` (las rutas `/au
 Calendar, almacenamiento y base). Las respuestas HTTP no cambian. Ver `dashboard_backend/eventos.py`.
 
 ## Pasar turnos a otra persona
+
+`GET /profesionales` suma en cada fila `turnos_sin_resolver` (turnos futuros de quien ya no atiende; `null` si atiende o sin `view_bookings` y `approve_bookings`) y `GET /hoy` la tarea `sin_atencion` `{cantidad, profesionales[{id, name}], primero_at}`, primera y fuera del máximo de tres, con esos mismos permisos.
 
 `GET /profesionales/{id}/turnos-futuros` y `POST /profesionales/{id}/turnos-futuros/pasar` (`reasignacion.py`, ARCHITECTURE.md §7.1). `POST /staff/{id}/desactivar` admite `{"deja_de_atender": true}`. El evento del calendario anterior queda anotado para borrarse en la transacción del traspaso, y un turno se pasa a lo sumo 5 veces por día (`tope_diario_de_traspasos`).
 

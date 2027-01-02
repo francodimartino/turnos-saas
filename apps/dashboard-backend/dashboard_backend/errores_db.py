@@ -9,7 +9,8 @@ debe terminar en 500.
   unique_violation (23505)            -> 409 `duplicado`
   exclusion_violation (23P01)         -> 409 `horario_ocupado` (doble reserva del profesional, §7.1)
   deadlock_detected (40P01), serialization_failure (40001) -> se reintenta la transacción (`reintentar_transaccion`);
-                                      si se agota, 409 `horario_ocupado`
+                                      si se agota, 409 `horario_ocupado` (o `conflicto_concurrente` donde no se
+                                      disputa un horario: los cambios que retiran un Google Calendar)
   not_null_violation (23502), clase 22 (datos fuera de rango/formato) -> 422 `valor_invalido`
 
 Cualquier otro error de Postgres (permisos, tabla inexistente...) no se traduce: es un fallo del servicio, no del
@@ -36,7 +37,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 from typing import TypeVar
 
 from asyncpg.exceptions import (
@@ -75,6 +76,7 @@ ESPERA_BASE_SEGUNDOS = 0.05
 
 _log = logging.getLogger("dashboard_backend.errores_db")
 T = TypeVar("T")
+Tx = TypeVar("Tx")
 
 
 CODIGO_SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
@@ -160,12 +162,15 @@ async def reintentar_transaccion(
     *,
     intentos: int = INTENTOS_POR_DEFECTO,
     espera: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    al_agotar: Callable[[], Exception] | None = horario_ocupado,
 ) -> T:
     """Corre una transacción completa y la repite si Postgres la abortó por deadlock (40P01) o serialización (40001).
 
     `operacion` debe abrir su propia transacción (cada intento arranca de cero, con ROLLBACK del anterior) y no
     producir efectos fuera de ella. Con la espera corta con jitter, dos pedidos que chocaron no vuelven a chocar
-    en lockstep. Si se agotan los intentos, el pedido compitió por el mismo horario con otro que ganó: 409.
+    en lockstep. Si se agotan los intentos se lanza `al_agotar()`: por defecto, 409 `horario_ocupado` (el pedido
+    compitió por el mismo horario con otro que ganó). Con `al_agotar=None` sube el error de la base, que la app responde
+    409 `conflicto_concurrente`: para lo que no es un horario.
     """
     for intento in range(1, intentos + 1):
         try:
@@ -173,6 +178,24 @@ async def reintentar_transaccion(
         except (DeadlockDetectedError, SerializationError) as e:
             _log.warning("transaccion_reintentada", extra={"sqlstate": e.sqlstate, "intento": intento})
             if intento == intentos:
-                raise horario_ocupado() from None
+                if al_agotar is None:
+                    raise
+                raise al_agotar() from None
             await espera(ESPERA_BASE_SEGUNDOS * intento * (1 + random.random()))  # noqa: S311 (jitter, no cripto)
     raise AssertionError("inalcanzable: intentos debe ser >= 1")
+
+
+async def repetir_si_la_base_corta(
+    abrir: Callable[[], AbstractAsyncContextManager[Tx]], operacion: Callable[[Tx], Awaitable[T]]
+) -> T:
+    """`operacion` en una transacción de `abrir`, entera otra vez si la base la corta por deadlock o serialización.
+
+    Para los cambios que retiran un Google Calendar, que pueden cruzarse con otra operación sobre el mismo calendario.
+    Agotados los intentos responde 409 `conflicto_concurrente`: nunca un éxito sin el cambio hecho.
+    """
+
+    async def intento() -> T:
+        async with abrir() as tx:
+            return await operacion(tx)
+
+    return await reintentar_transaccion(intento, al_agotar=None)

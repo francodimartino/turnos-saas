@@ -16,7 +16,7 @@
 --   4. los flujos reales de vencimiento, outbox, poda y resolución de slug siguen funcionando con ese dueño;
 --   5. aislamiento entre dos negocios con los roles reales de la app, con las tablas ya en manos de ese dueño.
 begin;
-select plan(71);
+select plan(73);
 
 select diag('dueño de las tablas: ' || r.rolname || ' (superuser=' || r.rolsuper || ', bypassrls=' || r.rolbypassrls || ')')
   from pg_roles r where r.oid = (select relowner from pg_class where oid = 'public.tenants'::regclass);
@@ -223,8 +223,10 @@ insert into definer_sin_cruce values
   ('borrar_claves_idempotencia_panel_de_ficha_anonimizada', 'Disparador sobre una ficha: borra las claves de idempotencia del panel que la mencionan, en su negocio.'),
   ('borrar_rechazos_de_ficha_anonimizada', 'Disparador sobre una ficha: borra los motivos de rechazo de sus turnos, en su negocio.'),
   ('borrar_resultados_de_cambio_de_ficha_anonimizada', 'Disparador sobre una ficha: borra el resultado de los pedidos de cambio de sus turnos, en su negocio.'),
+  ('desconectar_calendar_en_cola', 'Borra la conexión y anota su retiro en el negocio del contexto, que exige.'),
   ('calendar_registrar_fallo', 'La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto.'),
   ('calendar_turno_a_limpiar', 'Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista.'),
+  ('calendar_cerrar_limpiados', 'Cierra limpiezas de un negocio: el del contexto o, para la tarea de purga, uno que está por purgarse.'),
   ('cerrar_acceso_de_ficha_con_email_cambiado', 'Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio.'),
   ('outbox_destinatarios', 'La llaman funciones del outbox que exigen el contexto del negocio.'),
   ('podar_codigos_web_del_tenant', 'Disparador: poda por el negocio de la fila insertada.'),
@@ -233,6 +235,8 @@ insert into definer_sin_cruce values
   ('calendar_retiros_borrar_secret', 'Disparador al borrar un retiro: borra el secret de esa fila.'),
   ('professionals_baja_retira_calendar', 'Disparador sobre un profesional: retira la conexión de esa fila en su negocio.'),
   ('professionals_cambio_de_cuenta_retira_calendar', 'Disparador sobre un profesional: lee cuentas y retira la conexión solo en su negocio.'),
+  ('tenant_users_sin_permiso_retira_calendar', 'Disparador sobre una pertenencia: retira las conexiones de esa cuenta solo en su negocio.'),
+  ('tenant_user_permissions_sin_permiso_retira_calendar', 'Disparador sobre un permiso: retira las conexiones de esa cuenta solo en el negocio de la fila.'),
   ('bookings_evento_tras_retiro', 'Disparador sobre un turno: toca solo el retiro y la conexión de su negocio.'),
   ('tenant_users_conocer_identidad', 'Disparador sobre una pertenencia: lee de Auth solo la cuenta de esa fila y la guarda en ella.'),
   ('pseudonymize_channel_user', 'No lee tablas de negocios: solo calcula un hash con la clave de Vault.'),
@@ -510,6 +514,9 @@ select is(pg_temp.como_valor('dashboard_service',
 select set_config('app.current_tenant_id', '00000000-0000-0000-0000-000000009412', true);
 update public.professionals set tenant_user_id = '00000000-0000-0000-0000-0000000094b2'
  where id = '00000000-0000-0000-0000-000000009422';
+-- Quien conecta es la cuenta del perfil, que no es owner: pide ver turnos.
+insert into public.tenant_user_permissions (tenant_user_id, permission_key)
+values ('00000000-0000-0000-0000-0000000094b2', 'view_bookings');
 insert into public.tenant_integrations (tenant_id, integration_type, professional_id) values
   ('00000000-0000-0000-0000-000000009412', 'google_calendar', '00000000-0000-0000-0000-000000009422');
 insert into public.solicitudes_cambio_email (tenant_id, tenant_user_id, email_nuevo, token_hash, expira_at) values
@@ -599,6 +606,46 @@ select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-00000000941
 select is(pg_temp.como('dashboard_service', '00000000-0000-0000-0000-000000009411', '',
   $$select 1 from public.end_customers where tenant_id = '00000000-0000-0000-0000-000000009411'$$), 'ok 2',
   'dashboard_service: el negocio A sí ve sus fichas (control de los casos anteriores)');  -- 39
+
+-- El descarte de la plataforma lee los retiros: lo que quedó en una cuenta anterior figura sin conexión y así se
+-- descarta, aunque el turno guarde el id y el profesional tenga otra cuenta conectada.
+grant platform_admin to current_user with inherit false, set true;
+insert into public.tenants (id, name, slug) values ('00000000-0000-0000-0000-000000009414', 'D', 'fuerza-d');
+-- El disparador diferido del retiro corre al insertarlo, como al confirmar su transacción: antes de que exista la
+-- limpieza pendiente, y sin dejar eventos en cola que impidan devolver la propiedad de las tablas.
+set constraints public.calendar_retiros_toma_limpiezas immediate;
+do $$ begin
+  perform set_config('app.current_tenant_id', '00000000-0000-0000-0000-000000009414', true);
+  insert into public.professionals (id, tenant_id, name)
+  values ('00000000-0000-0000-0000-000000009424', '00000000-0000-0000-0000-000000009414', 'PD');
+  insert into public.services (id, tenant_id, name, duration_minutes, price)
+  values ('00000000-0000-0000-0000-000000009434', '00000000-0000-0000-0000-000000009414', 'Corte', 30, 100);
+  insert into public.end_customers (id, tenant_id) values ('00000000-0000-0000-0000-000000009445', '00000000-0000-0000-0000-000000009414');
+  insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                               google_calendar_event_id)
+  values ('00000000-0000-0000-0000-000000009455', '00000000-0000-0000-0000-000000009414', '00000000-0000-0000-0000-000000009445',
+          '00000000-0000-0000-0000-000000009434', '00000000-0000-0000-0000-000000009424',
+          tstzrange(now() - interval '3 days', now() - interval '3 days' + interval '30 minutes'),
+          'completed', 'fuerza-pasado');
+  insert into public.calendar_retiros
+    (tenant_id, professional_id, cuenta_google, estado, proximo_intento_at, vence_at)
+  values ('00000000-0000-0000-0000-000000009414', '00000000-0000-0000-0000-000000009424', 'vieja', 'completo', now(), now());
+  perform vault.create_secret('{}', 'fuerza-descarte');
+  insert into public.tenant_integrations (tenant_id, integration_type, professional_id, secret_id, config)
+  select '00000000-0000-0000-0000-000000009414', 'google_calendar', '00000000-0000-0000-0000-000000009424', s.id, '{"cuenta_google": "nueva"}'
+    from vault.secrets s where s.name = 'fuerza-descarte';
+  perform public.audit_log_append('00000000-0000-0000-0000-000000009414', 'system', null, 'calendar_scrub_pending', 'bookings',
+    '00000000-0000-0000-0000-000000009455',
+    jsonb_build_object('event_id', 'fuerza-pasado', 'motivo', 'cuenta_anterior'));
+  perform set_config('app.current_tenant_id', '', true);
+end $$;
+select is(pg_temp.como('platform_admin', '', '',
+  $$select public.discard_calendar_scrub('00000000-0000-0000-0000-000000009414', 'fuerza-pasado', 'no se puede alcanzar', null, true)$$), 'ok 1',
+  'platform_admin descarta la limpieza de una cuenta anterior');  -- +22
+select is(
+  (select count(*)::int from public.audit_log
+    where tenant_id = '00000000-0000-0000-0000-000000009414' and action = 'calendar_scrub_discarded'), 1,
+  'y queda la constancia del descarte');  -- +23
 
 -- Se devuelve la propiedad al dueño real y se comprueba lo que dejaron los flujos
 select pg_temp.cambiar_dueno((select rol from dueno_original));

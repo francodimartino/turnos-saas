@@ -62,6 +62,16 @@ order by lower(b.time_range), b.id
 limit $3
 """
 
+# Quién atiende el turno, retenido hasta el COMMIT: una baja simultánea espera, o ya se ve acá. Se toma antes que la
+# fila del turno, en el mismo orden que la baja (persona y después sus turnos).
+SQL_BLOQUEAR_QUIEN_ATIENDE = """
+select p.id, p.is_active
+from public.professionals p
+join public.bookings b on b.tenant_id = p.tenant_id and b.professional_id = p.id
+where p.tenant_id = $1 and b.id = $2
+for share of p
+"""
+
 # El trigger de la base valida la transición y limpia `pending_expires_at` al salir de 'pending'.
 SQL_CAMBIAR_ESTADO = "update public.bookings set status = $3 where tenant_id = $1 and id = $2"
 

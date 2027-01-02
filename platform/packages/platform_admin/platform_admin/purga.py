@@ -73,6 +73,7 @@ ESTADO_FALLIDO = "fallido"
 _SQL_LISTAR = "select tenant_id, days_overdue from public.list_tenants_due_for_purge()"
 _SQL_BEGIN = "select public.begin_tenant_purge($1)"
 _SQL_TARGETS = "select integration_id, google_calendar_event_id from public.calendar_scrub_targets($1)"
+_SQL_CERRAR = "select public.calendar_cerrar_limpiados($1, $2, $3)"
 _SQL_PURGAR = "select auth_user_id, logo_ruta from public.purge_tenant_data($1)"
 _SQL_DESVINCULAR_COMPARTIDAS = "select public.unlink_platform_admin_accounts($1) as auth_user_id"
 _SQL_MARCAR = "select public.mark_tenant_purged($1)"
@@ -169,7 +170,13 @@ async def _scrub_calendar(
             if f["integration_id"] is None
         ]
         if pares:
-            fallidos.extend(await fabrica(conn).anonimizar_eventos(pares, texto_neutro))
+            sin_limpiar = await fabrica(conn).anonimizar_eventos(pares, texto_neutro)
+            fallidos.extend(sin_limpiar)
+            # Lo que se limpió ahora cierra su anotación anterior: sin credenciales ya no se podría.
+            no = {(f.integration_id, f.event_id) for f in sin_limpiar}
+            limpios = [par for par in pares if par not in no]
+            if limpios:
+                await conn.execute(_SQL_CERRAR, tenant_id, [i for i, _ in limpios], [e for _, e in limpios])
         for f in fallidos:
             await registrar(
                 conn,

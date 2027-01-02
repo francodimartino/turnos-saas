@@ -7,21 +7,21 @@ Esta conexión la hace el negocio desde el dashboard, no Franco.
   GET    /calendar/callback                      sin efecto: redirige al dashboard (no escribe, no llama a Google)
   POST   /calendar/callback  `{code, state}`     vuelta de Google: valida, guarda y devuelve JSON
   GET    /profesionales/{id}/calendar   `{conectado, conectado_desde, google_configurado, puede_conectar, retiro}`
-  DELETE /profesionales/{id}/calendar            revoca el token en Google, desconecta y borra el secret de Vault
-                                                 (idempotente; si Google falla, desconecta igual y lo deja auditado;
-                                                 no revoca si la persona usa Calendar en otro negocio)
+  DELETE /profesionales/{id}/calendar            desconecta y deja la revocación del permiso en Google en la cola del
+                                                 enviador (idempotente; no revoca si el permiso lo usa otra conexión)
 
 Este módulo solo traduce HTTP: la autorización, el flujo del callback y el SQL están en `conexion_calendar`, que no
 conoce FastAPI. La fábrica de Calendar y el origen del dashboard salen de `app.state` con `Depends`. Las rutas que
 hablan con Google (iniciar y el callback) usan transacciones cortas y una conexión bajo demanda, así que ninguna
-retiene una conexión del pool mientras espera a Google. `desconectar` lee el token y borra la integración en una
-transacción y, ya confirmada, revoca el token en Google con una conexión bajo demanda.
+retiene una conexión del pool mientras espera a Google. `desconectar` no habla con
+Google: borra la integración y anota la revocación en la misma transacción.
 
-Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) conecta, ve y desconecta SU
-calendario sin permisos extra. Para el de otro profesional del tenant, ver el estado o desconectar pide `manage_staff`;
-conectarlo (iniciar y completar el callback) pide owner vivo (403 `sin_permiso_calendar` al iniciar, `sin_permiso` en el
-callback). El estado informa `puede_conectar` para que el panel oculte el botón. Un profesional de otro tenant o
-inexistente es 404.
+Permiso: el profesional vinculado (`professionals.tenant_user_id` = el usuario de la sesión) ve y desconecta SU
+calendario sin permisos extra; para conectarlo necesita `view_bookings` (el owner lo tiene siempre). Sin ese permiso,
+iniciar responde 403 `permiso_denegado` y el callback 403 `sin_permiso`. Para el de otro profesional del tenant, ver el
+estado o desconectar pide `manage_staff`; conectarlo pide owner vivo (403 `sin_permiso_calendar` al iniciar y
+`sin_permiso` en el callback). El estado informa `puede_conectar` para que el panel oculte el botón. Un profesional de
+otro tenant o inexistente es 404.
 
 Seguridad del flujo:
   - La conexión se completa SOLO por `POST /calendar/callback`, que pasa por el chequeo de `Origin` del dashboard
@@ -39,7 +39,7 @@ Seguridad del flujo:
   - El profesional del `state` tiene que ser activo y estar autorizado para esa sesión (se revisa antes de canjear el
     código).
   - Se guarda solo el `refresh_token`, por la función SECURITY DEFINER `store_professional_integration` (sin
-    escritura directa a `tenant_integrations`). Esa función y `delete_professional_integration` ya dejan la
+    escritura directa a `tenant_integrations`). Esa función y `desconectar_calendar_en_cola` ya dejan la
     auditoría (`connect_google_calendar`/`disconnect_google_calendar`, con el usuario que actuó y solo el id del
     profesional): acá no se registra de nuevo.
   - Ni el `code`, ni el `state`, ni los tokens van a logs, redirecciones o respuestas.
@@ -226,18 +226,8 @@ async def estado(professional_id: uuid.UUID, request: Request, identidad: Identi
 
 @router.delete("/profesionales/{professional_id}/calendar", response_model=DesconexionOut)
 async def desconectar(professional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica) -> Any:
-    abrir_sesion = dependencias_de(request).abrir_sesion
-    # La transacción borra la integración; Google se llama recién después de confirmarla (ver `retirar`).
-    async with abrir_sesion(identidad) as tx:
+    # La transacción borra la conexión y anota la revocación; Google lo llama el enviador (ver `calendar.retirar`).
+    async with dependencias_de(request).abrir_sesion(identidad) as tx:
         await _autorizar_o_http(tx, professional_id)
-        habia, retiro = await calendar.retirar(tx.conn, fabrica, professional_id)
-    await calendar.revocar_retiro(
-        abrir_sesion,
-        conexion_corta(request, identidad),
-        fabrica,
-        identidad,
-        professional_id,
-        retiro,
-        dependencias_de(request).obtener_pool,
-    )
+        habia = await calendar.retirar(tx.conn, fabrica, professional_id)
     return {"profesional_id": str(professional_id), "conectado": False, "habia_conexion": habia}

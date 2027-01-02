@@ -1,10 +1,13 @@
-"""Retiro del Google Calendar de quien dejó de atender (ARCHITECTURE.md §7.1).
+"""Retiro de conexiones de Google Calendar (ARCHITECTURE.md §7.1).
 
 Al dar de baja la cuenta o el perfil, o al cambiar o quitar la cuenta de un perfil, la base saca la conexión de
 `tenant_integrations` en la misma transacción (ninguna sincronización vuelve a encontrarla) y la deja en
 `calendar_retiros` con los eventos futuros que hay que borrar. Acá se atiende un retiro por vez: borrar los eventos (un
 evento que Google ya no tiene cuenta como borrado), revocar el permiso si la cuenta no tiene otra conexión y cerrar, que
 borra el secret.
+
+Desconectar el calendario a mano o borrar a un profesional deja en la misma cola un retiro sin eventos
+(`sin_eventos`): se revoca el permiso, con la misma regla, y los eventos quedan en el calendario.
 
 El reclamo tiene arriendo: si el proceso muere, otra pasada retoma lo que falta. Con el reclamo agotado (tope de
 intentos o plazo) o sin permiso de Google, se cierra igual y queda cuántos eventos pudieron quedar; si el permiso no se

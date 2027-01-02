@@ -111,7 +111,8 @@ async def test_cancelar_cancela_el_turno_avisa_al_cliente_y_al_negocio_y_audita_
     ]
     assert pool.conn.reservas.outbox[0]["end_customer_id"] == _ficha(pool)
     sincronizacion = pool.conn.reservas.outbox[2]
-    assert sincronizacion["params"] == {"booking_id": str(turno)} and sincronizacion["demora"] == 0
+    # Con margen, por si la creación del evento seguía en camino.
+    assert sincronizacion["params"] == {"booking_id": str(turno)} and sincronizacion["demora"] == 60
     (auditoria,) = _de_turnos(pool)
     assert auditoria["accion"] == "booking_cancelled_by_customer" and auditoria["entidad"] == "bookings"
     assert auditoria["actor"] == str(_ficha(pool)) and auditoria["tenant"] == str(TENANT_A)

@@ -705,7 +705,7 @@
             "staff",
             "owner"
           ],
-          "nota": "El staff vinculado al profesional del state, o el owner."
+          "nota": "El staff vinculado al profesional del state con view_bookings, o el owner."
         },
         "POST /clientes": {
           "acceso": [
@@ -848,7 +848,7 @@
             "staff",
             "owner"
           ],
-          "nota": "El staff vinculado a ese profesional, o el owner."
+          "nota": "El staff vinculado a ese profesional con view_bookings, o el owner."
         },
         "POST /reglas-disponibilidad": {
           "acceso": [

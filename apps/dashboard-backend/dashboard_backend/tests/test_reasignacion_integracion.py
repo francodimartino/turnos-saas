@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, time, timedelta, timezone  # noqa: UP017 (el entorno local puede ser 3.10)
 
 import pytest
+from turnos_negocio.calendario import id_evento_de_turno
 
 pytestmark = pytest.mark.integracion
 
@@ -138,7 +139,9 @@ async def test_la_baja_retira_del_google_anterior_y_al_pasar_se_crea_en_el_de_la
         "join public.calendar_retiros r on r.id = e.retiro_id where e.booking_id = $1",
         turno,
     )
-    assert [(f["event_id"], f["professional_id"]) for f in retiro] == [("eventoanterior", juanita)]
+    assert sorted((f["event_id"], f["professional_id"]) for f in retiro) == sorted(
+        [("eventoanterior", juanita), (id_evento_de_turno(turno, "eventoanterior"), juanita)]
+    )
 
     r = await http(app).post(_ruta(juanita), headers=_h(escenario, "owner"), json=_pedido((turno, pedro)))
 

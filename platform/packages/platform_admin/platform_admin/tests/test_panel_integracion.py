@@ -17,6 +17,7 @@ from platform_admin import (
     ReduccionSinConfirmar,
     SettingInvalido,
     cargar_integracion_tenant,
+    descartar_limpieza_calendar,
     editar_facturacion,
     editar_setting,
     listar_audit_log,
@@ -231,6 +232,53 @@ async def test_limpiezas_de_calendar_descartada_va_despues_de_las_pendientes(poo
     por_evento = {f.metadata["event_id"]: f for f in mias}
     assert por_evento[desc].action == "calendar_scrub_discarded" and por_evento[desc].metadata["intentos"] == 0
     assert mias[0].metadata["event_id"] == pend  # la descartada no desplaza a la pendiente
+
+
+async def _anotar_en_conexion(db, tenant, accion, evento, conexion):
+    await db.execute(
+        "insert into public.audit_log (tenant_id, actor_type, action, metadata) values ($1, 'system', $2, $3)",
+        tenant,
+        accion,
+        json.dumps({"event_id": evento, "integration_id": str(conexion)}),
+    )
+
+
+async def _limpiezas_del_evento(pool, tenant, evento):
+    filas = await listar_limpiezas_calendar_fallidas(pool, actor_id=ACTOR, limit=500)
+    return [
+        (f.action, f.metadata.get("integration_id"))
+        for f in filas
+        if f.tenant_id == tenant and f.metadata["event_id"] == evento
+    ]
+
+
+async def test_el_mismo_evento_en_dos_conexiones_sale_dos_veces_y_descartar_una_deja_la_otra(
+    pool, db_superuser, tenant
+):
+    evento, a, b = uuid.uuid4().hex, uuid.uuid4(), uuid.uuid4()
+    await _anotar_en_conexion(db_superuser, tenant, "calendar_scrub_failed", evento, a)
+    await _anotar_en_conexion(db_superuser, tenant, "calendar_scrub_failed", evento, b)
+    assert sorted(await _limpiezas_del_evento(pool, tenant, evento)) == sorted(
+        [("calendar_scrub_failed", str(a)), ("calendar_scrub_failed", str(b))]
+    )
+    await descartar_limpieza_calendar(
+        pool, tenant, evento, "prueba", actor_id=ACTOR, integration_id=a, por_conexion=True
+    )
+    assert await _limpiezas_del_evento(pool, tenant, evento) == [("calendar_scrub_failed", str(b))]
+
+
+async def test_descartar_una_conexion_no_muestra_descartado_el_evento_que_otra_todavia_no_intento(
+    pool, db_superuser, tenant
+):
+    evento, a, b = uuid.uuid4().hex, uuid.uuid4(), uuid.uuid4()
+    await _anotar_en_conexion(db_superuser, tenant, "calendar_scrub_failed", evento, a)
+    await _anotar_en_conexion(db_superuser, tenant, "calendar_scrub_pending", evento, b)
+    await descartar_limpieza_calendar(
+        pool, tenant, evento, "prueba", actor_id=ACTOR, integration_id=a, por_conexion=True
+    )
+    assert await _limpiezas_del_evento(pool, tenant, evento) == []
+    await _anotar_en_conexion(db_superuser, tenant, "calendar_scrub_failed", evento, b)
+    assert await _limpiezas_del_evento(pool, tenant, evento) == [("calendar_scrub_failed", str(b))]
 
 
 async def _tiene_created_at(db) -> bool:

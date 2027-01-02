@@ -527,13 +527,18 @@ chequeo de `Origin`, completa la conexión. El `GET /calendar/callback` del back
 solo redirige al dashboard. El `state` va firmado, atado al usuario que inicia la conexión y es de un solo uso (un
 `state` reusado o de otro usuario se rechaza como `state_invalido`).
 
-**Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y revoca el
-refresh token en `https://oauth2.googleapis.com/revoke`, después de confirmar la transacción. El permiso que se pide es
-solo `calendar.events`. Si Google no responde bien (red, 400, 5xx), la desconexión local se completa igual, **no se
-reintenta** y el token no se conserva: queda una fila `google_calendar_revocation_failed` en `audit_log`, con el motivo
-y sin el token. Para cerrar ese acceso a mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con
-acceso a tu cuenta, elige la aplicación y quita el acceso; también puede hacerlo quien administra la plataforma desde el
-cliente OAuth de Google.
+**Conexiones guardadas antes de pedir `view_bookings`.** Migrar no retira la conexión de quien hoy no tiene ese permiso:
+solo se retira cuando se le quita después. Si la base ya tiene conexiones reales, se revisan antes de desplegar y se
+desconectan desde el panel las que no correspondan.
+
+**Desconectar el calendario o borrar a un profesional.** El dashboard-backend borra la conexión de la base y, en la
+misma transacción, anota la revocación en `calendar_retiros`; el enviador (que necesita la configuración de Google) la
+ejecuta contra `https://oauth2.googleapis.com/revoke`. El permiso que se pide es `calendar.events` y `openid`. Si Google
+no responde bien (red, 5xx u otro error distinto de 400), se reintenta hasta 10 intentos o 24 horas (un 400 se toma
+como permiso ya revocado y cierra el retiro sin reintentar); agotados, el token se borra y queda una
+fila `google_calendar_revocation_failed` en `audit_log`, sin el token, y un aviso en Sentry. Para cerrar ese acceso a
+mano, la persona entra a su cuenta de Google > Seguridad > Aplicaciones con acceso a tu cuenta, elige la aplicación y
+quita el acceso; también puede hacerlo quien administra la plataforma desde el cliente OAuth de Google.
 
 ## Supabase Auth
 
@@ -1014,6 +1019,9 @@ Supabase con sesión (`supabase login`). El orden importa: cada paso depende de 
     clientes sin esta copia comprobada.
 
 ## Rotación de las credenciales nuevas
+
+Cada cuánto se cambia cada una está en [`seguridad/claves.md`](seguridad/claves.md): las claves de servicio, cada 90
+días.
 
 No todas se rotan igual. Las claves de API (Resend) y las de Turnstile permiten crear la nueva, cargarla, comprobar y
 recién después revocar la anterior. **Las contraseñas de los roles de base de datos no**: no hay dos contraseñas

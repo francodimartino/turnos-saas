@@ -136,8 +136,10 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `borrar_claves_idempotencia_panel_de_ficha_anonimizada` | Disparador sobre una ficha: borra las claves de idempotencia del panel que la mencionan, en su negocio. |
 | `borrar_rechazos_de_ficha_anonimizada` | Disparador sobre una ficha: borra los motivos de rechazo de sus turnos, en su negocio. |
 | `borrar_resultados_de_cambio_de_ficha_anonimizada` | Disparador sobre una ficha: borra el resultado de los pedidos de cambio de sus turnos, en su negocio. |
+| `desconectar_calendar_en_cola` | Borra la conexión y anota su retiro en el negocio del contexto, que exige. |
 | `calendar_registrar_fallo` | La llaman el reclamo del outbox (de la lista) y la función de Calendar con contexto. |
 | `calendar_turno_a_limpiar` | Lee un turno de un negocio dado; la llaman funciones con contexto o de la lista. |
+| `calendar_cerrar_limpiados` | Cierra limpiezas de un negocio: el del contexto o, para la tarea de purga, uno que está por purgarse. |
 | `cerrar_acceso_de_ficha_con_email_cambiado` | Disparador sobre una ficha: cierra el acceso de esa ficha y de su negocio. |
 | `outbox_destinatarios` | La llaman funciones del outbox que exigen el contexto del negocio. |
 | `podar_codigos_web_del_tenant` | Disparador: poda por el negocio de la fila insertada. |
@@ -146,6 +148,8 @@ Toda función definer de `public` que no está en la lista de arriba tiene que l
 | `calendar_retiros_borrar_secret` | Disparador al borrar un retiro: borra el secret de esa fila. |
 | `professionals_baja_retira_calendar` | Disparador sobre un profesional: retira la conexión de esa fila en su negocio. |
 | `professionals_cambio_de_cuenta_retira_calendar` | Disparador sobre un profesional: lee cuentas y retira la conexión solo en su negocio. |
+| `tenant_users_sin_permiso_retira_calendar` | Disparador sobre una pertenencia: retira las conexiones de esa cuenta solo en su negocio. |
+| `tenant_user_permissions_sin_permiso_retira_calendar` | Disparador sobre un permiso: retira las conexiones de esa cuenta solo en el negocio de la fila. |
 | `bookings_evento_tras_retiro` | Disparador sobre un turno: toca solo el retiro y la conexión de su negocio. |
 | `pseudonymize_channel_user` | No lee tablas de negocios: solo calcula un hash con la clave de Vault. |
 | `revoke_user_sessions` | Cierra las sesiones de una sola cuenta de owner (schema auth): no recorre negocios. |

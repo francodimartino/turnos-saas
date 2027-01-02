@@ -65,6 +65,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -84,6 +85,8 @@ from platform_notifications import (
 )
 from platform_secrets import crear_almacen
 from platform_tenancy import tenant_tx
+from turnos_dominio.cambios import REGLA_PLAZO_CANCELACION
+from turnos_dominio.limites import interpretar
 from turnos_dominio.lista_espera import generar_clave_de_enlace, huella_de_clave_de_enlace
 from turnos_negocio import (
     ASUNTO_TURNOS_CANCELADOS,
@@ -95,6 +98,8 @@ from turnos_negocio import (
     TurnosCanceladosInvalidos,
     asunto_aviso_turno,
     asunto_con_negocio,
+    asunto_reasignacion,
+    email_reasignacion,
     mensaje_aviso_turno,
     mensaje_reasignacion,
     mensaje_turnos_cancelados,
@@ -105,6 +110,7 @@ from turnos_negocio import (
 from enviador_app.calendario import MOTIVO_INESPERADO, FalloCalendario, SincronizadorCalendario
 from enviador_app.canales import (
     CANAL_CALENDARIO,
+    CANAL_EMAIL,
     CANAL_TELEGRAM,
     CANALES_ENVIABLES,
     AdaptadorEmail,
@@ -148,6 +154,18 @@ LIMPIEZA_SIMULTANEA = 10
 TOPE_LIMPIEZA_PLAZOS = 2
 FACTOR_ESPERA_CALENDARIO = 4
 Reportar = Callable[..., None]
+
+
+UTC = timezone.utc  # noqa: UP017
+
+
+@dataclass(frozen=True)
+class _Reasignacion:
+    """El aviso de cambio de persona: el email y Telegram no dicen exactamente lo mismo."""
+
+    asunto: str
+    email: str
+    telegram: str
 
 
 @dataclass(frozen=True)
@@ -378,7 +396,7 @@ class ProcesadorOutbox:
         )
         return await self._descartar(fila, MOTIVO_PAYLOAD_INVALIDO)
 
-    async def _texto_de_reasignacion(self, fila: Any, turno: Any, negocio: str | None) -> str | None:
+    async def _texto_de_reasignacion(self, fila: Any, turno: Any, negocio: str | None) -> "_Reasignacion | None":
         """El aviso de cambio de persona con lo vigente ahora, o `None` si ya no hay nada que avisar. El enlace privado
         se crea acá: el token no queda guardado (solo su huella)."""
         token = generar_clave_de_enlace() if self._origen_web else None
@@ -390,13 +408,24 @@ class ProcesadorOutbox:
         enlace = f"{self._origen_web}/{datos['slug']}/turno#{token}" if token and datos["slug"] else None
         if enlace is None:
             log.warning("aviso_sin_direccion_publica", extra={"outbox_id": str(fila["id"])})
-        return mensaje_reasignacion(
-            inicio=turno["starts_at"],
-            profesional=turno["professional_name"],
-            anterior=datos["anterior"],
-            anterior_activo=datos["anterior_activo"] is not False,
-            negocio=negocio,
-            enlace=enlace,
+        horas = interpretar(datos["plazo"], REGLA_PLAZO_CANCELACION)
+        contenido = {
+            "inicio": turno["starts_at"],
+            "profesional": turno["professional_name"],
+            "servicio": turno["service_name"],
+            "cliente": datos["cliente"],
+            "anterior": datos["anterior"],
+            "anterior_activo": datos["anterior_activo"] is not False,
+            "negocio": negocio,
+            "enlace": enlace,
+            "en_plazo": turno["starts_at"] - datetime.now(UTC) >= timedelta(hours=horas),
+        }
+        return _Reasignacion(
+            asunto=asunto_reasignacion(
+                inicio=turno["starts_at"], profesional=turno["professional_name"], negocio=negocio
+            ),
+            email=email_reasignacion(**contenido),
+            telegram=mensaje_reasignacion(**contenido),
         )
 
     async def procesar(self, fila: Any, credenciales: CredencialesDelLote) -> SalidaFila:
@@ -429,9 +458,10 @@ class ProcesadorOutbox:
                 },
             )
         reasignado = fila["template"] == PLANTILLA_TURNO_REASIGNADO
+        aviso_reasignacion = None
         if reasignado:
-            texto_reasignado = await self._texto_de_reasignacion(fila, turno, negocio)
-            if texto_reasignado is None:
+            aviso_reasignacion = await self._texto_de_reasignacion(fila, turno, negocio)
+            if aviso_reasignacion is None:
                 return await self._descartar(fila, "reasignacion_no_vigente")
         try:
             agrupados = turnos_de_params(parametros.servicios, parametros.turnos)
@@ -441,8 +471,8 @@ class ProcesadorOutbox:
             return await self._descartar_por_payload(fila, ParametrosDeAvisoInvalidos(["turnos"]))
         if agrupados is not None:
             texto = mensaje_turnos_cancelados(agrupados)
-        elif reasignado:
-            texto = str(texto_reasignado)
+        elif aviso_reasignacion is not None:
+            texto = aviso_reasignacion.telegram
         else:
             individual = mensaje_aviso_turno(
                 fila["template"],
@@ -484,11 +514,20 @@ class ProcesadorOutbox:
             else asunto_aviso_turno(fila["template"]) or "Aviso de turno"
         )
         asunto = asunto_con_negocio(asunto_base, negocio)
-        resultados = await self._enviar_a_todos(fila, pendientes, texto, asunto, credenciales)
+        texto_de_email = texto
+        if aviso_reasignacion is not None:  # su email tiene asunto y cuerpo propios
+            asunto, texto_de_email = aviso_reasignacion.asunto, aviso_reasignacion.email
+        resultados = await self._enviar_a_todos(fila, pendientes, texto, texto_de_email, asunto, credenciales)
         return await self._cerrar_fila(fila, resultados, len(ya_entregados), len(con_fallo_permanente))
 
     async def _enviar_a_todos(
-        self, fila: Any, pendientes: list[Any], texto: str, asunto: str, credenciales: CredencialesDelLote
+        self,
+        fila: Any,
+        pendientes: list[Any],
+        texto: str,
+        texto_de_email: str,
+        asunto: str,
+        credenciales: CredencialesDelLote,
     ) -> list[ResultadoCanal]:
         """Todos los canales pendientes de la fila a la vez (acotados por el tope de envíos del lote) y dentro del
         plazo de la fila: lo que no terminó se corta y cuenta como un fallo transitorio (`plazo`).
@@ -499,7 +538,16 @@ class ProcesadorOutbox:
             return []
         bitacora: dict[str, ResultadoCanal] = {}
         tareas = {
-            asyncio.ensure_future(self._enviar_canal(fila, d, texto, asunto, credenciales, bitacora)): d
+            asyncio.ensure_future(
+                self._enviar_canal(
+                    fila,
+                    d,
+                    texto_de_email if d["channel"] == CANAL_EMAIL else texto,
+                    asunto,
+                    credenciales,
+                    bitacora,
+                )
+            ): d
             for d in pendientes
         }
         try:

@@ -3,6 +3,7 @@ import { desconectarCalendar, estadoCalendar, iniciarConexionCalendar } from "..
 import type { Profesional } from "../../api/catalogo";
 import { ErrorApi } from "../../api/cliente";
 import { erroresDeApi } from "../../compartido/errores";
+import { FALLO_CALENDARIO, fallaElRetiro } from "../../compartido/bajas/textos";
 import { CargaDeSeccion } from "../../compartido/EstadosDeSeccion";
 import { ZONA_HORARIA } from "../../compartido/formato";
 import { HojaDeConfirmacion } from "../../compartido/HojaDeConfirmacion";
@@ -13,9 +14,12 @@ import { useCarga } from "../../compartido/useCarga";
 import { useFocoEnError } from "../../compartido/useFocoEnError";
 import { useSinSaber } from "../../compartido/useSinSaber";
 import type { AvisoCalendar } from "./resultados";
+import "../../compartido/bajas/bajas.css";
 
 const diaYMes = (iso: string) =>
   new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", timeZone: ZONA_HORARIA }).format(new Date(iso));
+
+const NO_DISPONIBLE = "La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.";
 
 /** Sin conexión o con un fallo del servidor no hay nada más que decir que no se conectó. */
 const errorAlConectar = (e: unknown) =>
@@ -31,8 +35,9 @@ interface Props {
 }
 
 /**
- * Tarjeta de Google Calendar dentro de la ficha del profesional. Conectarlo es solo del owner o del propio profesional
- * (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y puede desconectarlo.
+ * Tarjeta de Google Calendar dentro de la ficha del profesional. Conectarlo o cambiar de cuenta es solo del owner o del propio profesional
+ * con permiso para ver turnos (`puede_conectar`, lo decide el backend); quien tiene `manage_staff` ve el estado y
+ * puede desconectarlo.
  */
 export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarCambios }: Props) {
   const cargar = useCallback(() => estadoCalendar(profesional.id), [profesional.id]);
@@ -124,20 +129,36 @@ export function PanelCalendar({ profesional, aviso, alLimpiarAviso, alDescartarC
           estado.conectado ? (
             <>
               <p>{estado.conectado_desde ? `Conectado desde el ${diaYMes(estado.conectado_desde)}.` : "Conectado."}</p>
-              <Boton variante="contorno" className="lista-boton-corto" onClick={() => abrir("desconectar")}>
+              {estado.puede_conectar && (
+                <>
+                  {!estado.google_configurado && <p>{NO_DISPONIBLE}</p>}
+                  {/* La misma conexión, sin desconectar antes: si se cancela o falla, queda la cuenta de ahora. */}
+                  <Boton
+                    variante="contorno"
+                    className="lista-boton-corto"
+                    disabled={conectando || !estado.google_configurado}
+                    onClick={() => abrir("conectar")}
+                  >
+                    {conectando ? "Confirmando…" : "Cambiar de cuenta"}
+                  </Boton>
+                </>
+              )}
+              {/* Mientras se pide la dirección no se desconecta: el navegador iría igual a Google. */}
+              <Boton variante="contorno" className="lista-boton-corto" disabled={conectando} onClick={() => abrir("desconectar")}>
                 Desconectar
               </Boton>
             </>
           ) : (
             <>
               <p>No está conectado.</p>
+              {fallaElRetiro(estado.retiro) && <p className="bajas-aviso">{FALLO_CALENDARIO}</p>}
               {!estado.puede_conectar && (
                 <p className="lista-nota">
                   Solo puede conectarlo quien tenga permiso. Pedíselo a quien administra el negocio.
                 </p>
               )}
               {!estado.google_configurado && estado.puede_conectar && (
-                <p>La conexión con Google Calendar todavía no está disponible para este local. Avisá a soporte para que la active.</p>
+                <p>{NO_DISPONIBLE}</p>
               )}
               {estado.puede_conectar && (
                 <Boton

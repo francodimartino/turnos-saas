@@ -3,6 +3,7 @@ import { diaCorto, fechaEnZona, horaEnZona, instanteDe, mesCorto, numeroDeDia } 
 import { Boton } from "../../compartido/ui/Boton";
 import { Talon } from "../../compartido/ui/Talon";
 import { descripcion } from "../../compartido/turnos";
+import { CambioDeQuienAtiende } from "../../compartido/QuienAtiende";
 
 export function estadoDelTurno(turno: TurnoPropio): string {
   return turno.estado === "pending" ? "En espera" : "Agendado";
@@ -75,6 +76,7 @@ export function TarjetaDeTurno({ turno, zona, ocupado, onVer }: { turno: TurnoPr
         <p className="turno-que">
           {turno.servicio} con {turno.profesional}
         </p>
+        <CambioDeQuienAtiende antes={turno.atendia_antes} ahora={turno.profesional} />
         <NotasDelTurno turno={turno} zona={zona} />
         <ResultadoDelCambio resultado={turno.resultado_cambio} />
       </Talon>

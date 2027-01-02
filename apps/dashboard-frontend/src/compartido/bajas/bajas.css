@@ -1,0 +1,79 @@
+/* La baja de quien atiende: hojas, avisos y opciones. Colores y medidas salen de `compartido/ui/tokens.css`. */
+
+.bajas-hoja {
+  display: grid;
+  gap: var(--ui-e3);
+  overflow-wrap: anywhere;
+}
+
+.bajas-hoja p {
+  margin: 0;
+}
+
+.bajas-nota {
+  color: var(--ui-tinta-2);
+  font-size: 0.875rem;
+}
+
+p.bajas-aviso,
+p.bajas-hecho {
+  margin: 0;
+  padding: var(--ui-e3) var(--ui-e4);
+  border-radius: var(--ui-radio);
+  background: var(--durazno);
+  color: var(--tinta);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+p.bajas-hecho {
+  background: var(--menta);
+}
+
+.bajas-pregunta {
+  display: grid;
+  gap: var(--ui-e3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.bajas-pregunta legend {
+  margin-bottom: var(--ui-e3);
+  padding: 0;
+  font-weight: 700;
+}
+
+.bajas-opcion {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-e3);
+  min-height: 3.5rem;
+  padding: var(--ui-e3);
+  border: 1.5px solid var(--ui-linea);
+  border-radius: var(--ui-radio);
+  cursor: pointer;
+}
+
+.bajas-opcion:has(input:checked) {
+  border: 3px solid var(--tinta);
+  padding: calc(var(--ui-e3) - 1.5px);
+}
+
+.bajas-opcion > span {
+  display: grid;
+  min-width: 0;
+}
+
+.bajas-opcion small {
+  color: var(--ui-tinta-2);
+}
+
+.bajas-pendientes {
+  margin-bottom: var(--ui-e4);
+}
+
+.bajas-pastilla {
+  vertical-align: baseline;
+}

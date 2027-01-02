@@ -29,6 +29,8 @@ export interface Llamada {
  * cosa.
  */
 function porOmision(clave: string): RespuestaFalsa[] | undefined {
+  // Desactivar una cuenta mira si alguien atiende con ella.
+  if (clave === "GET /profesionales") return [{ cuerpo: [] }];
   if (clave === "GET /agenda") return [{ cuerpo: { profesionales: [] } }];
   // Lo piden las pantallas sin negocio y Mi cuenta: sin invitaciones pendientes, salvo que el test diga otra cosa.
   if (clave === "GET /auth/invitaciones") return [{ cuerpo: { invitaciones: [] } }];

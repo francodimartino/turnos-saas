@@ -5,7 +5,6 @@
 
 from turnos_negocio.articulos import Articulo
 from turnos_negocio.avisos import (
-    MAX_NOMBRE_NEGOCIO_ASUNTO,
     PLANTILLA_AVISO_NEGOCIO_APROBACION,
     PLANTILLA_AVISO_NEGOCIO_CAMBIO_VENCIDO_CANCELADO,
     PLANTILLA_AVISO_NEGOCIO_CANCELACION,
@@ -44,7 +43,13 @@ from turnos_negocio.parametros_aviso import (
     ParametrosDeAvisoInvalidos,
     validar_parametros_del_aviso,
 )
-from turnos_negocio.reasignacion import PLANTILLA_TURNO_REASIGNADO, mensaje_reasignacion
+from turnos_negocio.reasignacion import (
+    PLANTILLA_TURNO_REASIGNADO,
+    asunto_reasignacion,
+    email_reasignacion,
+    mensaje_reasignacion,
+)
+from turnos_negocio.texto import MAX_NOMBRE_NEGOCIO_ASUNTO
 from turnos_negocio.turnos_cancelados import (
     ASUNTO_TURNOS_CANCELADOS,
     LIMITE_MENSAJE,
@@ -66,6 +71,8 @@ from turnos_negocio.zona import ZONA_HORARIA
 __all__ = [
     "PLANTILLA_TURNO_REASIGNADO",
     "mensaje_reasignacion",
+    "asunto_reasignacion",
+    "email_reasignacion",
     "ASUNTO_TURNOS_CANCELADOS",
     "Articulo",
     "LIMITE_MENSAJE",

@@ -28,6 +28,7 @@ from dashboard_backend import turnos as t
 from dashboard_backend.avisos_turnos import abrir_tx
 from dashboard_backend.calendario import FabricaCalendario
 from dashboard_backend.cierre_turnos import CambioConfirmado, auditar_aparte, cerrar
+from dashboard_backend.turnos_sin_resolver import SQL_TURNO_VIVO
 
 _log = logging.getLogger("dashboard_backend.reasignacion")
 
@@ -38,12 +39,13 @@ SQL_PROFESIONAL = "select id from public.professionals where tenant_id = $1 and 
 SQL_PROFESIONALES_ACTIVOS = (
     "select id, name from public.professionals where tenant_id = $1 and is_active and id <> $2 order by name, id"
 )
-# Los turnos futuros vivos de la persona (un pendiente vencido ya no es un turno). `$5`: solo esos ids, o todos.
-_VIVOS = """
+# Los turnos futuros vivos de la persona. `$5`: solo esos ids, o todos.
+_VIVOS = (
+    """
 from public.bookings b
-where b.tenant_id = $1 and b.professional_id = $2 and b.status in ('pending', 'confirmed')
-  and lower(b.time_range) > now() and not (b.status = 'pending' and b.pending_expires_at <= now())
-"""
+where b.tenant_id = $1 and b.professional_id = $2 and """
+    + SQL_TURNO_VIVO
+)
 SQL_CONTAR = "select count(*) " + _VIVOS  # noqa: S608 - solo se unen constantes
 SQL_LISTAR = (
     """

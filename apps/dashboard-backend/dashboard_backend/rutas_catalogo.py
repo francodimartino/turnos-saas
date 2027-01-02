@@ -6,7 +6,9 @@ Permisos (§2.4; el owner vivo siempre los tiene). Las lecturas las puede hacer 
   POST   /servicios                                          edit_prices
   PATCH  /servicios/{id}                                     edit_prices
   DELETE /servicios/{id}                                     edit_prices
-  GET    /profesionales, /profesionales/{id}                 cualquier staff
+  GET    /profesionales, /profesionales/{id}                 cualquier staff (la lista informa además los turnos sin
+                                                             resolver de quien ya no atiende, solo a quien puede ver y
+                                                             gestionar turnos)
   POST   /profesionales                                      manage_staff (vincular una cuenta con `tenant_user_id`:
                                                              solo el owner vivo; sin vínculo basta manage_staff)
   PATCH  /profesionales/{id}                                 manage_staff (is_active=false dispara en la base el
@@ -52,6 +54,7 @@ from dashboard_backend import (
     catalogo_servicios,
     conexion_calendar,
     idempotencia,
+    turnos_sin_resolver,
 )
 from dashboard_backend.catalogo_asignaciones import ErrorAsignacionInexistente
 from dashboard_backend.catalogo_profesionales import ErrorProfesionalInexistente, ErrorSoloOwner
@@ -60,11 +63,12 @@ from dashboard_backend.dependencias import (
     Transaccion,
     con_transaccion,
     dependencias_de,
+    exigir_permiso_antes,
     identidad_actual,
     transaccion,
     transaccion_con_permiso,
 )
-from dashboard_backend.errores_db import traducir_errores_db
+from dashboard_backend.errores_db import repetir_si_la_base_corta, traducir_errores_db
 from dashboard_backend.esquemas_catalogo import (
     ProfesionalIn,
     ProfesionalParche,
@@ -74,8 +78,8 @@ from dashboard_backend.esquemas_catalogo import (
 )
 from dashboard_backend.idempotencia_http import ClaveIdempotencia
 from dashboard_backend.idempotencia_http import ejecutar as ejecutar_idempotente
-from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalOut, ServicioOut
-from dashboard_backend.rutas_calendar import conexion_corta, fabrica_calendario
+from dashboard_backend.respuestas_catalogo import AsignacionOut, ProfesionalListadoOut, ProfesionalOut, ServicioOut
+from dashboard_backend.rutas_calendar import fabrica_calendario
 
 router = APIRouter(tags=["catalogo"])
 
@@ -165,13 +169,24 @@ async def borrar_servicio(servicio_id: uuid.UUID, tx: EditaPrecios):
 # --- profesionales ------------------------------------------------------------------------------------------
 
 
-@router.get("/profesionales", response_model=list[ProfesionalOut])
+@router.get("/profesionales", response_model=list[ProfesionalListadoOut])
 async def listar_los_profesionales(
     tx: Lectura, incluir_inactivos: bool = False, limite: Limite = 100, offset: Offset = 0
 ) -> Any:
-    return await catalogo_profesionales.listar_profesionales(
+    filas = await catalogo_profesionales.listar_profesionales(
         tx.conn, tx.sesion.tenant_id, incluir_inactivos, limite, offset
     )
+    cantidades = None
+    if any(not f["is_active"] for f in filas) and await turnos_sin_resolver.puede_resolver(tx.conn, tx.sesion):
+        pendientes = await turnos_sin_resolver.sin_resolver(tx.conn, tx.sesion.tenant_id)
+        cantidades = {f["id"]: f["cantidad"] for f in pendientes}
+    return [
+        {
+            **f,
+            "turnos_sin_resolver": None if f["is_active"] or cantidades is None else cantidades.get(f["id"], 0),
+        }
+        for f in filas
+    ]
 
 
 @router.get("/profesionales/{profesional_id}", response_model=ProfesionalOut)
@@ -206,13 +221,24 @@ async def crear_profesional(datos: ProfesionalIn, tx: GestionaPersonal, clave: C
         raise _no_es_owner(e) from None
 
 
-@router.patch("/profesionales/{profesional_id}", response_model=ProfesionalOut)
-async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalParche, tx: GestionaPersonal) -> Any:
+# Desactivar o cambiar la cuenta de un perfil retira su Google Calendar: la transacción se repite si la base la corta.
+@router.patch(
+    "/profesionales/{profesional_id}",
+    response_model=ProfesionalOut,
+    dependencies=[Depends(exigir_permiso_antes(Permiso.GESTIONAR_PERSONAL))],
+)
+async def modificar_profesional(
+    profesional_id: uuid.UUID, datos: ProfesionalParche, request: Request, identidad: Identidad
+) -> Any:
+    def abrir() -> Any:
+        return dependencias_de(request).abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL)
+
+    async def modificar(tx: Transaccion) -> Any:
+        return await catalogo_profesionales.modificar_profesional(tx.conn, tx.sesion, profesional_id, datos.cambios())
+
     try:
         with traducir_errores_db():
-            return await catalogo_profesionales.modificar_profesional(
-                tx.conn, tx.sesion, profesional_id, datos.cambios()
-            )
+            return await repetir_si_la_base_corta(abrir, modificar)
     except ErrorSoloOwner as e:
         raise _no_es_owner(e) from None
     except ErrorProfesionalInexistente:
@@ -222,27 +248,23 @@ async def modificar_profesional(profesional_id: uuid.UUID, datos: ProfesionalPar
 @router.delete("/profesionales/{profesional_id}", status_code=204, response_class=Response)
 async def borrar_profesional(profesional_id: uuid.UUID, request: Request, identidad: Identidad, fabrica: Fabrica):
     dependencias = dependencias_de(request)
-    retiro = None
+
+    def abrir() -> Any:
+        return dependencias.abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL)
+
+    async def borrar(tx: Transaccion) -> None:
+        # Un profesional inexistente o de otro negocio es 404 sin tocar nada.
+        await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+        # La integración de Calendar se borra antes que el profesional (la referencia por FK), y la revocación de su
+        # permiso queda en la cola en esta misma transacción: si el borrado falla, no queda nada anotado.
+        await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
+        await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+
     try:
         with traducir_errores_db(en_borrado=True):
-            async with dependencias.abrir_con_permiso(identidad, Permiso.GESTIONAR_PERSONAL) as tx:
-                # Un profesional inexistente o de otro negocio es 404 sin tocar nada.
-                await catalogo_profesionales.existe_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
-                # La integración de Calendar se borra antes que el profesional (la referencia por FK) y su token se
-                # revoca recién después de confirmar la transacción: si el borrado falla, Google no se toca.
-                _, retiro = await conexion_calendar.retirar(tx.conn, fabrica, profesional_id)
-                await catalogo_profesionales.borrar_profesional(tx.conn, tx.sesion.tenant_id, profesional_id)
+            await repetir_si_la_base_corta(abrir, borrar)
     except ErrorProfesionalInexistente:
         raise no_encontrado(PROFESIONAL) from None
-    await conexion_calendar.revocar_retiro(
-        dependencias.abrir_sesion,
-        conexion_corta(request, identidad),
-        fabrica,
-        identidad,
-        profesional_id,
-        retiro,
-        dependencias.obtener_pool,
-    )
 
 
 # --- professional_services ----------------------------------------------------------------------------------

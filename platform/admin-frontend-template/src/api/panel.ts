@@ -185,14 +185,18 @@ export function verificarCadenaPlataforma(): Promise<VerificacionCadena> {
   return solicitar("/plataforma/audit-log/verificar-cadena");
 }
 
-/** Marca como descartada una limpieza de Calendar que no se puede resolver. El motivo es obligatorio. */
+/**
+ * Marca como descartada una limpieza de Calendar que no se puede resolver. El motivo es obligatorio.
+ * Con `conexion` (nula: la limpieza sin conexión conocida) descarta solo la de ese calendario; sin ella, todas.
+ */
 export function descartarLimpiezaCalendar(
   tenantId: string,
   eventId: string,
   motivo: string,
+  conexion?: string | null,
 ): Promise<Esquemas["DescarteLimpiezaOut"]> {
   return solicitar(`/tenants/${tenantId}/limpiezas-calendar/descartar`, {
     metodo: "POST",
-    cuerpo: { event_id: eventId, motivo },
+    cuerpo: { event_id: eventId, motivo, ...(conexion === undefined ? {} : { integration_id: conexion }) },
   });
 }

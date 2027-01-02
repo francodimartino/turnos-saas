@@ -1,4 +1,5 @@
-"""El router de staff es un router de módulo y cada endpoint usa una sola transacción (la invitación, tres cortas)."""
+"""El router de staff es un router de módulo y cada endpoint usa sus transacciones de a una: una, dos en los que
+retiran un Calendar y tres cortas en la invitación."""
 
 import uuid
 from contextlib import asynccontextmanager
@@ -71,22 +72,24 @@ def test_el_router_es_de_modulo_con_las_mismas_rutas():
 
 
 @pytest.mark.parametrize(
-    "metodo,ruta,cuerpo",
+    "metodo,ruta,cuerpo,transacciones",
     [
-        ("GET", "/staff", None),
-        ("PUT", "/staff/{id}/permisos", {"permission_keys": ["view_bookings", "manage_customers"]}),
-        ("PUT", "/staff/{id}/owner", {"is_owner": True}),
-        ("POST", "/staff/{id}/desactivar", None),
-        ("POST", "/staff/{id}/reactivar", None),
+        ("GET", "/staff", None, 1),
+        # Las que retiran un Calendar: la del chequeo previo al cuerpo y la del cambio, que se puede repetir.
+        ("PUT", "/staff/{id}/permisos", {"permission_keys": ["view_bookings", "manage_customers"]}, 2),
+        ("PUT", "/staff/{id}/owner", {"is_owner": True}, 2),
+        ("POST", "/staff/{id}/desactivar", None, 2),
+        ("POST", "/staff/{id}/reactivar", None, 1),
     ],
 )
-async def test_cada_endpoint_abre_una_sola_transaccion(metodo, ruta, cuerpo):
+async def test_cada_endpoint_abre_sus_transacciones_de_a_una(metodo, ruta, cuerpo, transacciones):
     conn, objetivo = _conn_con_objetivo()
     pool = PoolContador(conn)
     app, _ = app_staff(pool=pool)
     r = await http(app).request(metodo, ruta.format(id=objetivo), json=cuerpo, headers=_headers())
     assert r.status_code < 300, r.text
-    assert pool.adquisiciones == 1
+    assert pool.adquisiciones == transacciones
+    assert pool.abiertas == 0
 
 
 async def test_invitar_no_retiene_ninguna_conexion_mientras_espera_a_la_api():

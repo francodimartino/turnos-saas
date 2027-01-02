@@ -68,7 +68,8 @@ async def _auditoria(db, tenant_id) -> list:
 async def _outbox(db, tenant_id, destino: str) -> list:
     return await db.fetch(
         "select template, params, status, next_attempt_at from public.notification_outbox "
-        "where tenant_id = $1 and destino = $2 order by created_at, id",
+        # El repaso de Calendar que deja una cancelación sin evento guardado no es un aviso.
+        "where tenant_id = $1 and destino = $2 and template <> 'sincronizacion_calendar' order by created_at, id",
         tenant_id,
         destino,
     )
@@ -143,6 +144,13 @@ async def test_cancelar_dentro_del_plazo_deja_todo_en_la_misma_transaccion(pool_
     (cliente,) = await _outbox(db_superuser, a.tenant_id, "cliente")
     assert cliente["template"] == "turno_cancelado" and cliente["status"] == "sent"
     assert json.loads(cliente["params"]) == {"booking_id": str(turno), "inicio": inicio.isoformat()}
+    # Sin id de evento guardado, queda encolado el repaso de Calendar, para más tarde.
+    (repaso,) = await db_superuser.fetch(
+        "select params, next_attempt_at > now() as despues from public.notification_outbox "
+        "where tenant_id = $1 and template = 'sincronizacion_calendar'",
+        a.tenant_id,
+    )
+    assert json.loads(repaso["params"]) == {"booking_id": str(turno)} and repaso["despues"]
 
 
 async def test_cancelar_con_otro_canal_verificado_encola_pero_no_cierra_la_fila_del_cliente(

@@ -18,7 +18,6 @@ que agrega el motivo que escribió el negocio (texto libre).
 """
 
 import json
-import unicodedata
 from datetime import datetime
 from typing import Any
 
@@ -27,6 +26,7 @@ from turnos_negocio.reasignacion import (
     PLANTILLA_TURNO_REASIGNADO,
     mensaje_reasignacion,
 )
+from turnos_negocio.texto import nombre_negocio_para_asunto
 from turnos_negocio.zona import ZONA_HORARIA
 
 PLANTILLA_VENCIMIENTO = "turno_vencido"
@@ -127,33 +127,6 @@ ASUNTOS_AVISO = {
     "reserva_pendiente": "Recibimos tu solicitud de turno",
 }
 
-# Largo máximo del nombre del negocio en el asunto (puntos suspensivos incluidos): un nombre enorme no puede inflar el
-# encabezado del email ni llevarlo más allá de lo que admite el proveedor.
-MAX_NOMBRE_NEGOCIO_ASUNTO = 60
-
-
-def nombre_negocio_para_asunto(nombre: str | None) -> str:
-    """El nombre del negocio listo para el asunto de un email, o "" si no queda nada útil.
-
-    El asunto es un encabezado: un salto de línea permitiría inyectar otros encabezados (p. ej. un `Bcc`). Los saltos
-    y demás caracteres de control (categoría `C` de Unicode, y los separadores de línea y de párrafo) se vuelven un
-    espacio, salvo los de formato (ancho cero, reordenamiento bidireccional), que se quitan: no se ven y sirven para
-    disfrazar un nombre. Los espacios repetidos se unen, y un nombre largo se corta con "…". Los emails de aviso
-    son de texto plano (sin HTML), así que `<`, `&` y las comillas no se interpretan y se dejan como están.
-    """
-    if not nombre:
-        return ""
-    limpio = []
-    for caracter in nombre:
-        categoria = unicodedata.category(caracter)
-        if categoria == "Cf":
-            continue
-        limpio.append(" " if categoria in ("Cc", "Zl", "Zp", "Cs", "Co", "Cn") else caracter)
-    compacto = " ".join("".join(limpio).split())
-    if len(compacto) <= MAX_NOMBRE_NEGOCIO_ASUNTO:
-        return compacto
-    return compacto[: MAX_NOMBRE_NEGOCIO_ASUNTO - 1].rstrip() + "…"
-
 
 def asunto_con_negocio(asunto: str, negocio: str | None) -> str:
     """El `asunto` de un aviso seguido del nombre del negocio (`"Tu turno fue confirmado · Peluquería Sol"`).
@@ -251,7 +224,7 @@ def mensaje_aviso_turno(
     los del negocio (en esos, un `profesional` ausente se dice "el profesional"); nunca lleva datos del cliente.
     """
     if plantilla == PLANTILLA_TURNO_REASIGNADO:
-        return mensaje_reasignacion(inicio=inicio, profesional=profesional, negocio=negocio)
+        return mensaje_reasignacion(inicio=inicio, profesional=profesional, servicio=servicio, negocio=negocio)
     if plantilla == PLANTILLA_VENCIMIENTO:
         return mensaje_vencimiento(inicio, servicio)
     if plantilla in PLANTILLAS_DASHBOARD:

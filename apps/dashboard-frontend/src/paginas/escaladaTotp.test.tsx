@@ -85,7 +85,7 @@ describe("cancelar el código no es un error y el foco vuelve a lo que lo pidió
       await u.type(screen.getByLabelText("Email de la persona"), "nora@negocio.com");
     } else await abrir(u, "Beto");
     await u.click(screen.getByRole("button", { name: boton }));
-    if (pedido.endsWith("desactivar")) await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    if (pedido.endsWith("desactivar")) await u.click(await screen.findByRole("button", { name: "Sí, desactivar" }));
     await cancelarDialogo(u);
     await waitFor(() => expect(screen.getByRole("button", { name: boton })).toHaveFocus());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -137,7 +137,7 @@ describe("escalada de privilegios: TOTP reciente en el panel", () => {
     montarPantalla(<PaginaStaff />);
     await abrir(u, "Ana");
     await u.click(screen.getByRole("button", { name: "Desactivar a Ana" }));
-    await u.click(screen.getByRole("button", { name: "Sí, desactivar" }));
+    await u.click(await screen.findByRole("button", { name: "Sí, desactivar" }));
     await pedirCodigo(u);
     expect(await screen.findByText("Ana fue desactivada.")).toBeInTheDocument();
     expect(backend.cuantas("POST /staff/u-1/desactivar")).toBe(2);

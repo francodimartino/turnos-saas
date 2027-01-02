@@ -415,8 +415,14 @@ async def test_la_misma_persona_conecta_calendar_en_a_y_en_b_y_desconectar_en_a_
     assert r.status_code == 200 and r.json()["habia_conexion"] is True, r.text
 
     assert await _integraciones(db_superuser, escenario, "a") == []
-    assert await db_superuser.fetchval("select count(*) from vault.secrets where id = $1", secret_a) == 0
+    # La credencial pasa a la cola: la revoca (o no) el enviador.
+    assert (
+        await db_superuser.fetchval(
+            "select count(*) from public.calendar_retiros where secret_id = $1 and sin_eventos", secret_a
+        )
+        == 1
+    )
     assert await _integraciones(db_superuser, escenario, "b") == en_b
-    assert panel.google.revocaciones == []  # revocar anularía el permiso de la cuenta de Google también para B
+    assert panel.google.revocaciones == []  # el panel no revoca: eso lo decide la base al atender la cola
     r = await panel.pedir("GET", f"/profesionales/{escenario['datos']['b']['profesional']}/calendar", "ella", "b")
     assert r.status_code == 200 and r.json()["conectado"] is True, r.text

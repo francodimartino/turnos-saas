@@ -19,6 +19,11 @@ select ('00000000-0000-0000-0000-0000012800d' || v.n)::uuid, ('00000000-0000-000
        ('00000000-0000-0000-0000-0000012800c' || v.c)::uuid, v.dueno, true, now()
   from (values (1, 1, 1, false), (2, 1, 2, false), (3, 1, 3, true), (4, 1, 4, true), (5, 2, 1, false))
     v(n, t, c, dueno);
+-- Conectar pide ver turnos: todo el equipo que no es owner lo tiene.
+insert into public.tenant_user_permissions (tenant_user_id, permission_key)
+select u.id, 'view_bookings' from public.tenant_users u
+ where u.tenant_id in ('00000000-0000-0000-0000-0000012800a1', '00000000-0000-0000-0000-0000012800a2')
+   and not u.is_owner;
 -- b1 Ana; b2, b3, b4 y b6 sin cuenta; b9 (negocio B) Ana. Una cuenta está en un solo perfil a la vez.
 insert into public.professionals (id, tenant_id, name, tenant_user_id)
 select ('00000000-0000-0000-0000-0000012800b' || v.n)::uuid, ('00000000-0000-0000-0000-0000012800a' || v.t)::uuid,

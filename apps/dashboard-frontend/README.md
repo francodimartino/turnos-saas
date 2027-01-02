@@ -190,6 +190,15 @@ código, pedir el enlace de recuperación, elegir negocio, "Conectar" Google Cal
   (`GOOGLE_OAUTH_REDIRECT_URI` apuntando al dashboard), que canjea `code`/`state` con `POST /calendar/callback` y vuelve
   a `/profesionales`; así las cookies pueden ser `SameSite=Strict`. Si la persona se fue de la pantalla antes de la
   respuesta, no se la mueve.
+  Con una cuenta ya conectada, quien puede conectarla tiene además "Cambiar de cuenta": es la misma conexión, sin
+  desconectar antes, así que si se cancela o falla queda la que estaba. Google deja elegir la cuenta.
+
+## Baja de quien atiende
+
+- **Desactivar una cuenta** (`paginas/staff/HojaDesactivar.tsx`) y **dar de baja o eliminar un perfil** (`paginas/catalogo/HojaBajaProfesional.tsx`) dicen cuántos turnos futuros hay antes de confirmar. La baja va siempre antes de pasar turnos y ningún turno se cancela solo.
+- Con turnos futuros, "Eliminar profesional" no borra: deja el perfil inactivo. Sin turnos futuros pide el borrado y, si la API responde `en_uso`, lo deja inactivo y lo dice.
+- `/profesionales/:id/turnos` (`paginas/traspaso/`) pasa los turnos a otra persona, de a uno o todos, en pedidos de 20 con su propia clave cada uno; lo que no se pudo queda en la lista. Ahí no se ofrece mover: sin nadie libre, se cancela (o se rechaza, si estaba por aprobar). Pide `view_bookings` y `approve_bookings`; quien no los tiene hace la baja sin ver la cantidad y lee "Si tenía turnos, los resuelve quien maneja la agenda.". Si una tanda queda sin respuesta se repite una vez con la misma clave; si tampoco responde, se dice que puede haber clientes sin avisar.
+- Lo que queda sin resolver se ve en Profesionales, como primera tarea de Hoy (no cuenta para las tres) y en la Agenda, con borde de guiones. Esos turnos no ofrecen aprobar (tampoco en "Esperan tu OK"), mover ni recordatorio.
 
 ## Secciones con lista y formulario
 

@@ -1976,7 +1976,7 @@ export interface components {
             /** Onda */
             onda: components["schemas"]["MediaHoraOut"][];
             /** Tareas */
-            tareas: (components["schemas"]["TareaAprobarOut"] | components["schemas"]["TareaHuecoOut"] | components["schemas"]["TareaConfirmarOut"] | components["schemas"]["TareaRecuperarOut"])[];
+            tareas: (components["schemas"]["TareaSinAtencionOut"] | components["schemas"]["TareaAprobarOut"] | components["schemas"]["TareaHuecoOut"] | components["schemas"]["TareaConfirmarOut"] | components["schemas"]["TareaRecuperarOut"])[];
             titular: components["schemas"]["TitularOut"];
             /** Zona Horaria */
             zona_horaria: string;
@@ -2340,6 +2340,32 @@ export interface components {
             /** Tenant User Id */
             tenant_user_id?: string | null;
         };
+        /** ProfesionalListadoOut */
+        ProfesionalListadoOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant User Id */
+            tenant_user_id: string | null;
+            /** Turnos Sin Resolver */
+            turnos_sin_resolver: number | null;
+        };
         /** ProfesionalOut */
         ProfesionalOut: {
             /**
@@ -2372,6 +2398,16 @@ export interface components {
             name?: string | null;
             /** Tenant User Id */
             tenant_user_id?: string | null;
+        };
+        /** ProfesionalSinAtencionOut */
+        ProfesionalSinAtencionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** RechazoTurno */
         RechazoTurno: {
@@ -2723,6 +2759,23 @@ export interface components {
              * @enum {string}
              */
             tipo: "recuperar";
+        };
+        /** TareaSinAtencionOut */
+        TareaSinAtencionOut: {
+            /** Cantidad */
+            cantidad: number;
+            /**
+             * Primero At
+             * Format: date-time
+             */
+            primero_at: string;
+            /** Profesionales */
+            profesionales: components["schemas"]["ProfesionalSinAtencionOut"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "sin_atencion";
         };
         /** TitularOut */
         TitularOut: {
@@ -4614,7 +4667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProfesionalOut"][];
+                    "application/json": components["schemas"]["ProfesionalListadoOut"][];
                 };
             };
             /** @description Un parámetro o el cuerpo del pedido no es válido; el cuerpo no repite lo recibido. */
