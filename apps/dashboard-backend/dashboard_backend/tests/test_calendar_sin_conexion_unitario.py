@@ -184,7 +184,8 @@ def _app_clientes(**kw):
 
 
 async def test_anonimizar_limpia_google_sin_retener_la_conexion_y_registra_los_fallidos():
-    app, conn, pool, fabrica = _app_clientes(fallidos=[evento_no_limpiado("evt-1", "token_vencido")])
+    fallo = evento_no_limpiado("evt-1", "token_vencido")
+    app, conn, pool, fabrica = _app_clientes(fallidos=[fallo])
     cid = _cliente_con_eventos(conn)
     r = await http(app).post(f"/clientes/{cid}/anonimizar", headers=_h_aal2())
     assert r.status_code == 200, r.text
@@ -192,7 +193,10 @@ async def test_anonimizar_limpia_google_sin_retener_la_conexion_y_registra_los_f
     assert pool.bloqueos == 0
     assert fabrica.servicios[0].en_uso_durante_la_llamada == [0]
     assert [(a[0], json.loads(a[3])) for a in conn.auditoria] == [
-        ("calendar_scrub_failed", {"event_id": "evt-1", "motivo": "token_vencido"})
+        (
+            "calendar_scrub_failed",
+            {"event_id": "evt-1", "motivo": "token_vencido", "integration_id": str(fallo.integration_id)},
+        )
     ]
 
 

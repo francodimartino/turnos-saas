@@ -449,7 +449,11 @@ async def test_los_eventos_no_limpiados_se_registran_en_audit_log_sin_pii(dashbo
     )
     assert len(filas) == 1
     assert filas[0]["entity_id"] == cid
-    assert json.loads(filas[0]["metadata"]) == {"event_id": turnos["evento"], "motivo": "token_vencido"}
+    assert json.loads(filas[0]["metadata"]) == {
+        "event_id": turnos["evento"],
+        "motivo": "token_vencido",
+        "integration_id": str(turnos["integracion"]),
+    }
 
 
 async def test_sin_google_configurado_se_anonimiza_igual_y_queda_el_motivo_de_configuracion(
@@ -471,8 +475,8 @@ async def test_sin_google_configurado_se_anonimiza_igual_y_queda_el_motivo_de_co
     )
     assert sorted((json.loads(f["metadata"]) for f in filas), key=lambda m: m["event_id"]) == sorted(
         [
-            {"event_id": turnos["evento"], "motivo": "configuracion_calendar"},
-            {"event_id": id_evento_de_turno(turnos["pendiente"]), "motivo": "configuracion_calendar"},
+            {"event_id": evento, "motivo": "configuracion_calendar", "integration_id": str(turnos["integracion"])}
+            for evento in (turnos["evento"], id_evento_de_turno(turnos["pendiente"]))
         ],
         key=lambda m: m["event_id"],
     )

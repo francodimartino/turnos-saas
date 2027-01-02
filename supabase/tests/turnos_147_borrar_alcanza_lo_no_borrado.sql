@@ -157,10 +157,11 @@ do $$ begin perform pg_temp.cerrar_retiros(); end $$;
 select is((select count(*) from pg_temp.pendientes(2) where conexion is null), 3::bigint,
   'ni al cerrarse ese retiro, que anota el suyo');
 -- Cerrar lo limpiado: solo la conexión dicha.
--- Un fallo del panel se anota sin conexión: reescribirlo después también lo cierra.
+-- Un fallo del panel se anota con la conexión en la que probó: reescribirlo después lo cierra aunque el turno ya no
+-- guarde ese id.
 do $$ begin
   perform public.audit_log_append('00000000-0000-0000-0000-0000014700a1', 'staff', null, 'calendar_scrub_failed', 'tenants', '00000000-0000-0000-0000-0000014700a1',
-    jsonb_build_object('event_id', 'guardado147-1', 'motivo', 'token_vencido'));
+    jsonb_build_object('event_id', 'guardado147-1', 'integration_id', pg_temp.conexion(1), 'motivo', 'token_vencido'));
 end $$;
 select throws_ok(
   $$select public.calendar_cerrar_limpiados_core(null, '{}', '{}', 'staff')$$,

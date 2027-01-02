@@ -526,13 +526,15 @@ async def limpiar_calendario(
         if fallidos:
             async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
                 for f in fallidos:
-                    # Metadata sin PII: solo el id del evento de Google y el motivo.
+                    # Metadata sin PII: el id del evento de Google, el motivo y la conexión si se conoce (sin ella, no
+                    # se podría cerrar la de un id que el turno ya no guarda).
+                    conexion = {} if f.integration_id is None else {"integration_id": str(f.integration_id)}
                     await registrar(
                         conn,
                         "calendar_scrub_failed",
                         "end_customers",
                         cliente_id,
-                        {"event_id": f.event_id, "motivo": f.motivo},
+                        {"event_id": f.event_id, "motivo": f.motivo, **conexion},
                     )
         no = {(f.integration_id, f.event_id) for f in fallidos}
         limpios = [par for par in pares if par not in no]

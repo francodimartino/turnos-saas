@@ -32,6 +32,8 @@ MOTIVO_INESPERADO = "error_inesperado"
 
 _OBJETIVOS = "select integration_id, google_calendar_event_id from public.calendar_scrub_targets($1, $2)"
 _CERRAR = "select public.calendar_cerrar_limpiados($1, $2, $3)"
+# Un evento que no se limpió: conexión (nula si no se conoce), id del evento y motivo.
+Fallido = tuple[uuid.UUID | None, str, str]
 
 
 def crear_fabrica_calendario(config: ConfigGoogle) -> Callable[[Any, httpx.AsyncClient], Any]:
@@ -61,19 +63,21 @@ def fabrica_calendario_desde_entorno() -> Callable[[Any, Any], Any]:
     return crear_fabrica_calendario(config)
 
 
-async def _auditar(pool: Any, tenant_id: uuid.UUID, fallidos: list[tuple[str, str]]) -> None:
+async def _auditar(pool: Any, tenant_id: uuid.UUID, fallidos: list[Fallido]) -> None:
     async with tenant_tx(pool, tenant_id) as conn:
-        for event_id, motivo in fallidos:
-            await registrar(conn, ACCION_AUDIT, metadata={"event_id": event_id, "motivo": motivo})
+        for integration_id, event_id, motivo in fallidos:
+            # Con la conexión si se conoce: sin ella no se podría cerrar la de un id que el turno ya no guarda.
+            conexion = {} if integration_id is None else {"integration_id": str(integration_id)}
+            await registrar(conn, ACCION_AUDIT, metadata={"event_id": event_id, "motivo": motivo, **conexion})
 
 
-async def _limpiar(recursos: Recursos, tenant_id: uuid.UUID, objetivos: list[Any]) -> list[tuple[str, str]]:
-    """Limpia los eventos con integración y devuelve `(event_id, motivo)` de los que fallaron."""
-    fallidos: list[tuple[str, str]] = []
+async def _limpiar(recursos: Recursos, tenant_id: uuid.UUID, objetivos: list[Any]) -> list[Fallido]:
+    """Limpia los eventos con integración y devuelve `(integration_id, event_id, motivo)` de los que fallaron."""
+    fallidos: list[Fallido] = []
     pares: list[tuple[uuid.UUID, str]] = []
     for fila in objetivos:
         if fila["integration_id"] is None:
-            fallidos.append((fila["google_calendar_event_id"], MOTIVO_SIN_INTEGRACION))
+            fallidos.append((None, fila["google_calendar_event_id"], MOTIVO_SIN_INTEGRACION))
         else:
             pares.append((fila["integration_id"], fila["google_calendar_event_id"]))
     if not pares:
@@ -87,10 +91,10 @@ async def _limpiar(recursos: Recursos, tenant_id: uuid.UUID, objetivos: list[Any
             try:
                 servicio = fabrica(conn, cliente)
             except ErrorCalendar:
-                return fallidos + [(event_id, MOTIVO_NO_CONFIGURADO) for _, event_id in pares]
+                return fallidos + [(integ, event_id, MOTIVO_NO_CONFIGURADO) for integ, event_id in pares]
             sin_limpiar = await servicio.anonimizar_eventos(pares, TEXTO_EVENTO_ANONIMIZADO)
             for no_limpiado in sin_limpiar:
-                fallidos.append((no_limpiado.event_id, no_limpiado.motivo))
+                fallidos.append((no_limpiado.integration_id, no_limpiado.event_id, no_limpiado.motivo))
             no = {(n.integration_id, n.event_id) for n in sin_limpiar}
             limpios = [par for par in pares if par not in no]
             if limpios:
@@ -113,7 +117,9 @@ def limpiar_calendario_de(tenant_id: uuid.UUID, end_customer_id: uuid.UUID) -> A
             fallidos = await _limpiar(recursos, tenant_id, objetivos)
         except Exception:  # noqa: BLE001 - toda falla inesperada deja constancia por evento, sin datos del cliente
             logger.exception("error_limpiando_calendario")
-            fallidos = [(fila["google_calendar_event_id"], MOTIVO_INESPERADO) for fila in objetivos]
+            fallidos = [
+                (fila["integration_id"], fila["google_calendar_event_id"], MOTIVO_INESPERADO) for fila in objetivos
+            ]
         if fallidos:
             await _auditar(recursos.pool, tenant_id, fallidos)
 
