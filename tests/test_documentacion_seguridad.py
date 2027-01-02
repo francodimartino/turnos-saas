@@ -1157,20 +1157,76 @@ def test_las_claves_de_resend_nombran_los_mismos_servicios_que_render_yaml():
     assert "SMTP de Supabase" in seccion
 
 
-def _riesgos(titulo: str) -> str:
-    """El texto de una subsección de "Riesgos aceptados"."""
-    return _leer("modelo-amenazas.md").split(f"### {titulo}")[1].split("\n### ")[0]
+def _primeras_celdas(titulo: str) -> list[str]:
+    """La primera celda de cada fila de la tabla que sigue a ese título."""
+    seccion = re.split(r"\n##+ ", _leer("modelo-amenazas.md").split(f"{titulo}\n")[1])[0]
+    filas = [x for x in seccion.splitlines() if x.startswith("| ")]
+    return [x.split("|")[1].strip() for x in filas[1:]]
+
+
+_ACEPTADOS = (
+    "Al conectar Google Calendar por primera vez",
+    "La invitación enviada a un email anterior",
+    "Quien ya pasó sus turnos a otra persona",
+    "A quien fue dado de baja",
+    "Las claves de servicio",
+    "El captcha de Cloudflare",
+    "La búsqueda de clientes",
+    "Pedidos de código",
+)
+_SIN_RATIFICAR = (
+    "Al reenviar la invitación de un owner",
+    "El convertidor de logos",
+    "La limpieza diaria de Google Calendar",
+    "Reactivar a alguien",
+    "El envío de la invitación de Supabase",
+    "Conexiones de Google Calendar anteriores",
+)
+
+
+def test_cada_riesgo_aceptado_y_cada_limite_sin_ratificar_esta_en_su_tabla_y_solo_ahi():
+    for titulo, esperadas in (
+        ("### Aceptados por el dueño del producto", _ACEPTADOS),
+        ("## Límites conocidos sin ratificar por el dueño", _SIN_RATIFICAR),
+    ):
+        celdas = _primeras_celdas(titulo)
+        assert len(celdas) == len(esperadas), (titulo, celdas)
+        for celda, principio in zip(celdas, esperadas, strict=True):
+            assert celda.startswith(principio), (titulo, principio, celda)
+    # La comprobación del teléfono no se aceptó como está.
+    assert not any("comprobado un teléfono" in x for x in _primeras_celdas("### Aceptados por el dueño del producto"))
 
 
 def test_las_decisiones_del_dueno_llevan_su_fecha_y_lo_no_ratificado_queda_aparte():
-    aceptados = _riesgos("Aceptados por el dueño del producto")
+    texto = _leer("modelo-amenazas.md")
+    aceptados = texto.split("### Aceptados por el dueño del producto\n")[1].split("\n## ")[0]
     filas = [x for x in aceptados.splitlines() if x.startswith("| ") and not x.startswith("| Riesgo |")]
     assert filas and all(re.search(r"\| [12]/1/2027 \|", x) for x in filas)
     codigos = next(x for x in filas if x.startswith("| Pedidos de código"))
     assert "sin un máximo" in codigos and "| 2/1/2027 | Cada 90 días |" in codigos
-    assert "A confirmar por el dueño" not in _leer("modelo-amenazas.md")
-    limites = _riesgos("Límites conocidos que señala la revisión de seguridad, sin ratificar por el dueño")
+    assert "A confirmar por el dueño" not in texto
+    limites = texto.split("\n## Límites conocidos sin ratificar por el dueño\n")[1]
     assert "1/1/2027" in limites and "todavía no los ratificó" in limites
+
+
+# Cómo se nombra cada límite sin ratificar fuera de su tabla.
+_TEMAS_SIN_RATIFICAR = {
+    "reactivar mientras se confirma": r"justo (mientras se confirma|con la confirmación)",
+    "envío de Supabase": r"envío falla|puede deducir|API de Auth caída|límite de envíos",
+    "cuenta sobrante": r"cuenta .{0,40}sobra",
+    "convertidor de logos": r"convertidor de logos|logo_ocupado",
+    "limpieza diaria en dos pasos": r"decide y registra",
+    "conexiones sin cuenta de Google": r"sin la cuenta de Google guardada",
+}
+_LO_DA_POR_ACEPTADO = r'(?i)riesgos? (residual )?aceptad|límites? aceptad|se acepta\b|"Riesgos aceptados"\)'
+
+
+@pytest.mark.parametrize("tema", _TEMAS_SIN_RATIFICAR)
+def test_ningun_texto_da_por_aceptado_un_limite_sin_ratificar(tema):
+    for ruta in ("docs/seguridad/modelo-amenazas.md", "docs/deploy.md", "ARCHITECTURE.md"):
+        for frase in re.split(r"(?<=\.)\s+|\n", (RAIZ / ruta).read_text(encoding="utf-8")):
+            if re.search(_TEMAS_SIN_RATIFICAR[tema], frase):
+                assert not re.search(_LO_DA_POR_ACEPTADO, frase), (ruta, frase[:300])
 
 
 def test_la_clave_de_sesion_se_rota_cada_90_dias():
