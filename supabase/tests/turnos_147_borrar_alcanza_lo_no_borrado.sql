@@ -6,7 +6,7 @@
 -- que ya había pasado al cambiar de cuenta. Cerrar lo limpiado solo cierra la conexión dicha, y purgar el negocio no
 -- deja anotaciones nuevas.
 begin;
-select plan(19);
+select plan(21);
 
 insert into public.tenants (id, name, slug, status)
 values ('00000000-0000-0000-0000-0000014700a1', 'A', 'borrar-alcanza-a', 'active');
@@ -178,6 +178,39 @@ select throws_ok(
 select is((select count(*) from pg_temp.pendientes(1) where evento = 'guardado147-1'), 0::bigint,
   'la limpieza hecha deja de estar pendiente');
 select is((select count(*) from pg_temp.pendientes(1)), 1::bigint, 'la que no se limpio sigue');
+
+-- Volver a la cuenta anterior recupera la limpieza de un turno pasado que conserva su id.
+insert into public.professionals (id, tenant_id, name)
+values ('00000000-0000-0000-0000-0000014700b4', '00000000-0000-0000-0000-0000014700a1', 'Perfil 4');
+insert into public.end_customers (id, tenant_id)
+values ('00000000-0000-0000-0000-0000014700f5', '00000000-0000-0000-0000-0000014700a1');
+insert into public.bookings (id, tenant_id, end_customer_id, service_id, professional_id, time_range, status,
+                             google_calendar_event_id)
+values ('00000000-0000-0000-0000-000001470057', '00000000-0000-0000-0000-0000014700a1',
+        '00000000-0000-0000-0000-0000014700f5', '00000000-0000-0000-0000-0000014700e1',
+        '00000000-0000-0000-0000-0000014700b4', tstzrange(now() - interval '5 days', now() - interval '5 days' + interval '30 minutes'),
+        'completed', 'vuelve147');
+do $$ begin
+  perform pg_temp.conectar(4, 'cuenta-uno');
+  perform pg_temp.conectar(4, 'cuenta-dos');
+end $$;
+-- Toda la prueba es una transacción: se adelanta el primer retiro para que quede antes que el de la vuelta.
+update public.calendar_retiros set creado_at = now() - interval '1 day'
+ where professional_id = '00000000-0000-0000-0000-0000014700b4';
+do $$ begin
+  perform public.anonymize_end_customer_core('00000000-0000-0000-0000-0000014700f5', 'staff', null);
+end $$;
+select is(
+  (select string_agg(coalesce(c.integration_id::text, 'sin conexion'), ',')
+     from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-0000014700a1') c where c.event_id = 'vuelve147'),
+  'sin conexion', 'con la otra cuenta, el turno pasado queda pendiente sin conexion');
+do $$ begin
+  perform pg_temp.conectar(4, 'cuenta-uno');
+end $$;
+select is(
+  (select string_agg(coalesce(c.integration_id::text, 'sin conexion'), ',')
+     from public.calendar_scrubs_pending_core('00000000-0000-0000-0000-0000014700a1') c where c.event_id = 'vuelve147'),
+  pg_temp.conexion(4)::text, 'al volver a la cuenta anterior la limpieza recupera su conexion');
 
 -- Purgar el negocio no anota de nuevo lo de las fichas que borra.
 create temp table antes_de_purgar as select count(*) as n from public.audit_log

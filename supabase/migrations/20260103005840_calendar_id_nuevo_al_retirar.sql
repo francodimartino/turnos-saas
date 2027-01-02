@@ -20,9 +20,10 @@
 --     conexión es la del evento (`calendar_conexion_del_evento`). El descarte, además, lee los retiros del negocio.
 --   * Al purgar un negocio no se anota nada: la purga limpia antes y registra ella lo que falla.
 --
--- Conectar sigue sin cargar lo ya agendado. No es destructiva ni abre permisos. Volver atrás: recrear las funciones
--- como en 20260103004600, 20260103005750, 20260103005720, 20260103005770, 20260103005820 y 20260103005830, y borrar
--- las nuevas.
+-- Conectar sigue sin cargar lo ya agendado. No es destructiva. El único permiso que suma es EXECUTE de
+-- `calendar_cerrar_limpiados` para `bot_service`, `dashboard_service` y `purge_job`. Volver atrás: recrear las
+-- funciones como en 20260103004600, 20260103005750, 20260103005720, 20260103005770, 20260103005820 y
+-- 20260103005830, y borrar las nuevas.
 
 -- Los ids que los retiros guardan de los turnos (por borrar, o que no se pudieron borrar), con la conexión desde la que
 -- se alcanzan: la actual del profesional, salvo que sea de otra cuenta de Google que la del retiro (ahí Google contesta
@@ -145,7 +146,8 @@ revoke all on function public.calendar_conexion_del_evento(uuid, text)
   from public, anon, authenticated, service_role;
 
 -- Cierra las limpiezas pendientes de los eventos que se acaban de reescribir (pares conexión y evento). Solo escribe por
--- las que estaban pendientes, y cada una cierra únicamente la de su conexión.
+-- las que estaban pendientes: cada registro cierra la de su conexión y, si esa es la que alcanza el evento
+-- (`calendar_conexion_del_evento`), también lo anotado sin conexión.
 create function public.calendar_cerrar_limpiados_core(
   p_tenant_id uuid, p_integration_ids uuid[], p_event_ids text[], p_actor_type text
 )
@@ -532,8 +534,10 @@ begin
   end if;
 
   -- Eventos de los turnos del negocio (o solo los de la ficha): el id guardado, o el determinístico si no se guardó.
-  -- Sin conexión actual del profesional (integration_id nulo) el evento solo sale si hubo conexión: la registra
-  -- calendar_conexiones, o la prueba un id de evento guardado en el turno.
+  -- Sin conexión desde la que alcanzarlo (integration_id nulo: no hay una actual, o es de otra cuenta que la del
+  -- evento) el evento solo sale si hubo conexión: la registra calendar_conexiones, o la prueba un id de evento
+  -- guardado en el turno. Un turno pasado sin id anterior a un cambio de cuenta sale así a propósito: una creación
+  -- cuya respuesta se perdió pudo dejar el evento, y se prefiere un pendiente de más a ocultarlo.
   return query
     select distinct x.integ, x.evento
       from (
@@ -745,11 +749,13 @@ as $$
       from filas f
      where f.action in ('calendar_scrub_pending', 'calendar_scrub_failed', 'calendar_scrub_retry_failed')
        -- Una resolución, o un descarte de todas, sin conexión cierra todas; con conexión, la suya y las que no la dicen.
-       -- Un descarte por conexión cierra la suya y, si las que no la dicen son de esa, también esas.
+       -- Uno «por conexión» (el descarte elegido o el cierre de lo reescrito) cierra la suya y, si las que no la dicen
+       -- son de esa, también esas.
        and not exists (select 1 from filas ok
                         where ok.action in ('calendar_scrub_resolved', 'calendar_scrub_discarded')
                           and ok.tenant_id = f.tenant_id and ok.event_id = f.event_id and ok.chain_seq > f.chain_seq
-                          -- Lo que quedó en una cuenta anterior no lo cierra lo hecho en la actual.
+                          -- Lo anotado como `cuenta_anterior` es la excepción: solo lo cierra un registro sin conexión
+                          -- o que incluya las que no la dicen, no lo hecho en la cuenta actual.
                           and case when f.motivo = 'cuenta_anterior'
                                    then ok.integration_id is null or ok.incluye_sin_conexion
                                    when ok.por_conexion

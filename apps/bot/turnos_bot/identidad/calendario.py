@@ -3,7 +3,8 @@
 Corre DESPUÉS del commit de la anonimización (los eventos de Google no se pueden revertir y la base no puede
 depender de una API externa). Los eventos a limpiar salen de `calendar_scrub_targets`, que se consulta con el
 contexto de tenant del bot. Cada evento que no se pudo limpiar queda en `audit_log` como
-`calendar_scrub_failed` con `{'event_id', 'motivo'}` y nada más: sin teléfono, nombre ni identificador de canal.
+`calendar_scrub_failed` con `{'event_id', 'motivo'}` y, si se conoce la conexión, `integration_id`, y nada más: sin
+teléfono, nombre ni identificador de canal.
 Los `pending` futuros ya los canceló la función SQL `anonymize_end_customer`; si el evento quedó en Google
 (el profesional lo ve igual), el borrado de datos personales del evento es lo que importa acá.
 """

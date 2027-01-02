@@ -19,8 +19,9 @@ Si la ficha se anonimiza o se une entre la lectura y el UPDATE de `editar`, el U
 
 La anonimización se hace en dos etapas a propósito. `anonimizar` corre dentro de la transacción del endpoint (que
 también cubre la sesión viva y el permiso); recién con el COMMIT hecho, `limpiar_calendario` abre transacciones cortas
-propias: lee los eventos a limpiar, llama a Google sin conexión tomada (red externa) y registra `calendar_scrub_failed`
-por cada evento que no se pudo limpiar. Una falla del calendario nunca deshace ni oculta un borrado ya confirmado.
+propias: lee los eventos a limpiar, llama a Google sin conexión tomada (red externa), registra `calendar_scrub_failed`
+por cada evento que no se pudo limpiar y cierra con `calendar_cerrar_limpiados` las limpiezas pendientes de los que sí.
+Una falla del calendario nunca deshace ni oculta un borrado ya confirmado.
 """
 
 import json
@@ -500,9 +501,10 @@ async def limpiar_calendario(
 ) -> dict[str, Any]:
     """Segunda etapa del borrado: limpia Google Calendar y audita lo que no se pudo. Nunca lanza.
 
-    Tres pasos, ninguno con una conexión tomada durante la espera a Google: (1) transacción corta que lee los eventos
+    Cuatro pasos, ninguno con una conexión tomada durante la espera a Google: (1) transacción corta que lee los eventos
     a limpiar, (2) llamadas a Google sin transacción (el servicio lee la base con transacciones cortas propias),
-    (3) transacción corta que registra `calendar_scrub_failed` por cada evento no limpiado.
+    (3) transacción corta que registra `calendar_scrub_failed` por cada evento no limpiado, si hubo alguno, y
+    (4) otra que cierra con `calendar_cerrar_limpiados` las limpiezas pendientes de los que se limpiaron, si hubo.
     """
     try:
         async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:
