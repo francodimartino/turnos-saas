@@ -311,7 +311,7 @@ def _sin_escrituras(conn):
     assert not conn.sentencias_que_contienen("insert into public.end_customers")
     assert not conn.sentencias_que_contienen("update public.end_customers")
     assert not conn.sentencias_que_contienen("pg_advisory_xact_lock")
-    assert not conn.sentencias_que_contienen("savepoint")
+    assert not conn.sentencias_que_contienen("savepoint escritura_cliente")
     assert not conn.auditoria
 
 

@@ -14,7 +14,8 @@ INACTIVIDAD_SESION = "14 days"  # sin uso (`sesion_web_vigente` de la base repit
 # Ventana de los topes de pedidos de código. La base conserva los códigos una hora desde su creación justamente para
 # que estos conteos sigan viéndolos aunque ya hayan vencido.
 VENTANA_TOPES = "1 hour"
-# El tope por email de un negocio cuenta en una ventana más corta (bloqueo ajeno de 15 minutos como máximo; `acceso`).
+# El tope por email de un negocio cuenta en una ventana más corta. No es un máximo del bloqueo ajeno: se renueva
+# mientras sigan los pedidos (`acceso`).
 VENTANA_EMAIL = "15 minutes"
 
 # Un pedido nace pendiente (sin `activado_at`) y se activa solo cuando el email salió bien: el canje solo mira códigos

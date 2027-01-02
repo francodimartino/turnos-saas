@@ -4,6 +4,12 @@ Cada función recibe la conexión de la transacción que abrió el endpoint (con
 ya verificado) y devuelve datos o lanza un error de dominio que el router traduce a HTTP. El SQL está en `clientes`.
 La auditoría se escribe en la misma transacción que el cambio: si falla, el cambio se revierte.
 
+Comprobar un teléfono (`confirmar_telefono`) deja constancia de cada intento, también de los que terminan en error:
+`customer_phone_confirmed` cuando la marca cambia y `customer_phone_checked`, con el resultado, en los demás casos.
+
+Un alta o una edición rechazadas porque el teléfono o el email ya es de otra ficha revelan cuál: quedan como
+`customer_duplicate_rejected` sobre esa ficha (`anotando_datos_repetidos`), después de deshacer todo lo del pedido.
+
 Normalización: el teléfono se guarda en E.164 (`normalizar_e164`, solo dígitos ASCII) y el email en minúsculas y
 sin espacios (`normalizar_email`); `TelefonoInvalido`, `ErrorEmailInvalido` y `ErrorExtraData` suben tal cual.
 
@@ -19,15 +25,17 @@ Si la ficha se anonimiza o se une entre la lectura y el UPDATE de `editar`, el U
 
 La anonimización se hace en dos etapas a propósito. `anonimizar` corre dentro de la transacción del endpoint (que
 también cubre la sesión viva y el permiso); recién con el COMMIT hecho, `limpiar_calendario` abre transacciones cortas
-propias: lee los eventos a limpiar, llama a Google sin conexión tomada (red externa) y registra `calendar_scrub_failed`
-por cada evento que no se pudo limpiar. Una falla del calendario nunca deshace ni oculta un borrado ya confirmado.
+propias: lee los eventos a limpiar, llama a Google sin conexión tomada (red externa), registra `calendar_scrub_failed`
+por cada evento que no se pudo limpiar y cierra con `calendar_cerrar_limpiados` las limpiezas pendientes de los que sí.
+Una falla del calendario nunca deshace ni oculta un borrado ya confirmado.
 """
 
 import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from platform_audit import registrar
 from platform_auth import SesionDashboard
@@ -52,6 +60,7 @@ SQLSTATE_UNICIDAD = "23505"
 DATOS_PRIVADOS = ("phone", "email", "notas", "extra_data")
 
 _log = logging.getLogger("dashboard_backend.clientes")
+T = TypeVar("T")
 
 
 def ficha_visible(ficha: dict[str, Any], *, puede_ver: bool) -> dict[str, Any]:
@@ -128,6 +137,30 @@ class ErrorEmailExistente(ErrorCliente):
     def __init__(self, cliente_id: uuid.UUID):
         super().__init__(str(cliente_id))
         self.cliente_id = cliente_id
+
+
+# Los rechazos que le dicen a quien pide cuál es la otra ficha con ese dato.
+ERRORES_DE_DATO_REPETIDO = (ErrorClienteDuplicado, ErrorEmailExistente)
+
+
+async def anotando_datos_repetidos(conn: Any, operacion: Callable[[], Awaitable[T]]) -> T:
+    """`operacion` (un alta o una edición, en la transacción de `conn`) dejando constancia si se rechaza por un dato que
+    ya es de otra ficha.
+
+    En ese caso se deshace todo lo que hizo la operación, se audita sobre la ficha revelada qué dato se repitió (nunca
+    su valor) y sale el mismo error: quien llama tiene que confirmar la transacción, que solo lleva la constancia. Si no
+    se puede auditar, sube esa falla y no se entrega la otra ficha.
+    """
+    await conn.execute(c.SQL_SAVEPOINT_PEDIDO)
+    try:
+        resultado = await operacion()
+    except ERRORES_DE_DATO_REPETIDO as e:
+        await conn.execute(c.SQL_DESHACER_PEDIDO)
+        campo = "email" if isinstance(e, ErrorEmailExistente) else "phone"
+        await registrar(conn, "customer_duplicate_rejected", "end_customers", e.cliente_id, {"campo": campo})
+        raise
+    await conn.execute(c.SQL_LIBERAR_PEDIDO)
+    return resultado
 
 
 def _nombre(valor: str) -> str:
@@ -362,6 +395,11 @@ async def editar(
     return await _presentar(conn, tenant_id, fila)
 
 
+async def _anotar_comprobacion(conn: Any, cliente_id: uuid.UUID, resultado: str) -> None:
+    """Un intento de comprobar el teléfono que no cambió la marca. Nunca lleva el número escrito ni el de la ficha."""
+    await registrar(conn, "customer_phone_checked", "end_customers", cliente_id, {"resultado": resultado})
+
+
 async def confirmar_telefono(
     conn: Any, tenant_id: uuid.UUID, cliente_id: uuid.UUID, visto: str, *, puede_ver: bool
 ) -> dict[str, Any]:
@@ -369,31 +407,44 @@ async def confirmar_telefono(
 
     Desde ahí el bot la reconoce como si el número lo hubiera cargado el negocio. No confirma un número distinto del
     que se vio ni, si otra ficha vigente del negocio tiene el mismo, ninguno de los dos: esa decisión (unir las
-    fichas) es de la persona. Repetirlo da lo mismo y solo se audita cuando la marca cambia.
+    fichas) es de la persona. Repetirlo da lo mismo.
+
+    Cada intento sobre una ficha del negocio queda auditado, salga como salga. Si no se puede registrar, sube el error
+    y no se entrega el resultado. Los errores de dominio salen con la constancia ya escrita: quien llama tiene que
+    confirmar la transacción, no revertirla.
     """
     fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
     if fila is None:
         raise ErrorClienteInexistente
     if fila["deleted_at"] is not None:
+        await _anotar_comprobacion(conn, cliente_id, "ficha_anonimizada")
         raise ErrorClienteAnonimizado
     if fila["phone"] != visto:
+        await _anotar_comprobacion(conn, cliente_id, "no_coincide")
         raise ErrorTelefonoCambiado
     if fila["telefono_confiable"]:
+        await _anotar_comprobacion(conn, cliente_id, "ya_comprobado")
         return await _presentar(conn, tenant_id, fila)
     # El mismo bloqueo que las altas y ediciones de ese número: ninguna puede sumar otra ficha entre mirar y marcar.
     await conn.fetchval(c.SQL_BLOQUEO_ALTA, tenant_id, visto)
     otra = await conn.fetchval(c.SQL_DUPLICADO, tenant_id, visto, cliente_id)
     if otra is not None:
         nombre = await conn.fetchval(c.SQL_NOMBRE, tenant_id, otra) if puede_ver else None
+        await _anotar_comprobacion(conn, cliente_id, "en_otra_ficha")
         raise ErrorClienteDuplicado(otra, nombre)
     marcado = await conn.fetchval(c.SQL_CONFIRMAR_TELEFONO, cliente_id, visto)
-    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
-    if fila["deleted_at"] is not None:
-        raise ErrorClienteAnonimizado
     if marcado:
         await registrar(conn, "customer_phone_confirmed", "end_customers", cliente_id)
-    elif fila["phone"] != visto or not fila["telefono_confiable"]:
-        raise ErrorTelefonoCambiado
+    fila = await conn.fetchrow(c.SQL_DETALLE, tenant_id, cliente_id)
+    if fila["deleted_at"] is not None:
+        if not marcado:
+            await _anotar_comprobacion(conn, cliente_id, "ficha_anonimizada")
+        raise ErrorClienteAnonimizado
+    if not marcado:
+        if fila["phone"] != visto or not fila["telefono_confiable"]:
+            await _anotar_comprobacion(conn, cliente_id, "no_coincide")
+            raise ErrorTelefonoCambiado
+        await _anotar_comprobacion(conn, cliente_id, "ya_comprobado")
     return await _presentar(conn, tenant_id, fila)
 
 
@@ -500,9 +551,10 @@ async def limpiar_calendario(
 ) -> dict[str, Any]:
     """Segunda etapa del borrado: limpia Google Calendar y audita lo que no se pudo. Nunca lanza.
 
-    Tres pasos, ninguno con una conexión tomada durante la espera a Google: (1) transacción corta que lee los eventos
+    Cuatro pasos, ninguno con una conexión tomada durante la espera a Google: (1) transacción corta que lee los eventos
     a limpiar, (2) llamadas a Google sin transacción (el servicio lee la base con transacciones cortas propias),
-    (3) transacción corta que registra `calendar_scrub_failed` por cada evento no limpiado.
+    (3) transacción corta que registra `calendar_scrub_failed` por cada evento no limpiado, si hubo alguno, y
+    (4) otra que cierra con `calendar_cerrar_limpiados` las limpiezas pendientes de los que se limpiaron, si hubo.
     """
     try:
         async with tenant_tx(pool, sesion.tenant_id, sesion.user_id) as conn:

@@ -12,9 +12,12 @@ Las claves existen en el catálogo `permission_key` sembrado en la base; ver los
   POST  /clientes/{id}/unir                `manage_customers`  (unir dos fichas de la misma persona; con
                                            `view_bookings`, 409 si queda otro email que el que se mostró)
   POST  /clientes/{id}/telefono/confirmar  `manage_customers`  (dar por comprobado un teléfono escrito en la web; el
-                                           409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`)
+                                           409 de "ya está en otra ficha" nombra a la otra solo con `view_bookings`;
+                                           cada intento queda en la auditoría, también el que responde error)
   POST  /clientes/{id}/anonimizar          `delete_customers`  (acto irreversible: anonimizar; pide TOTP reciente a
                                            quien tiene segundo factor y la contraseña actual, en el cuerpo, a quien no)
+
+El alta y la edición rechazadas porque el teléfono o el email ya es de otra ficha dicen cuál y quedan en la auditoría.
 
 Las `notas` internas de la ficha salen en el detalle, el alta, la edición y la unión, nunca en el listado, y se
 escriben con el PATCH (la auditoría nombra el campo, no su valor).
@@ -39,12 +42,12 @@ transacción por request". La fábrica de Calendar sale de `app.state.calendario
 
 import json
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from platform_auth import IdentidadDashboard, Permiso, PermisoDenegado, verificar_permiso
-from turnos_http import error_http
+from turnos_http import error_http, respuesta_error
 from turnos_observabilidad import contexto_log, log_evento_obligatorio
 from turnos_telefonos import TelefonoInvalido
 
@@ -189,23 +192,28 @@ async def detalle(cliente_id: uuid.UUID, tx: Ver) -> Any:
 async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> Any:
     try:
         with traducir_errores_db():
-            resultado = await ejecutar_idempotente(
-                tx,
-                clave,
-                idempotencia.OPERACION_CLIENTE,
-                datos.model_dump(mode="json", exclude_unset=True),
-                lambda: g.crear(
-                    tx.conn,
-                    tx.sesion.tenant_id,
-                    datos.phone,
-                    datos.name,
-                    datos.extra_data,
-                    set(datos.model_fields_set),
-                    datos.email,
+            resultado = await g.anotando_datos_repetidos(
+                tx.conn,
+                lambda: ejecutar_idempotente(
+                    tx,
+                    clave,
+                    idempotencia.OPERACION_CLIENTE,
+                    datos.model_dump(mode="json", exclude_unset=True),
+                    lambda: g.crear(
+                        tx.conn,
+                        tx.sesion.tenant_id,
+                        datos.phone,
+                        datos.name,
+                        datos.extra_data,
+                        set(datos.model_fields_set),
+                        datos.email,
+                    ),
+                    modelo=ClienteOut,
+                    estado_http=201,
                 ),
-                modelo=ClienteOut,
-                estado_http=201,
             )
+    except g.ERRORES_DE_DATO_REPETIDO as e:
+        return _responder_sin_revertir(_traducir(e))
     except _ERRORES as e:
         raise _traducir(e) from None
     if not isinstance(resultado, JSONResponse):
@@ -220,17 +228,22 @@ async def alta(datos: AltaCliente, tx: Gestionar, clave: ClaveIdempotencia) -> A
 async def editar(cliente_id: uuid.UUID, datos: EdicionCliente, tx: Gestionar) -> Any:
     try:
         with traducir_errores_db():
-            ficha = await g.editar(
+            ficha = await g.anotando_datos_repetidos(
                 tx.conn,
-                tx.sesion.tenant_id,
-                cliente_id,
-                datos.phone,
-                datos.name,
-                datos.extra_data,
-                set(datos.model_fields_set),
-                datos.email,
-                datos.notas,
+                lambda: g.editar(
+                    tx.conn,
+                    tx.sesion.tenant_id,
+                    cliente_id,
+                    datos.phone,
+                    datos.name,
+                    datos.extra_data,
+                    set(datos.model_fields_set),
+                    datos.email,
+                    datos.notas,
+                ),
             )
+    except g.ERRORES_DE_DATO_REPETIDO as e:
+        return _responder_sin_revertir(_traducir(e))
     except _ERRORES as e:
         raise _traducir(e) from None
     return await _ficha_segun_permiso(tx, ficha)
@@ -263,6 +276,11 @@ async def unir(cliente_id: uuid.UUID, datos: UnionClientes, tx: Gestionar) -> An
     return {**union, "cliente": await _ficha_segun_permiso(tx, union["cliente"])}
 
 
+def _responder_sin_revertir(error: HTTPException) -> JSONResponse:
+    """El mismo error, devuelto en vez de levantado: así la transacción se confirma y queda lo que se anotó."""
+    return respuesta_error(error.status_code, **cast(dict[str, Any], error.detail))
+
+
 @router.post("/{cliente_id}/telefono/confirmar", response_model=ClienteOut)
 async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono, tx: Gestionar) -> Any:
     try:
@@ -275,9 +293,14 @@ async def confirmar_telefono(cliente_id: uuid.UUID, datos: ConfirmacionTelefono,
         if e.nombre is not None:
             extra["cliente_nombre"] = e.nombre
             eventos.lectura_cliente(tx.sesion, e.cliente_id)
-        raise error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra) from None
-    except _ERRORES as e:
+        return _responder_sin_revertir(
+            error_http(409, "cliente_duplicado", "Ese teléfono ya está en otra ficha", **extra)
+        )
+    except g.ErrorClienteInexistente as e:
+        # No se anotó nada y se levanta: así deja su evento de acceso denegado.
         raise _traducir(e) from None
+    except _ERRORES as e:
+        return _responder_sin_revertir(_traducir(e))
     return await _ficha_segun_permiso(tx, ficha)
 
 

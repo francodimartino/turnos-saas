@@ -1155,3 +1155,176 @@ def test_las_claves_de_resend_nombran_los_mismos_servicios_que_render_yaml():
     for texto in (seccion, checklist, rotacion.split("|")[1]):
         assert set(re.findall(r"`(turnos-[a-z-]+)`", texto)) == declaran
     assert "SMTP de Supabase" in seccion
+
+
+def _primeras_celdas(titulo: str) -> list[str]:
+    """La primera celda de cada fila de la tabla que sigue a ese título."""
+    seccion = re.split(r"\n##+ ", _leer("modelo-amenazas.md").split(f"{titulo}\n")[1])[0]
+    filas = [x for x in seccion.splitlines() if x.startswith("| ")]
+    return [x.split("|")[1].strip() for x in filas[1:]]
+
+
+_ACEPTADOS = (
+    "Al conectar Google Calendar por primera vez",
+    "La invitación enviada a un email anterior",
+    "Quien ya pasó sus turnos a otra persona",
+    "A quien fue dado de baja",
+    "Las claves de servicio",
+    "El captcha de Cloudflare",
+    "La búsqueda de clientes",
+    "Pedidos de código",
+)
+_SIN_RATIFICAR = (
+    "Al reenviar la invitación de un owner",
+    "El convertidor de logos",
+    "La limpieza diaria de Google Calendar",
+    "Reactivar a alguien",
+    "El envío de la invitación de Supabase",
+    "Conexiones de Google Calendar anteriores",
+)
+
+
+def test_cada_riesgo_aceptado_y_cada_limite_sin_ratificar_esta_en_su_tabla_y_solo_ahi():
+    for titulo, esperadas in (
+        ("### Aceptados por el dueño del producto", _ACEPTADOS),
+        ("## Límites conocidos sin ratificar por el dueño", _SIN_RATIFICAR),
+    ):
+        celdas = _primeras_celdas(titulo)
+        assert len(celdas) == len(esperadas), (titulo, celdas)
+        for celda, principio in zip(celdas, esperadas, strict=True):
+            assert celda.startswith(principio), (titulo, principio, celda)
+    # La comprobación del teléfono no se aceptó como está.
+    assert not any("comprobado un teléfono" in x for x in _primeras_celdas("### Aceptados por el dueño del producto"))
+
+
+def test_las_decisiones_del_dueno_llevan_su_fecha_y_lo_no_ratificado_queda_aparte():
+    texto = _leer("modelo-amenazas.md")
+    aceptados = texto.split("### Aceptados por el dueño del producto\n")[1].split("\n## ")[0]
+    filas = [x for x in aceptados.splitlines() if x.startswith("| ") and not x.startswith("| Riesgo |")]
+    assert filas and all(re.search(r"\| [12]/1/2027 \|", x) for x in filas)
+    codigos = next(x for x in filas if x.startswith("| Pedidos de código"))
+    assert "sin un máximo" in codigos and "| 2/1/2027 | Cada 90 días |" in codigos
+    assert "A confirmar por el dueño" not in texto
+    limites = texto.split("\n## Límites conocidos sin ratificar por el dueño\n")[1]
+    assert "1/1/2027" in limites and "todavía no los ratificó" in limites
+
+
+# Cómo se nombra cada límite sin ratificar fuera de su tabla.
+_TEMAS_SIN_RATIFICAR = {
+    "reactivar mientras se confirma": r"justo (mientras se confirma|con la confirmación)",
+    "envío de Supabase": r"envío falla|puede deducir|API de Auth caída|límite de envíos",
+    "cuenta sobrante": r"cuenta .{0,40}sobra",
+    "convertidor de logos": r"convertidor de logos|logo_ocupado",
+    "limpieza diaria en dos pasos": r"decide y registra",
+    "conexiones sin cuenta de Google": r"sin la cuenta de Google guardada",
+}
+_LO_DA_POR_ACEPTADO = (
+    r"(?i)riesgos? (residual )?aceptad|límites? aceptad|el dueño (del producto )?lo aceptó"
+    r"|aceptado por el dueño|\"Riesgos aceptados\"\)"
+    r"|(?:^|[.:;(|] *)se aceptan?\b|se aceptan? (el|este|ese) (riesgo|límite)|se aceptan? (para|porque|como)"
+)
+
+
+def _bloques(texto):
+    """Filas de tabla, ítems de lista y párrafos enteros, con sus líneas de continuación."""
+    bloques = [""]
+    for linea in texto.splitlines():
+        recortada = linea.strip()
+        if not recortada or re.match(r"([|#]|[-*] |\d+\. )", recortada):
+            bloques.append("")
+        bloques[-1] = f"{bloques[-1]} {recortada}".strip()
+    return [b for b in bloques if b]
+
+
+# El riesgo de la invitación al email anterior sí lo aceptó el dueño y se nombra en una fila que además habla de otros
+# temas: se descuenta esa frase exacta, y cualquier otra aceptación en la fila sigue contando.
+_ACEPTACION_LEGITIMA = "Queda, como riesgo aceptado, que la fila anterior la pueda aceptar"
+
+
+def _dan_por_aceptado(texto, tema):
+    return [
+        b
+        for b in _bloques(texto)
+        if re.search(tema, b) and re.search(_LO_DA_POR_ACEPTADO, b.replace(_ACEPTACION_LEGITIMA, ""))
+    ]
+
+
+@pytest.mark.parametrize("tema", _TEMAS_SIN_RATIFICAR)
+def test_ningun_texto_da_por_aceptado_un_limite_sin_ratificar(tema):
+    for ruta in ("docs/seguridad/modelo-amenazas.md", "docs/deploy.md", "ARCHITECTURE.md"):
+        texto = (RAIZ / ruta).read_text(encoding="utf-8")
+        assert not _dan_por_aceptado(texto, _TEMAS_SIN_RATIFICAR[tema]), ruta
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "| El convertidor de logos atiende de a uno | Demora. Se acepta. | Espera acotada |",
+        "- El convertidor de logos atiende de a uno por proceso.\n  Es un riesgo aceptado.",
+        "El convertidor de logos atiende de a uno.\nEl dueño lo aceptó.",
+    ],
+)
+def test_la_aceptacion_se_busca_en_toda_la_fila_o_el_parrafo(texto):
+    assert _dan_por_aceptado(texto, _TEMAS_SIN_RATIFICAR["convertidor de logos"])
+
+
+# Los 15 minutos son la ventana del tope de códigos por email, no cuánto dura el bloqueo: se renueva mientras sigan
+# los pedidos. Ningún texto puede prometer un máximo.
+_PROMESA = (
+    r"(como máximo|como mucho|a lo sumo|no más (de|que)|nunca más de|"
+    r"más que ese rato|solo ese rato|ese rato|poco tiempo)"
+)
+_BLOQUEO = r"(bloque\w*|sin (poder )?(pedir|entrar|recibir|códigos))"
+_PROMETE_UN_MAXIMO = rf"(?i){_BLOQUEO}[^.;]{{0,80}}?\b{_PROMESA}|\b{_PROMESA}[^.;]{{0,40}}?{_BLOQUEO}"
+
+
+def _plano(texto):
+    sin_marcas = (re.sub(r"^\s*#+ ?", "", linea).strip() for linea in texto.splitlines())
+    return " ".join(sin_marcas)
+
+
+def _textos_sobre_codigos():
+    web = RAIZ / "apps" / "web-backend"
+    yield from (RAIZ / nombre for nombre in ("ARCHITECTURE.md", "AGENTS.md", "README.md"))
+    yield from sorted((RAIZ / "docs").rglob("*.md"))
+    yield from (web / "README.md", web / ".env.example")
+    yield from sorted((web / "web_backend").rglob("*.py"))
+
+
+def test_ningun_texto_promete_un_maximo_para_el_bloqueo_por_pedidos_de_codigo():
+    halladas = []
+    for ruta in _textos_sobre_codigos():
+        plano = _plano(ruta.read_text(encoding="utf-8"))
+        halladas += [
+            (ruta.relative_to(RAIZ).as_posix(), m.group(0))
+            for m in re.finditer(_PROMETE_UN_MAXIMO, plano)
+            if re.search(r"(?i)c[óo]dig|email|ajen", plano[max(0, m.start() - 300) : m.end() + 300])
+        ]
+    assert not halladas, halladas
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "pide códigos a su nombre la bloquea como máximo 15 minutos, no una hora.",
+        "# a nombre de otra persona la bloquea 15 minutos como máximo, no una hora.",
+        "# una ventana más corta (bloqueo ajeno de 15 minutos como máximo; `acceso`).",
+        "# nombre la deja sin poder pedir uno solo ese rato, no una hora.",
+        "Pedir códigos a nombre de otra persona la bloquea poco tiempo.",
+        "quien conoce el email no puede dejarla sin entrar más que ese rato.",
+        "así el bloqueo de una clienta por pedidos ajenos dura 15 minutos como máximo",
+        "# --- Bloqueo ajeno de 15 minutos como máximo ---",
+    ],
+)
+def test_las_promesas_de_maximo_que_hubo_se_detectan(texto):
+    assert re.search(_PROMETE_UN_MAXIMO, _plano(texto))
+
+
+def test_la_clave_de_sesion_se_rota_cada_90_dias():
+    fila = next(x for x in _leer("claves.md").splitlines() if x.startswith("| `SESION_ACTIVIDAD_CLAVE`"))
+    assert "Cada 90 días" in fila and "365 días" not in fila
+
+
+def test_el_deploy_pide_numerar_las_migraciones_nuevas_por_encima_de_produccion():
+    deploy = " ".join((RAIZ / "docs" / "deploy.md").read_text(encoding="utf-8").split())
+    assert "toda migración nueva lleva un número mayor que la última aplicada ahí" in deploy

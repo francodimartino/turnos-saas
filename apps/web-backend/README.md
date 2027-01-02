@@ -111,8 +111,9 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
   Código inexistente, vencido, usado, sin intentos o equivocado dan la misma respuesta (401 `codigo_invalido`).
 - **Topes de pedidos** (en la base, así valen con varias instancias): por email en un negocio, en los últimos **15 minutos**
   (`CODIGOS_LIMITE_EMAIL_HORA`, 5; el nombre dice "hora" por compatibilidad) y por IP real en la última hora
-  (`CODIGOS_LIMITE_IP_HORA`, 20), cada uno por negocio e independiente del otro. Los de email son cortos a propósito:
-  quien conoce el email de otra persona y pide códigos a su nombre la bloquea como máximo 15 minutos, no una hora. Desde
+  (`CODIGOS_LIMITE_IP_HORA`, 20), cada uno por negocio e independiente del otro. Los de email cuentan en 15 minutos y no en una hora, pero esos 15
+  minutos son la ventana del tope, no un máximo del bloqueo: quien conoce el email de otra persona y sigue pidiendo
+  códigos a su nombre la deja sin códigos nuevos mientras sigan los pedidos. Desde
   el 4.º pedido de un email en la ventana el captcha de Turnstile sigue siendo obligatorio (lo es en todos los pedidos).
   Al pasarse, 429 `demasiados_pedidos` con `Retry-After` (segundos hasta que el pedido que corresponde sale de la
   ventana); la respuesta es la misma para los dos y no dice el contador. Un pedido rechazado no cuenta. La IP sale del
@@ -127,7 +128,7 @@ sus 180 días) responde `301` con `Location` al pedido equivalente en el slug vi
 - **Tope general por email, sumando todos los negocios** (`CODIGOS_LIMITE_EMAIL_TOTAL_HORA`, 10 por defecto en cada
   período de 15 minutos; entero de 1 a 1000 y nunca menor que `CODIGOS_LIMITE_EMAIL_HORA`: un valor menor impide arrancar).
   Sin él, una persona podría recibir 5 códigos de cada negocio. La clave que se cuenta lleva el período de 15 minutos en
-  curso, así el tope se renueva solo y el `Retry-After` nunca pasa de 15 minutos. Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún
+  curso, así el tope se renueva solo y el `Retry-After` nunca pasa de 15 minutos (es la espera hasta el período siguiente: si los pedidos siguen, se vuelve a llenar). Se cuenta en `pedidos_codigo_web_global`, una tabla que no es de ningún
   negocio y que el rol `web_reservas` no puede leer ni escribir: solo ejecuta `registrar_pedido_codigo_global`, que
   cuenta y registra en un paso y devuelve únicamente si se admite y cuánto esperar. Guarda un HMAC del email con un
   dominio propio y sin el negocio (no coincide con el `email_hash` de `codigos_web`), y cada llamada borra los

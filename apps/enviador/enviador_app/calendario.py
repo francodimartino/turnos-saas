@@ -1,8 +1,10 @@
 """Sincroniza el evento de Google Calendar de un turno: la fila `sincronizacion_calendar` (ARCHITECTURE.md §6.4).
 
 La web de reservas encola esta fila, en la transacción del cambio, cuando reserva un turno confirmado, lo mueve o lo
-cancela; la base también, una por turno futuro confirmado, al cambiar la cuenta de Google de un profesional (con un id
-de evento nuevo en `calendar_id_traspaso`). La fila solo nombra el turno: el estado que se refleja en el calendario se
+cancela; la base también, una por turno futuro confirmado, al cambiar la cuenta de Google de un profesional. El id con
+el que se crea el evento puede ser uno nuevo, en `calendar_id_traspaso`: lo pone un traspaso y cualquier retiro de la
+conexión (baja, pérdida del permiso, cambio de la cuenta del perfil o de Google).
+La fila solo nombra el turno: el estado que se refleja en el calendario se
 lee acá, al procesarla (con `leer_turno_calendar`), no al encolar. Así dos cambios seguidos, un turno cancelado antes
 de procesar su creación o un cambio de horario que espera la aprobación del negocio (el horario vigente sigue siendo
 el original) terminan bien sin depender del orden en que se procesen las filas.
@@ -128,7 +130,7 @@ class TurnoDeCalendario:
     # La regla de la base (`leer_turno_calendar`): el evento puede tener un nombre que ya no debe estar, porque el turno
     # está cancelado o la ficha anonimizada, en cualquier estado del turno. Acá no se recalcula.
     a_limpiar: bool
-    id_traspaso: str | None = None  # con qué id se crea su evento desde el último traspaso o cambio de cuenta
+    id_traspaso: str | None = None  # con qué id se crea su evento desde el último traspaso o retiro de la conexión
 
     @property
     def id_fijo(self) -> str:

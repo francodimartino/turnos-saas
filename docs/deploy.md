@@ -330,11 +330,12 @@ Fuera de producción (sin `RENDER`) el backend no compara hostname ni `action`: 
 ### Captcha: excepción de SRI
 
 El único script de un tercero que cargan los frontends es el de Cloudflare Turnstile
-(`https://challenges.cloudflare.com/turnstile/v0/api.js`), y va **sin `integrity` (SRI)**, como excepción aceptada.
+(`https://challenges.cloudflare.com/turnstile/v0/api.js`), y va **sin `integrity` (SRI)**, como excepción que el dueño
+del producto aceptó el 1/1/2027.
 Motivo: Cloudflare lo publica en una dirección fija y lo actualiza sin aviso, y pide cargarlo desde ahí, sin copiarlo ni
 cachearlo; con un hash fijo, la primera actualización bloquearía el script y con él el ingreso al panel y el pedido del
 código. Lo que acota el riesgo: la CSP de los `vercel.json` solo admite scripts propios y de `challenges.cloudflare.com`.
-Se revisa junto con las claves de servicio (ver "Claves de la Auth Admin API").
+Se revisa cada 90 días, junto con las claves de servicio (ver "Claves de la Auth Admin API").
 
 ### Fuera de los servicios: setup inicial
 
@@ -367,8 +368,8 @@ de las pantallas pueden cambiar: si no coinciden, buscar en la documentación de
 3. Comprobar que lo que usa la clave funciona (invitar a un usuario de prueba; para el job, una corrida manual: que elimina las cuentas y, si el negocio tiene logo, que borra el logo en el bucket `logos`).
 4. Recién entonces revocar/eliminar la clave anterior de ese servicio en Supabase. Las de los otros servicios no se tocan.
 
-**Revisión periódica, cada 90 días** (la primera, el día del deploy; coincide con la frecuencia propuesta en
-[`seguridad/claves.md`](seguridad/claves.md), a confirmar). Son claves de larga vida, así que además de rotarlas se
+**Revisión periódica, cada 90 días** (la primera, el día del deploy; es la frecuencia que el dueño del producto decidió
+el 1/1/2027 para las claves de servicio, ver [`seguridad/claves.md`](seguridad/claves.md)). Son claves de larga vida, así que además de rotarlas se
 comprueba en el panel de Supabase que hay una sola por servicio, con su nombre, y se revoca la que nadie usa; que la clave
 sigue cargada solo en los tres servicios de arriba; y que el riesgo aceptado del dashboard sigue siendo aceptable. Se anota
 la fecha y el resultado. En la misma revisión se mira si Cloudflare ya permite usar SRI en el captcha (ver "Frontends").
@@ -563,6 +564,7 @@ comparar con este cuadro.
 | Rotación del refresh token y detección de reuso | Rotación activada y ventana de reuso de 10 segundos: un refresh token reusado fuera de esa ventana invalida la familia de sesiones | `config.toml` (`enable_refresh_token_rotation`, `refresh_token_reuse_interval`) |
 | Duración del access token | 3600 s: cada backend recuerda en memoria las sesiones que cerró y rechaza su access token hasta `exp`; esa lista no se comparte entre réplicas (con más de una, un logout atendido por una no corta el access en las otras: el refresh sí queda revocado en Supabase) | `config.toml` (`jwt_expiry`) |
 | SMTP propio | Authentication > Emails > SMTP Settings con un proveedor propio (remitente de `<dominio>`, SPF y DKIM configurados). **El SMTP por defecto de Supabase solo entrega a miembros del equipo del proyecto** y con un tope muy bajo: sin SMTP propio, las invitaciones a staff y owners de tenants y los enlaces para recuperar la contraseña nunca llegan | **A mano**; las credenciales SMTP no se versionan |
+| Límite de envíos de email | Authentication > Rate Limits: el tope de emails por hora, bastante por encima del uso esperado (invitaciones y recuperaciones de todos los negocios juntos). Si se alcanza, las invitaciones fallan y quien invita puede deducir que un email ya tenía cuenta ([`seguridad/modelo-amenazas.md`](seguridad/modelo-amenazas.md), "Límites conocidos sin ratificar por el dueño") | **A mano**; el valor se fija y se anota el día del deploy |
 
 ### Duración de las sesiones y qué pasa al desplegar
 
@@ -576,7 +578,8 @@ El dashboard y el admin guardan en la cookie `__Host-dash_actividad` / `__Host-a
 última vez, firmada con HMAC-SHA256 con la clave `SESION_ACTIVIDAD_CLAVE` de cada servicio (más el nombre de la cookie, así que
 la de un servicio no vale en el otro). **Paso previo al deploy:** generar una clave al azar de al menos 32 caracteres por
 servicio (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), distinta en dashboard y admin, y cargarla en
-el panel de Render antes de desplegar: en producción el servicio no arranca sin ella. Rotarla corta todas las sesiones de
+el panel de Render antes de desplegar: en producción el servicio no arranca sin ella. Se rota cada 90 días
+([`seguridad/claves.md`](seguridad/claves.md)). Rotarla corta todas las sesiones de
 ese servicio (vuelven a ingresar) e invalida las cookies `dash_dispositivo` / `adm_dispositivo` (dispositivo conocido, 90 días, firmadas con la misma clave): quien entra después pierde su carril en la fila del login hasta volver a entrar con la contraseña. Una sesión vencida recibe 401 `no_autenticado`, se le borran las cookies y se cierra en Supabase. El access
 token (hasta 1 hora, `jwt_expiry`) sigue siendo válido para quien lo mande como `Authorization` sin pasar por la cookie.
 
@@ -847,7 +850,8 @@ en "Variables de entorno por servicio" y "Supabase Auth".
 - [ ] El bucket `logos` existe y es público de solo lectura: un logo subido desde el dashboard se lee **sin clave**
   (`curl -sI` a la URL pública responde 200) y sin la clave no se puede escribir ni borrar.
 - [ ] Las migraciones nuevas se aplicaron en orden (ver el paso 1 del primer deploy) y `supabase db push --dry-run` ya
-  no lista pendientes.
+  no lista pendientes. Después del primer deploy, cada una lleva un número mayor que la última aplicada en producción.
+- [ ] Límite de envíos de email de Supabase Auth fijado por encima del uso esperado y anotado.
 
 **Email (Resend)**
 
@@ -1068,7 +1072,9 @@ se rota de inmediato sin esperar al calendario.
 
 - **Desplegar una versión:** merge a `main` (PR con CI en verde) y, recién después, deploy manual: Render > servicio >
   Manual Deploy > "Deploy latest commit" (o `render deploys create <service-id>`); Vercel: `vercel deploy --prod` o
-  Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Un cambio de `purge_tenant_data` y el
+  Redeploy desde el panel. Las migraciones van antes que el código que las necesita (`supabase db push`). Desde que exista
+  la base de producción, **toda migración nueva lleva un número mayor que la última aplicada ahí** (se ve con
+  `supabase migration list`): si una rama trae uno menor, se renumera antes de integrarla. Un cambio de `purge_tenant_data` y el
   redeploy de `turnos-job-purga` van juntos, en la misma ventana. El enviador se redeploya sin cortar filas: se apaga
   ordenadamente y las filas en curso se devuelven a `pending`.
   **Token de reclamo del outbox** (migración `20260103005230`): la migración solo agrega funciones y deja las anteriores
